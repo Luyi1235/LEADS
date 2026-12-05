@@ -131,6 +131,10 @@ def _wing_layout_to_sectioned_surface(
             segment_root_chord
             - (segment_root_chord - segment_tip_chord) * local_fraction
         )
+        if not np.isfinite(local_chord) or local_chord <= 0.0:
+            raise ValueError(
+                f"Station {i_station} has a non-positive or non-finite local chord."
+            )
         local_twist = (
             float(inboard.twist)
             - (float(inboard.twist) - float(outboard.twist)) * local_fraction
