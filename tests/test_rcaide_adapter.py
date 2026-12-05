@@ -134,3 +134,24 @@ def test_layout_station_count_must_match_panel_count():
         rcaide_wing_to_sectioned_surface(
             make_wing(), 3, 2, layout=make_layout()
         )
+
+
+def test_vertical_wing_negative_side_mirrors_local_height_about_origin():
+    wing = make_wing(vertical=True)
+    wing.origin = np.array([[1.0, 2.5, 3.0]])
+    layout = make_layout()
+
+    positive = rcaide_wing_to_sectioned_surface(
+        wing, 2, 2, cosine_spacing=False, side="positive", layout=layout
+    )
+    negative = rcaide_wing_to_sectioned_surface(
+        wing, 2, 2, cosine_spacing=False, side="negative", layout=layout
+    )
+
+    np.testing.assert_allclose(
+        positive.points[:, :, 1] + negative.points[:, :, 1],
+        2.0 * wing.origin[0, 1],
+    )
+    np.testing.assert_allclose(
+        positive.points[:, :, 2], negative.points[:, :, 2]
+    )
