@@ -26,8 +26,8 @@ The first implementation deliberately does not depend on Signed Distance Functio
 ## Repository layout
 
 - upstream/RCAIDE_LEADS/: pinned upstream RCAIDE source (Git submodule).
-- cross_layout_morphing/: project-owned implementation and adapters.
-- tests/: numerical, geometry, and optional JAX derivative tests.
+- cross_layout_morphing/: project-owned geometry, adapters, and morphing kernels.
+- tests/: numerical, geometry, adapter, and optional JAX derivative tests.
 - docs/: architecture assumptions and validation protocol.
 
 ## Clone
@@ -51,4 +51,16 @@ If the repository was cloned without submodules:
 
 ## Current status
 
-The section-based surface representation, common-grid resampling, array-only morphing kernel, and multi-patch aircraft container are implemented on the feature branch. RCAIDE vehicle import/export, VLM lattice conversion, aerodynamic validation, and Mission/optimizer integration remain future work.
+Implemented on feature/cross-layout-morphing:
+
+- Fixed-grid SectionedSurface representation, common-grid resampling, and NumPy/JAX pointwise morphing.
+- Multi-patch AircraftGeometry with stable patch IDs, roles, and parent metadata.
+- RCAIDE wing VLM camber-line import for neutral control-surface configurations, including positive/negative sides for xz-symmetric wings.
+- Per-patch checks for collapsed grid edges and degenerate quadrilateral panels.
+- GitHub Actions CI with NumPy and JAX tests; the latest run passed 37 tests.
+
+Still pending:
+
+- End-to-end comparison of imported wing nodes against the native RCAIDE VLM lattice.
+- Fuselage and BWB centerbody surface import, patch seam constraints, and self-intersection checks.
+- Aerodynamic coefficient validation, Mission integration, and optimizer integration.
