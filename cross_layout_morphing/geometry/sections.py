@@ -201,14 +201,16 @@ def morph_section_points(
     suitable for JAX tracing when called with xp=jax.numpy. alpha must be a
     scalar. Its [0, 1] bounds are enforced by the caller/optimizer.
     """
-    if getattr(points_a, "shape", None) != getattr(points_b, "shape", None):
-        raise ValueError("points_a and points_b must have identical shapes.")
     if getattr(alpha, "ndim", 0) != 0:
         raise ValueError("alpha must be a scalar.")
 
     if xp is None:
         xp = np
-    return points_a + alpha * (points_b - points_a)
+    array_a = xp.asarray(points_a)
+    array_b = xp.asarray(points_b)
+    if array_a.shape != array_b.shape:
+        raise ValueError("points_a and points_b must have identical shapes.")
+    return array_a + alpha * (array_b - array_a)
 
 
 def morph_surfaces(
