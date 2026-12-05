@@ -54,7 +54,7 @@ If the repository was cloned without submodules:
 
 Implemented on feature/cross-layout-morphing:
 
-- Fixed-grid SectionedSurface representation, common-grid resampling, and NumPy/JAX pointwise morphing.
+- Fixed-grid SectionedSurface representation, common-grid resampling, spanwise slicing/partitioning, and NumPy/JAX pointwise morphing.
 - Multi-patch AircraftGeometry with stable patch IDs, roles, and parent metadata.
 - RCAIDE wing VLM camber-line import for neutral control-surface configurations, including native xz-symmetry handling of nonzero Y origins.
 - Native RCAIDE wing VLM node-parity validator for 737 and BWB reference wings.
