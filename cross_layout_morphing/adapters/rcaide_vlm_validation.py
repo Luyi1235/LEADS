@@ -110,6 +110,7 @@ def _empty_native_vortex_distribution() -> Any:
     distribution.vortex_lift = []
     distribution.counter = 0
     distribution.n_w = 0
+    distribution.n_f = 0
     distribution.n_cp = 0
     distribution.n_sw = np.array([], dtype=np.int16)
     distribution.n_cw = np.array([], dtype=np.int16)
