@@ -51,4 +51,4 @@ If the repository was cloned without submodules:
 
 ## Current status
 
-Initial section-based geometry representation, common-grid resampling, and a pure array morphing kernel are being introduced. RCAIDE VLM/Mission integration is not yet implemented or validated.
+The section-based surface representation, common-grid resampling, array-only morphing kernel, and multi-patch aircraft container are implemented on the feature branch. RCAIDE vehicle import/export, VLM lattice conversion, aerodynamic validation, and Mission/optimizer integration remain future work.

@@ -4,7 +4,15 @@ import pytest
 jax = pytest.importorskip("jax")
 import jax.numpy as jnp
 
-from cross_layout_morphing.geometry.sections import morph_section_points
+from cross_layout_morphing.geometry.aircraft import (
+    AircraftGeometry,
+    SurfacePatch,
+    morph_aircraft_points,
+)
+from cross_layout_morphing.geometry.sections import (
+    SectionedSurface,
+    morph_section_points,
+)
 
 
 def test_jax_gradient_of_linear_morph_matches_analytic_derivative():
@@ -39,6 +47,63 @@ def test_jax_gradient_matches_central_finite_difference():
 
     alpha = 0.43
     automatic = jax.grad(objective)(alpha)
+    step = 1.0e-3
+    finite_difference = (
+        objective(alpha + step) - objective(alpha - step)
+    ) / (2.0 * step)
+
+    np.testing.assert_allclose(
+        np.asarray(automatic),
+        np.asarray(finite_difference),
+        rtol=2.0e-3,
+        atol=2.0e-3,
+    )
+
+
+def make_test_aircraft(offset):
+    span = np.linspace(0.0, 1.0, 3)
+    curve = np.linspace(0.0, 1.0, 4)
+    span_mesh, curve_mesh = np.meshgrid(span, curve, indexing="ij")
+
+    def patch_surface(patch_offset):
+        points = np.stack(
+            (
+                span_mesh + curve_mesh + patch_offset,
+                2.0 * span_mesh - curve_mesh,
+                curve_mesh - 0.5 * span_mesh,
+            ),
+            axis=-1,
+        )
+        return SectionedSurface(span, curve, points)
+
+    return AircraftGeometry(
+        {
+            "centerbody": SurfacePatch(
+                "centerbody", "centerbody", patch_surface(offset)
+            ),
+            "left_wing": SurfacePatch(
+                "left_wing", "wing", patch_surface(2.0 * offset),
+                parent_id="centerbody",
+            ),
+        }
+    )
+
+
+def test_jitted_multi_patch_gradient_matches_central_finite_difference():
+    aircraft_a = make_test_aircraft(0.0)
+    aircraft_b = make_test_aircraft(0.7)
+
+    def objective(alpha):
+        morphed = morph_aircraft_points(
+            aircraft_a, aircraft_b, alpha, xp=jnp
+        )
+        return sum(
+            jnp.sum(jnp.sin(points) + 0.05 * points**2)
+            for points in morphed.values()
+        )
+
+    alpha = 0.41
+    automatic = jax.jit(jax.grad(objective))(alpha)
     step = 1.0e-3
     finite_difference = (
         objective(alpha + step) - objective(alpha - step)
