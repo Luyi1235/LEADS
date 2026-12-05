@@ -26,9 +26,9 @@ The first implementation deliberately does not depend on Signed Distance Functio
 ## Repository layout
 
 - upstream/RCAIDE_LEADS/: pinned upstream RCAIDE source (Git submodule).
-- cross_layout_morphing/: project-owned geometry, adapters, and morphing kernels.
+- cross_layout_morphing/: project-owned geometry, adapters, correspondence and morphing kernels.
 - scripts/: standalone RCAIDE integration-validation and inspection scripts.
-- tests/: numerical, geometry, adapter, and optional JAX derivative tests.
+- tests/: numerical, geometry, adapter, correspondence, and optional JAX derivative tests.
 - docs/: architecture assumptions and validation protocol.
 
 ## Clone
@@ -56,6 +56,7 @@ Implemented on feature/cross-layout-morphing:
 
 - Fixed-grid SectionedSurface representation, common-grid resampling, spanwise slicing/partitioning, and NumPy/JAX pointwise morphing.
 - Multi-patch AircraftGeometry with stable patch IDs, roles, and parent metadata.
+- Explicit source-to-canonical patch correspondence builder with per-endpoint span selection, orientation control, and fixed-grid resampling.
 - RCAIDE wing VLM camber-line import for neutral control-surface configurations, including native xz-symmetry handling of nonzero Y origins.
 - Native RCAIDE wing VLM node-parity validator for 737 and BWB reference wings.
 - Import of both sides of RCAIDE's simplified fuselage VLM lifting-plane lattice.
@@ -67,7 +68,6 @@ Still pending:
 
 - Run native wing node-parity validation in an environment with RCAIDE installed.
 - Validate the fuselage adapter against the native 737 fuselage VLM output.
-- Define common patch partitions that reconcile the 737 fuselage/wing with the BWB centerbody/outer-wing.
-- Import actual fuselage and BWB centerbody outer-mold-line surfaces from their section definitions.
-- Add patch seam constraints and self-intersection checks.
+- Select and physically justify the actual 737/BWB patch correspondence intervals.
+- Add patch seam constraints, self-intersection checks, and full OML surface import.
 - Complete aerodynamic coefficient validation, Mission integration, and optimizer integration.
