@@ -15,6 +15,7 @@ To enable the optional JAX derivative tests:
 - Normalized parameter-grid validation and SectionedSurface point-array shape checks.
 - Exact common-grid resampling for affine coordinate fields.
 - Spanwise surface slicing and named partitioning, including shared interpolated patch boundaries.
+- Explicit 737/BWB-style source patch mapping to canonical patch IDs, fixed-grid resampling, endpoint preservation, orientation reversal and JAX differentiation.
 - Morph endpoints and midpoint for a single surface and multi-patch aircraft.
 - Rejection of incompatible patch IDs, roles, parent relationships, and parameter grids.
 - Scalar morph-parameter bounds.
@@ -48,6 +49,6 @@ The GitHub Actions workflow installs the project with both test and JAX extras o
 
 ## Interpretation and remaining validation
 
-Passing the automated suite validates the numerical data model, common-grid operations, synthetic adapter transforms, geometry degeneracy checks, comparison/reporting logic, spanwise partitioning, and tested JAX derivatives.
+Passing the automated suite validates the numerical data model, common-grid operations, synthetic adapter transforms, geometry degeneracy checks, comparison/reporting logic, spanwise partitioning, explicit correspondence preparation and tested JAX derivatives.
 
 The native integration script is the gate for exact agreement with the pinned RCAIDE wing-node generator. Neither lightweight tests nor node parity validates full-thickness surface quality, fuselage/BWB outer-mold-line geometry, patch seams, self-intersections, aerodynamic coefficients, Mission derivatives, or optimization convergence. Those require separate integration tests and reference cases.
