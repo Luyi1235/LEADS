@@ -46,10 +46,11 @@ The scalar morph parameter bounds are not checked inside the JAX trace. Enforce 
 - Patch correspondence is prescribed by the caller; it is not automatically discovered.
 - Patch edges are not automatically stitched or constrained to coincide.
 - Parent-child relationships do not guarantee geometric continuity.
-- The representation is not yet an RCAIDE Vehicle importer/exporter.
-- No VLM lattice conversion, aerodynamic comparison, or mission analysis is performed by this module.
-- Linear interpolation can produce invalid intermediate geometry; geometry-quality and intersection checks are still required.
+- The current RCAIDE wing adapter imports only the VLM camber-line nodes for one side of a wing.
+- No fuselage or BWB centerbody surface importer exists yet.
+- The adapter has not yet been compared node-by-node with the native RCAIDE VLM distribution.
+- Linear interpolation can produce invalid intermediate geometry; quality metrics do not yet detect self-intersections.
 
 ## Next integration step
 
-Build a reference importer for the RCAIDE 737 and BWB examples. For lifting surfaces, use RCAIDE's native wing_lattice_layout as the source of fixed station and camber-line correspondence, then validate the generated patch coordinates against the native VLM lattice before using them in optimization.
+Implement the fuselage and BWB centerbody importers, then establish patch-edge correspondence between the conventional fuselage/wing and BWB centerbody/outer-wing regions. Keep the patch point counts fixed before introducing the geometry arrays into a compiled VLM evaluation.
