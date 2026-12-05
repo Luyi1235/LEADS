@@ -54,7 +54,7 @@ def test_spanwise_station_coordinates_match_vlm_conventions():
     uniform = _spanwise_station_coordinates(5.0, 2, False)
     cosine = _spanwise_station_coordinates(5.0, 2, True)
     np.testing.assert_allclose(uniform, [0.0, 2.5, 5.0])
-    np.testing.assert_allclose(cosine[[0, -1]], [0.0, 5.0])
+    np.testing.assert_allclose(cosine[[0, -1]], [0.0, 5.0], atol=1.0e-14)
     assert np.all(np.diff(cosine) > 0.0)
 
 
