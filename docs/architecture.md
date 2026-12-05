@@ -34,9 +34,11 @@ PatchSource selects a source patch, span interval, and optional orientation reve
 
 This enables a researcher to hypothesize that, for example, the 737 fuselage VLM lifting plane corresponds to the BWB centerbody region, while the 737 wing outboard region corresponds to the BWB outer wing. The correspondence is not inferred automatically and must be physically justified and validated.
 
+The reference-case helper derives provisional cutoffs from the pinned vehicle examples: the 737 fuselage half-width divided by its wing semi-span, and the BWB Cabin_Wall segment's percent_span_location. These are source-derived starting points, not validated seam locations.
+
 Slicing, orientation and resampling happen before the JAX trace. The aligned point arrays can then be passed to morph_aircraft_points.
 
-See cross_layout_correspondence.md for the API and validation requirements.
+See cross_layout_correspondence.md and 737_bwb_reference_case.md for the API and reference setup.
 
 ## Morphing kernel
 
@@ -72,7 +74,7 @@ See rcaide_fuselage_adapter.md for details.
 
 The vehicle importer assembles all supported wing and fuselage VLM surfaces into an AircraftGeometry with explicit patch IDs and roles. It is an inventory of the native aerodynamic model, not a correspondence solver.
 
-The conventional 737 and BWB patch sets are intentionally not treated as morph-compatible yet. The 737 has separate fuselage and wing components; the BWB uses a Blended_Wing_Body wing whose segment hierarchy includes its centerbody and outer lifting regions. The explicit correspondence builder can map these differing organizations, but the actual cut locations still need to be selected and validated.
+The conventional 737 and BWB patch sets are intentionally not treated as morph-compatible yet. The 737 has separate fuselage and wing components; the BWB uses a Blended_Wing_Body wing whose segment hierarchy includes its centerbody and outer lifting regions. The explicit correspondence builder and reference-case helper can map these differing organizations, but the actual cut locations and seams still need validation.
 
 See rcaide_vehicle_import.md for usage and current limitations.
 
@@ -88,6 +90,7 @@ See geometry_quality.md for the metrics and limitations.
 
 - Patch correspondence is explicit and researcher-defined; it is not automatically inferred.
 - The current correspondence builder guarantees array topology, not physical equivalence.
+- The 737/BWB reference pair is provisional; no patch seam compatibility has been demonstrated.
 - Patch edges are not automatically stitched or constrained to coincide.
 - The current interpolation is linear in Cartesian coordinates and can create invalid intermediate shapes.
 - There is no complete physical RCAIDE Vehicle importer/exporter yet.
@@ -102,7 +105,8 @@ A BWB is not merely a conventional wing with a stretched root chord. Its central
 
 1. Run native node parity for the 737 and BWB wing lattices.
 2. Validate the fuselage adapter against the native 737 fuseform VLM output.
-3. Select and validate canonical centerbody/outer-wing intervals for the 737/BWB pair.
-4. Add patch seam, local orientation, and non-adjacent self-intersection checks.
-5. Map common patch arrays into a fixed-size VLM lattice and verify endpoint aerodynamic coefficients.
-6. Add intermediate-layout aerodynamic derivatives, then Mission and optimizer integration.
+3. Quantify patch-edge residuals and overlap for the provisional 737/BWB correspondence.
+4. Decide whether the source surfaces need trimming or additional subpatches.
+5. Add patch seam, local orientation, and non-adjacent self-intersection checks.
+6. Map common patch arrays into a fixed-size VLM lattice and verify endpoint aerodynamic coefficients.
+7. Add intermediate-layout aerodynamic derivatives, then Mission and optimizer integration.
