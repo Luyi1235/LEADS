@@ -105,3 +105,51 @@ def rcaide_vehicle_to_vlm_geometry(
         patches=patches,
         name=str(vehicle_name),
     )
+
+
+def split_bwb_vlm_surface(
+    wing: Any,
+    surface: Any,
+    *,
+    name_prefix: str | None = None,
+) -> dict[str, Any]:
+    """Split one BWB half-wing VLM camber surface at the centerbody/wing break.
+
+    The boundary is taken from the first segment that is not a
+    Blended_Wing_Body_Fuselage_Segment. The returned patches are named
+    centerbody and outer_wing and are reparameterized independently onto [0, 1].
+    This is a VLM camber-line partition, not a physical outer-mold-line seam.
+
+    If the segment-type transition cannot be identified, this function fails
+    rather than guessing a centerbody boundary.
+    """
+    import numpy as np
+    from ..geometry.sections import SectionedSurface, slice_sectioned_surface
+
+    if not isinstance(surface, SectionedSurface):
+        raise TypeError("surface must be a SectionedSurface.")
+    segments = list(getattr(wing, "segments", {}).values())
+    if len(segments) < 2:
+        raise ValueError("BWB wing must contain at least two spanwise segments.")
+
+    first_outer_segment = None
+    for segment in segments[1:]:
+        if type(segment).__name__ != "Blended_Wing_Body_Fuselage_Segment":
+            first_outer_segment = segment
+            break
+    if first_outer_segment is None:
+        raise ValueError("Could not identify the first ordinary outer-wing segment.")
+
+    boundary = float(first_outer_segment.percent_span_location)
+    if not np.isfinite(boundary) or not 0.0 < boundary < 1.0:
+        raise ValueError("The BWB centerbody/outer-wing boundary must lie inside (0, 1).")
+
+    prefix = name_prefix or getattr(wing, "tag", "bwb")
+    return {
+        "centerbody": slice_sectioned_surface(
+            surface, 0.0, boundary, name=f"{prefix}_centerbody_vlm_camber"
+        ),
+        "outer_wing": slice_sectioned_surface(
+            surface, boundary, 1.0, name=f"{prefix}_outer_wing_vlm_camber"
+        ),
+    }

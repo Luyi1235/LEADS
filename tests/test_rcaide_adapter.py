@@ -154,3 +154,42 @@ def test_vertical_wing_negative_side_mirrors_local_height_about_origin():
     np.testing.assert_allclose(
         positive.points[:, :, 2], negative.points[:, :, 2]
     )
+
+
+def test_bwb_vlm_surface_splits_at_first_non_bwb_segment():
+    from collections import OrderedDict
+    from cross_layout_morphing.adapters.rcaide_vehicle import split_bwb_vlm_surface
+    from cross_layout_morphing.geometry.sections import SectionedSurface
+
+    class Blended_Wing_Body_Fuselage_Segment:
+        def __init__(self, eta):
+            self.percent_span_location = eta
+
+    class Segment:
+        def __init__(self, eta):
+            self.percent_span_location = eta
+
+    wing = SimpleNamespace(
+        tag="bwb_main_wing",
+        segments=OrderedDict((
+            ("body_root", Blended_Wing_Body_Fuselage_Segment(0.0)),
+            ("body_mid", Blended_Wing_Body_Fuselage_Segment(0.1)),
+            ("outer_root", Segment(0.2)),
+            ("tip", Segment(1.0)),
+        )),
+    )
+    span = np.linspace(0.0, 1.0, 6)
+    curve = np.linspace(0.0, 1.0, 4)
+    span_mesh, curve_mesh = np.meshgrid(span, curve, indexing="ij")
+    points = np.stack((span_mesh, curve_mesh, np.zeros_like(span_mesh)), axis=-1)
+    source = SectionedSurface(span, curve, points)
+
+    patches = split_bwb_vlm_surface(wing, source)
+
+    np.testing.assert_allclose(patches["centerbody"].span_eta, [0.0, 1.0])
+    np.testing.assert_allclose(
+        patches["outer_wing"].span_eta, [0.0, 0.25, 0.5, 0.75, 1.0]
+    )
+    np.testing.assert_allclose(
+        patches["centerbody"].points[-1], patches["outer_wing"].points[0]
+    )
