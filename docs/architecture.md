@@ -4,8 +4,8 @@
 
 A SectionedSurface contains:
 
-- span_eta: normalized spanwise section locations in [0, 1].
-- curve_eta: normalized coordinate along each section curve in [0, 1].
+- span_eta: normalized station locations in [0, 1].
+- curve_eta: normalized coordinate along each station curve in [0, 1].
 - points: global coordinates with shape (n_span, n_curve, 3), where the final axis is (x, y, z).
 
 The parameter grids must be strictly increasing and include both endpoints. All points on a given section must have consistent ordering and orientation between the two endpoint layouts.
@@ -30,13 +30,25 @@ The kernel uses an injected array namespace. NumPy is the default; callers can p
 
 morph_aircraft_points applies this operation independently to each matching patch and returns point arrays rather than SectionedSurface objects, avoiding NumPy conversion of JAX tracers.
 
-## RCAIDE VLM adapter
+## RCAIDE VLM wing adapter
 
-The current adapter imports one side of an RCAIDE wing's native VLM camber-line lattice. It uses RCAIDE's wing_lattice_layout for station airfoil coordinates and reproduces the native spanwise station, chord, sweep, dihedral, twist, and origin transformations.
+The wing adapter imports one side of an RCAIDE wing's native VLM camber-line lattice. It uses RCAIDE's wing_lattice_layout for station airfoil coordinates and reproduces the native spanwise station, chord, leading-edge sweep, dihedral, twist, symmetry and origin transformations.
 
-The adapter is intentionally limited to neutral control surfaces and xz-plane symmetry. Its result is an aerodynamic camber-line lattice, not a full-thickness outer-mold-line surface. An end-to-end node-by-node comparison with RCAIDE's native VLM distribution remains a required validation gate.
+A separate native parity utility calls RCAIDE's own generate_wing_vortex_distribution and compares every imported node. The lightweight CI suite tests the comparison logic; the native integration script must be run with the pinned RCAIDE source installed.
+
+The adapter is intentionally limited to neutral control surfaces and xz-plane symmetry. Its result is an aerodynamic camber-line lattice, not a full-thickness outer-mold-line surface.
 
 See rcaide_vlm_adapter.md for usage and restrictions.
+
+## RCAIDE fuselage VLM adapter
+
+The fuselage adapter calls RCAIDE's native generate_fuseform_vortex_distribution and extracts its positive- and negative-side node arrays into SectionedSurface objects.
+
+This is specifically the simplified aerodynamic lifting-plane representation produced by the pinned RCAIDE VLM routine. It is not the fuselage's physical outer-mold-line skin. The current native fuseform routine uses fuselage-level length, width, fineness and origin quantities to create this lifting plane; it does not loft the detailed fuselage segment cross-sections into a full body surface.
+
+The adapter preserves the native nodes instead of approximating the fuselage shape. Actual fuselage skin import from segment cross-sections is a separate geometry task.
+
+See rcaide_fuselage_adapter.md for details.
 
 ## Geometry quality checks
 
@@ -52,16 +64,18 @@ See geometry_quality.md for the metrics and limitations.
 - Patch edges are not automatically stitched or constrained to coincide.
 - The current interpolation is linear in Cartesian coordinates and can create invalid intermediate shapes.
 - There is no complete RCAIDE Vehicle importer/exporter yet.
-- The wing adapter does not import fuselage or BWB centerbody geometry.
-- No native VLM node comparison or aerodynamic coefficient validation has been completed.
+- The wing adapter imports VLM camber-line nodes; the fuselage adapter imports RCAIDE's simplified VLM lifting plane.
+- No actual full-thickness fuselage or BWB centerbody outer-mold-line importer exists yet.
+- No aerodynamic coefficient validation has been completed.
 - No Mission or optimizer integration exists yet.
 
 A BWB is not merely a conventional wing with a stretched root chord. Its central lifting-body region must be represented with suitable body/wing surface patches and validated as an aerodynamic lifting surface.
 
 ## Next increments
 
-1. Build fuselage and BWB centerbody importers with explicit patch-edge correspondence.
-2. Compare the wing adapter's node coordinates against native RCAIDE VLM output.
-3. Add patch seam, local orientation, and non-adjacent self-intersection checks.
-4. Map the common patch arrays into a fixed-size VLM lattice and verify endpoint aerodynamic coefficients.
-5. Add intermediate-layout aerodynamic derivatives, then Mission and optimizer integration.
+1. Run native node parity for the 737 and BWB wing lattices.
+2. Validate the fuselage adapter against the native 737 fuseform VLM output.
+3. Import actual fuselage and BWB centerbody surface geometry from their section definitions.
+4. Add patch seam, local orientation, and non-adjacent self-intersection checks.
+5. Map common patch arrays into a fixed-size VLM lattice and verify endpoint aerodynamic coefficients.
+6. Add intermediate-layout aerodynamic derivatives, then Mission and optimizer integration.
