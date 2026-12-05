@@ -209,7 +209,11 @@ def slice_sectioned_surface(
         span_eta=local_span,
         curve_eta=surface.curve_eta,
         points=output,
-        name=surface.name if name is None else name,
+        name=(
+            f"{surface.name}_slice_{start:g}_{end:g}"
+            if name is None
+            else name
+        ),
     )
 
 
