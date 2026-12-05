@@ -150,11 +150,14 @@ def test_correspondence_can_reverse_curve_order():
     aligned_a, aligned_b = build_corresponding_aircraft_pair(
         aircraft_737, aircraft_bwb, correspondence
     )
+    eta = np.linspace(0.0, 1.0, 5)
+    expected = np.stack(
+        (eta + 3.0, 2.0 * eta - 1.0, eta + 2.0),
+        axis=-1,
+    )
     np.testing.assert_allclose(
         aligned_b.patches["body"].surface.points[:, 0, :],
-        aircraft_bwb.patches["wing:main_wing:positive"].surface.points[
-            [0, 2, 5, 7, 10], -1, :
-        ],
+        expected,
     )
 
 
