@@ -196,3 +196,29 @@ def test_patch_source_and_correspondence_validate_intervals_and_grids():
             PatchSource("a"), PatchSource("b"),
             n_span=1, n_curve=4,
         )
+
+
+def test_corresponding_pair_supports_jax_differentiation():
+    jax = pytest.importorskip("jax")
+    import jax.numpy as jnp
+
+    from cross_layout_morphing.geometry.aircraft import morph_aircraft_points
+
+    aircraft_737, aircraft_bwb = make_737_and_bwb()
+    aligned_737, aligned_bwb = build_corresponding_aircraft_pair(
+        aircraft_737,
+        aircraft_bwb,
+        make_correspondences(),
+    )
+
+    def objective(alpha):
+        morphed = morph_aircraft_points(
+            aligned_737,
+            aligned_bwb,
+            alpha,
+            xp=jnp,
+        )
+        return sum(jnp.sum(points * points) for points in morphed.values())
+
+    gradient = jax.jit(jax.grad(objective))(0.37)
+    assert np.isfinite(np.asarray(gradient))
