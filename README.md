@@ -27,6 +27,7 @@ The first implementation deliberately does not depend on Signed Distance Functio
 
 - upstream/RCAIDE_LEADS/: pinned upstream RCAIDE source (Git submodule).
 - cross_layout_morphing/: project-owned geometry, adapters, and morphing kernels.
+- scripts/: standalone RCAIDE integration-validation scripts.
 - tests/: numerical, geometry, adapter, and optional JAX derivative tests.
 - docs/: architecture assumptions and validation protocol.
 
@@ -55,12 +56,13 @@ Implemented on feature/cross-layout-morphing:
 
 - Fixed-grid SectionedSurface representation, common-grid resampling, and NumPy/JAX pointwise morphing.
 - Multi-patch AircraftGeometry with stable patch IDs, roles, and parent metadata.
-- RCAIDE wing VLM camber-line import for neutral control-surface configurations, including positive/negative sides for xz-symmetric wings.
+- RCAIDE wing VLM camber-line import for neutral control-surface configurations, including native xz-symmetry handling of nonzero Y origins.
 - Per-patch checks for collapsed grid edges and degenerate quadrilateral panels.
-- GitHub Actions CI with NumPy and JAX tests; the latest run passed 37 tests.
+- Native RCAIDE VLM node-parity validator for the 737 and BWB reference wings.
+- GitHub Actions CI with NumPy and JAX tests; the latest recorded CI result predates the newest native parity tests and needs refreshing.
 
 Still pending:
 
-- End-to-end comparison of imported wing nodes against the native RCAIDE VLM lattice.
-- Fuselage and BWB centerbody surface import, patch seam constraints, and self-intersection checks.
+- Run the native node-parity script in an environment with RCAIDE installed.
+- Fuselage and BWB centerbody outer-mold-line import, patch seam constraints, and self-intersection checks.
 - Aerodynamic coefficient validation, Mission integration, and optimizer integration.

@@ -2,7 +2,7 @@
 
 ## Scope
 
-The adapter converts one side of an RCAIDE wing's precomputed VLM lattice layout into a SectionedSurface. It uses the same station airfoil camber coordinates, local chord, sweep, dihedral, twist, wing origin, and spanwise station convention as the pinned RCAIDE wing vortex-distribution generator.
+The adapter converts one side of an RCAIDE wing's precomputed VLM lattice layout into a SectionedSurface. It uses the same station airfoil camber coordinates, local chord, leading-edge sweep, dihedral, twist, wing origin, and spanwise station convention as the pinned RCAIDE wing vortex-distribution generator.
 
 This is an aerodynamic camber-line lattice, not a full-thickness wing skin. It does not import fuselage geometry or the full BWB outer mold line.
 
@@ -20,9 +20,23 @@ After RCAIDE is installed and a wing has been geometry-preprocessed:
         side="positive",
     )
 
-For an xz-symmetric wing, call the adapter again with side="negative" to obtain the mirrored patch. The two sides are separate patch IDs in the project AircraftGeometry.
+For an xz-symmetric wing, call the adapter again with side="negative" to obtain the mirrored patch. The negative-side transformation mirrors the complete global Y coordinate, including the wing's Y origin, matching RCAIDE's native VLM generator.
 
-A precomputed native wing_lattice_layout may be passed through the layout argument. This avoids rebuilding the layout and makes the adapter testable without importing RCAIDE.
+## Native node parity check
+
+The project includes a validator that calls RCAIDE's own wing_lattice_layout and generate_wing_vortex_distribution functions, then compares every imported node against the native VLM node array.
+
+From the repository root, with the pinned upstream submodule initialized and RCAIDE dependencies installed:
+
+    git submodule update --init --recursive
+    python -m pip install -e upstream/RCAIDE_LEADS
+    python -m pip install -e ".[test,jax]"
+    python scripts/validate_rcaide_vlm_adapter.py --vehicle 737
+    python scripts/validate_rcaide_vlm_adapter.py --vehicle bwb
+
+The validator checks both sides for xz-symmetric wings. It prints node count, maximum absolute error, RMS error, tolerances, and an overall pass/fail result. A zero or near-machine-precision error is expected because the adapter is intended to reproduce the native VLM node coordinates.
+
+The native validator is deliberately not part of the lightweight GitHub Actions job because that job does not install the RCAIDE submodule and its full dependency set. The standalone unit tests exercise the comparison/reporting logic.
 
 ## Current restrictions
 
@@ -30,8 +44,8 @@ A precomputed native wing_lattice_layout may be passed through the layout argume
 - Only xz-plane symmetry is supported. yz-plane and xy-plane symmetry flags are rejected.
 - The output contains the aerodynamic camber line used by VLM, not upper/lower airfoil skin coordinates.
 - Segment point correspondence is inherited from RCAIDE's wing_lattice_layout. The adapter does not discover correspondence between different endpoint wings.
-- A fuselage or BWB centerbody surface importer is not implemented.
-- The adapter's coordinate conversion has isolated unit tests using synthetic RCAIDE-like objects; it still needs an end-to-end comparison against the pinned RCAIDE VLM node arrays.
+- A fuselage or BWB centerbody outer-mold-line importer is not implemented.
+- The native parity script validates wing VLM nodes only; it does not validate panel forces, aerodynamic coefficients, or the complete aircraft VLM solution.
 
 ## Validation target
 

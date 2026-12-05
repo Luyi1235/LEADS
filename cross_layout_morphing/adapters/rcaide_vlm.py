@@ -172,10 +172,14 @@ def _wing_layout_to_sectioned_surface(
         )
 
         if vertical:
-            y_global = side_sign * z_local + wing_origin[1]
+            # RCAIDE mirrors the complete global Y coordinate, including
+            # wing.origin[1], for the negative xz-symmetric side.
+            y_global = side_sign * (z_local + wing_origin[1])
             z_global = float(delta_y) + wing_origin[2]
         else:
-            y_global = side_sign * float(delta_y) + wing_origin[1]
+            # The symmetry operation is applied after the local spanwise
+            # coordinate and wing origin have been combined.
+            y_global = side_sign * (float(delta_y) + wing_origin[1])
             z_global = z_local + wing_origin[2]
 
         points[i_station, :, 0] = x_local + wing_origin[0]
