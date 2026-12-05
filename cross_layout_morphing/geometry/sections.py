@@ -5,12 +5,13 @@ sections. The first two point-array axes correspond to normalized span and
 within-section curve parameters; the final axis stores global (x, y, z).
 
 This module intentionally separates host-side geometry preparation
-(NumPy validation/resampling) from the small array-only morphing kernel,
-which can be traced by JAX.
+(NumPy validation/resampling/partitioning) from the small array-only morphing
+kernel, which can be traced by JAX.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -78,7 +79,7 @@ class SectionedSurface:
                 f"{expected_shape}; received {points.shape}."
             )
         if not np.all(np.isfinite(points)):
-            raise ValueError("points must contain only finite coordinates.")
+            raise ValueError("points must contain only finite values.")
 
         span_eta.setflags(write=False)
         curve_eta.setflags(write=False)
@@ -95,10 +96,10 @@ def uniform_parameter_grid(
     n_curve: int,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Create uniform normalized spanwise and section-curve grids."""
-    if n_span < 2:
-        raise ValueError("n_span must be at least 2.")
-    if n_curve < 2:
-        raise ValueError("n_curve must be at least 2.")
+    if isinstance(n_span, bool) or int(n_span) != n_span or n_span < 2:
+        raise ValueError("n_span must be an integer of at least 2.")
+    if isinstance(n_curve, bool) or int(n_curve) != n_curve or n_curve < 2:
+        raise ValueError("n_curve must be an integer of at least 2.")
     return (
         np.linspace(0.0, 1.0, int(n_span)),
         np.linspace(0.0, 1.0, int(n_curve)),
@@ -152,6 +153,126 @@ def resample_sectioned_surface(
     )
 
 
+def slice_sectioned_surface(
+    surface: SectionedSurface,
+    span_eta_start: float,
+    span_eta_end: float,
+    *,
+    n_span: int | None = None,
+    name: str | None = None,
+) -> SectionedSurface:
+    """Extract a spanwise interval and reparameterize it onto local [0, 1].
+
+    If n_span is omitted, existing source stations inside the interval are
+    retained and interpolated boundary stations are inserted. If n_span is
+    supplied, the interval is sampled uniformly with that many stations.
+
+    This is a host-side NumPy preprocessing operation. It is useful for
+    splitting a BWB VLM surface into centerbody and outer-wing patches before
+    defining cross-layout patch correspondence.
+    """
+    if not isinstance(surface, SectionedSurface):
+        raise TypeError("surface must be a SectionedSurface.")
+
+    start = float(span_eta_start)
+    end = float(span_eta_end)
+    if not np.isfinite(start) or not np.isfinite(end):
+        raise ValueError("Slice bounds must be finite.")
+    if start < 0.0 or end > 1.0 or not start < end:
+        raise ValueError("Slice bounds must satisfy 0 <= start < end <= 1.")
+
+    if n_span is None:
+        interior = surface.span_eta[
+            (surface.span_eta > start + _GRID_TOL)
+            & (surface.span_eta < end - _GRID_TOL)
+        ]
+        target_global = np.concatenate(([start], interior, [end]))
+    else:
+        if isinstance(n_span, bool) or int(n_span) != n_span or n_span < 2:
+            raise ValueError("n_span must be an integer of at least 2.")
+        target_global = np.linspace(start, end, int(n_span))
+
+    output = np.empty(
+        (target_global.size, surface.curve_eta.size, 3),
+        dtype=float,
+    )
+    for axis in range(3):
+        for i_curve in range(surface.curve_eta.size):
+            output[:, i_curve, axis] = np.interp(
+                target_global,
+                surface.span_eta,
+                surface.points[:, i_curve, axis],
+            )
+
+    local_span = (target_global - start) / (end - start)
+    return SectionedSurface(
+        span_eta=local_span,
+        curve_eta=surface.curve_eta,
+        points=output,
+        name=surface.name if name is None else name,
+    )
+
+
+def partition_sectioned_surface(
+    surface: SectionedSurface,
+    partitions: Mapping[str, tuple[float, float]],
+    *,
+    n_span: int | Mapping[str, int] | None = None,
+) -> dict[str, SectionedSurface]:
+    """Split one surface into named contiguous spanwise patches.
+
+    partitions maps each patch name to its source interval (start, end).
+    Intervals must form an exact, non-overlapping cover of [0, 1]. n_span may
+    be one shared station count, a per-partition mapping, or None to retain
+    existing source stations with inserted cut boundaries.
+    """
+    if not isinstance(partitions, Mapping) or not partitions:
+        raise ValueError("partitions must be a non-empty mapping.")
+
+    ordered = sorted(partitions.items(), key=lambda item: float(item[1][0]))
+    previous_end = 0.0
+    for patch_name, interval in ordered:
+        if not isinstance(patch_name, str) or not patch_name.strip():
+            raise ValueError("Partition names must be non-empty strings.")
+        if not isinstance(interval, (tuple, list)) or len(interval) != 2:
+            raise ValueError(
+                f"Partition {patch_name!r} must specify a (start, end) pair."
+            )
+        start, end = float(interval[0]), float(interval[1])
+        if abs(start - previous_end) > _GRID_TOL:
+            raise ValueError(
+                "Partition intervals must be contiguous, non-overlapping, "
+                "and cover [0, 1] without gaps."
+            )
+        if not start < end or start < 0.0 or end > 1.0:
+            raise ValueError(f"Partition {patch_name!r} has invalid bounds.")
+        previous_end = end
+
+    if abs(previous_end - 1.0) > _GRID_TOL:
+        raise ValueError("Partition intervals must cover the full [0, 1] span.")
+
+    output: dict[str, SectionedSurface] = {}
+    for patch_name, interval in ordered:
+        if isinstance(n_span, Mapping):
+            if patch_name not in n_span:
+                raise ValueError(
+                    f"n_span mapping is missing partition {patch_name!r}."
+                )
+            count = n_span[patch_name]
+        else:
+            count = n_span
+        output[patch_name] = slice_sectioned_surface(
+            surface,
+            interval[0],
+            interval[1],
+            n_span=count,
+            name=f"{surface.name}_{patch_name}",
+        )
+    if isinstance(n_span, Mapping) and set(n_span) != set(partitions):
+        raise ValueError("n_span mapping must contain exactly the partition names.")
+    return output
+
+
 def assert_compatible_surfaces(
     surface_a: SectionedSurface,
     surface_b: SectionedSurface,
@@ -201,6 +322,8 @@ def morph_section_points(
     suitable for JAX tracing when called with xp=jax.numpy. alpha must be a
     scalar. Its [0, 1] bounds are enforced by the caller/optimizer.
     """
+    if isinstance(alpha, (list, tuple)):
+        raise ValueError("alpha must be a scalar.")
     if getattr(alpha, "ndim", 0) != 0:
         raise ValueError("alpha must be a scalar.")
 
