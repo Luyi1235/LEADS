@@ -99,7 +99,7 @@ def test_vehicle_importer_rejects_empty_vehicle_and_missing_tags():
 
 
 def test_vehicle_importer_validates_panel_counts():
-    with pytest.raises(ValueError, match="positive integer"):
+    with pytest.raises(ValueError, match="panel counts must be positive"):
         vehicle_adapter.rcaide_vehicle_to_vlm_geometry(
             SimpleNamespace(tag="empty", wings=[], fuselages=[]),
             0,
