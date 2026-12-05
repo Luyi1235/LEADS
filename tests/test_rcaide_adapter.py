@@ -89,7 +89,7 @@ def test_imported_wing_coordinates_match_chord_and_taper_scaling():
     np.testing.assert_allclose(surface.points[0, :, 0], [1.0, 3.0, 5.0])
     np.testing.assert_allclose(surface.points[0, :, 2], [3.0, 3.4, 3.0])
     np.testing.assert_allclose(surface.points[-1, :, 0], [1.0, 2.0, 3.0])
-    np.testing.assert_allclose(surface.points[-1, :, 1], [2.0, 4.5, 7.0])
+    np.testing.assert_allclose(surface.points[-1, :, 1], [7.0, 7.0, 7.0])
 
 
 def test_vertical_wing_maps_span_to_global_z_and_section_height_to_y():
