@@ -4,46 +4,40 @@ Research workspace for developing differentiable cross-layout aircraft geometry 
 
 ## Pinned upstream baseline
 
-- Upstream repository: [leadsgroup/RCAIDE_LEADS](https://github.com/leadsgroup/RCAIDE_LEADS)
-- Upstream branch selected: `develop-compute_acceleration`
-- Pinned upstream commit: `32a9bb151816f8a9dbcd70f6c340fe9fbb8d4469`
-- Pinned source: [RCAIDE at the selected commit](https://github.com/leadsgroup/RCAIDE_LEADS/tree/32a9bb151816f8a9dbcd70f6c340fe9fbb8d4469)
+- Upstream repository: https://github.com/leadsgroup/RCAIDE_LEADS
+- Upstream branch selected: develop-compute_acceleration
+- Pinned upstream commit: 32a9bb151816f8a9dbcd70f6c340fe9fbb8d4469
+- Source: https://github.com/leadsgroup/RCAIDE_LEADS/tree/32a9bb151816f8a9dbcd70f6c340fe9fbb8d4469
 
-The baseline is pinned to make local validation reproducible. Do not silently advance it. Any baseline update must be reviewed and recorded.
+The upstream source is included as a Git submodule at upstream/RCAIDE_LEADS. The commit is pinned for reproducible validation; do not silently advance it.
 
 ## Research objective
 
 Develop a fixed-topology, section-based morphing representation that can:
 
-1. Map reference aircraft layouts into a common spanwise/chordwise section representation.
+1. Map reference aircraft layouts into a common spanwise/section-curve parameterization.
 2. Generate continuous intermediate geometries with explicit geometric validity checks.
-3. Preserve mesh topology and array shapes during a JAX-compiled evaluation.
-4. Pass the resulting geometry into RCAIDE's VLM/JAX pathway.
+3. Preserve mesh topology and array shapes during JAX-compiled evaluations.
+4. Connect the resulting geometry to RCAIDE's VLM/JAX pathway.
 5. Progressively connect geometry and aerodynamic derivatives to Mission and optimization workflows.
 
-The initial implementation will **not** depend on Signed Distance Functions (SDF). SDF may be evaluated later as an optional geometry/constraint tool if section-based morphing proves insufficient.
+The first implementation deliberately does not depend on Signed Distance Functions (SDF). SDF may be evaluated later as an optional geometry or constraint tool if section-based morphing proves insufficient.
 
-## Planned repository structure
+## Repository layout
 
-- `upstream/RCAIDE_LEADS/`: pinned upstream RCAIDE source (Git submodule).
-- `cross_layout_morphing/`: project-owned implementation and adapters.
-- `tests/`: unit, numerical, geometry, and JAX derivative tests.
-- `docs/`: architecture notes, assumptions, validation protocol, and development log.
+- upstream/RCAIDE_LEADS/: pinned upstream RCAIDE source (Git submodule).
+- cross_layout_morphing/: project-owned implementation and adapters.
+- tests/: numerical, geometry, and optional JAX derivative tests.
+- docs/: architecture assumptions and validation protocol.
 
 ## Clone
 
-Clone this repository and retrieve the pinned upstream submodule:
+    git clone --recurse-submodules https://github.com/Luyi1235/LEADS.git
+    cd LEADS
 
-```bash
-git clone --recurse-submodules https://github.com/Luyi1235/LEADS.git
-cd LEADS
-```
+If the repository was cloned without submodules:
 
-If cloned without submodules:
-
-```bash
-git submodule update --init --recursive
-```
+    git submodule update --init --recursive
 
 ## Development rules
 
@@ -53,8 +47,8 @@ git submodule update --init --recursive
 - Validate JAX derivatives against central finite differences.
 - Do not claim aerodynamic or mission-level validity from geometry-only tests.
 - Record test commands, environment, results, and known limitations.
-- Keep all development on feature branches; do not develop directly on `main`.
+- Work on feature branches; do not develop directly on main.
 
-## Initial status
+## Current status
 
-Repository bootstrap. The upstream source is pinned; the cross-layout implementation has not yet been added or validated.
+Initial section-based geometry representation, common-grid resampling, and a pure array morphing kernel are being introduced. RCAIDE VLM/Mission integration is not yet implemented or validated.
