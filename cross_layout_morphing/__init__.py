@@ -7,6 +7,13 @@ from .geometry.aircraft import (
     morph_aircraft_points,
     resample_aircraft_geometry,
 )
+from .geometry.quality import (
+    SurfaceQualityMetrics,
+    aircraft_quality_metrics,
+    assert_aircraft_quality,
+    assert_surface_quality,
+    surface_quality_metrics,
+)
 from .geometry.sections import (
     SectionedSurface,
     assert_compatible_surfaces,
@@ -21,13 +28,18 @@ __all__ = [
     "AircraftGeometry",
     "SectionedSurface",
     "SurfacePatch",
+    "SurfaceQualityMetrics",
+    "aircraft_quality_metrics",
+    "assert_aircraft_quality",
     "assert_compatible_aircraft_geometries",
     "assert_compatible_surfaces",
+    "assert_surface_quality",
     "morph_aircraft_points",
     "morph_section_points",
     "morph_surfaces",
     "resample_aircraft_geometry",
     "resample_sectioned_surface",
+    "surface_quality_metrics",
     "uniform_parameter_grid",
     "validate_morph_parameter",
 ]
