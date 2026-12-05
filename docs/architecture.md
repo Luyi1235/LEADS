@@ -50,6 +50,14 @@ The adapter preserves the native nodes instead of approximating the fuselage sha
 
 See rcaide_fuselage_adapter.md for details.
 
+## RCAIDE Vehicle patch inventory
+
+The vehicle importer assembles all supported wing and fuselage VLM surfaces into an AircraftGeometry with explicit patch IDs and roles. It is an inventory of the native aerodynamic model, not a correspondence solver.
+
+The conventional 737 and BWB patch sets are intentionally not treated as morph-compatible yet. The 737 has separate fuselage and wing components; the BWB uses a Blended_Wing_Body wing whose segment hierarchy includes its centerbody and outer lifting regions. A separate partitioning/correspondence step must map these different component organizations onto a common patch set.
+
+See rcaide_vehicle_import.md for usage and current limitations.
+
 ## Geometry quality checks
 
 Host-side NumPy checks report collapsed grid edges and degenerate quadrilateral panels. Tolerances scale with the surface bounding-box diagonal. The adjacent-panel normal alignment is reported as a diagnostic.
@@ -63,7 +71,7 @@ See geometry_quality.md for the metrics and limitations.
 - Patch correspondence is prescribed by the caller; it is not automatically inferred.
 - Patch edges are not automatically stitched or constrained to coincide.
 - The current interpolation is linear in Cartesian coordinates and can create invalid intermediate shapes.
-- There is no complete RCAIDE Vehicle importer/exporter yet.
+- There is no complete physical RCAIDE Vehicle importer/exporter yet.
 - The wing adapter imports VLM camber-line nodes; the fuselage adapter imports RCAIDE's simplified VLM lifting plane.
 - No actual full-thickness fuselage or BWB centerbody outer-mold-line importer exists yet.
 - No aerodynamic coefficient validation has been completed.
@@ -75,7 +83,8 @@ A BWB is not merely a conventional wing with a stretched root chord. Its central
 
 1. Run native node parity for the 737 and BWB wing lattices.
 2. Validate the fuselage adapter against the native 737 fuseform VLM output.
-3. Import actual fuselage and BWB centerbody surface geometry from their section definitions.
-4. Add patch seam, local orientation, and non-adjacent self-intersection checks.
-5. Map common patch arrays into a fixed-size VLM lattice and verify endpoint aerodynamic coefficients.
-6. Add intermediate-layout aerodynamic derivatives, then Mission and optimizer integration.
+3. Define common patch partitions that reconcile the 737 fuselage/wing with the BWB centerbody/outer-wing.
+4. Import actual fuselage and BWB centerbody surface geometry from their section definitions.
+5. Add patch seam, local orientation, and non-adjacent self-intersection checks.
+6. Map common patch arrays into a fixed-size VLM lattice and verify endpoint aerodynamic coefficients.
+7. Add intermediate-layout aerodynamic derivatives, then Mission and optimizer integration.

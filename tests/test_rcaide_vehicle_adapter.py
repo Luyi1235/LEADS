@@ -1,0 +1,107 @@
+from collections import OrderedDict
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+import cross_layout_morphing.adapters.rcaide_vehicle as vehicle_adapter
+from cross_layout_morphing.geometry.sections import SectionedSurface
+
+
+def make_surface(offset=0.0):
+    span = np.linspace(0.0, 1.0, 3)
+    curve = np.linspace(0.0, 1.0, 4)
+    span_mesh, curve_mesh = np.meshgrid(span, curve, indexing="ij")
+    points = np.stack(
+        (
+            span_mesh + offset,
+            curve_mesh,
+            span_mesh * 0.0,
+        ),
+        axis=-1,
+    )
+    return SectionedSurface(span, curve, points)
+
+
+def test_vehicle_importer_builds_stable_wing_and_fuselage_patch_ids(monkeypatch):
+    wing = SimpleNamespace(tag="main_wing", xz_plane_symmetric=True)
+    fuselage = SimpleNamespace(tag="fuselage")
+    vehicle = SimpleNamespace(
+        tag="737_reference",
+        wings=[wing],
+        fuselages=[fuselage],
+    )
+
+    def fake_wing_import(component, n_sw, n_cw, *, cosine_spacing, side):
+        return make_surface(0.0 if side == "positive" else 1.0)
+
+    def fake_fuselage_import(component, n_sw, n_cw, *, cosine_spacing):
+        return {
+            "positive": make_surface(2.0),
+            "negative": make_surface(3.0),
+        }
+
+    monkeypatch.setattr(
+        vehicle_adapter, "rcaide_wing_to_sectioned_surface", fake_wing_import
+    )
+    monkeypatch.setattr(
+        vehicle_adapter, "rcaide_fuselage_to_sectioned_surfaces",
+        fake_fuselage_import,
+    )
+
+    geometry = vehicle_adapter.rcaide_vehicle_to_vlm_geometry(vehicle, 8, 4)
+
+    assert geometry.name == "737_reference"
+    assert geometry.patch_ids == (
+        "fuselage:fuselage:negative",
+        "fuselage:fuselage:positive",
+        "wing:main_wing:negative",
+        "wing:main_wing:positive",
+    )
+    assert geometry.patches["wing:main_wing:positive"].role == "wing"
+    assert (
+        geometry.patches["fuselage:fuselage:positive"].role
+        == "fuselage_vlm_surface"
+    )
+
+
+def test_vehicle_importer_labels_blended_wing_body_distinctly(monkeypatch):
+    BlendedWingBody = type("Blended_Wing_Body", (), {})
+    wing = BlendedWingBody()
+    wing.tag = "main_wing"
+    wing.xz_plane_symmetric = True
+    vehicle = SimpleNamespace(tag="bwb_reference", wings=[wing], fuselages=[])
+
+    monkeypatch.setattr(
+        vehicle_adapter,
+        "rcaide_wing_to_sectioned_surface",
+        lambda *args, **kwargs: make_surface(),
+    )
+    geometry = vehicle_adapter.rcaide_vehicle_to_vlm_geometry(vehicle, 8, 4)
+    assert geometry.patches["wing:main_wing:positive"].role == "blended_wing_body"
+
+
+def test_vehicle_importer_rejects_empty_vehicle_and_missing_tags():
+    with pytest.raises(ValueError, match="no importable"):
+        vehicle_adapter.rcaide_vehicle_to_vlm_geometry(
+            SimpleNamespace(tag="empty", wings=[], fuselages=[]),
+            8,
+            4,
+        )
+
+    wing = SimpleNamespace(xz_plane_symmetric=False)
+    with pytest.raises(ValueError, match="non-empty tag"):
+        vehicle_adapter.rcaide_vehicle_to_vlm_geometry(
+            SimpleNamespace(tag="bad", wings=[wing], fuselages=[]),
+            8,
+            4,
+        )
+
+
+def test_vehicle_importer_validates_panel_counts():
+    with pytest.raises(ValueError, match="positive integer"):
+        vehicle_adapter.rcaide_vehicle_to_vlm_geometry(
+            SimpleNamespace(tag="empty", wings=[], fuselages=[]),
+            0,
+            4,
+        )

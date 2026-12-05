@@ -1,6 +1,7 @@
 """Adapters between project geometry and external analysis tools."""
 
 from .rcaide_fuselage import rcaide_fuselage_to_sectioned_surfaces
+from .rcaide_vehicle import rcaide_vehicle_to_vlm_geometry
 from .rcaide_vlm import rcaide_wing_to_sectioned_surface
 from .rcaide_vlm_validation import (
     VLMNodeParityReport,
@@ -12,6 +13,7 @@ __all__ = [
     "VLMNodeParityReport",
     "compare_vlm_node_arrays",
     "rcaide_fuselage_to_sectioned_surfaces",
+    "rcaide_vehicle_to_vlm_geometry",
     "rcaide_wing_to_sectioned_surface",
     "validate_rcaide_wing_vlm_nodes",
 ]
