@@ -20,6 +20,7 @@ To enable the optional JAX derivative tests:
 - RCAIDE VLM camber-line adapter station spacing, chord/taper scaling, side mirroring including nonzero wing Y origin, and vertical-wing coordinate mapping using synthetic RCAIDE-like objects.
 - Native-node parity comparison/reporting, including mismatch and invalid-input handling.
 - Extraction of both fuselage VLM sides from native-style node arrays and station parameterization.
+- Vehicle-level patch inventory creation, stable IDs, role assignment and empty-input checks.
 - Rejection of unsupported symmetry flags and non-neutral control-surface deflections.
 - Degenerate edge and panel detection at surface and aircraft-patch levels.
 - Optional JAX automatic derivative checks against analytic derivatives and central finite differences, including a jitted multi-patch objective.
@@ -33,7 +34,12 @@ With the pinned upstream submodule initialized and its dependencies installed, r
 
 This invokes RCAIDE's own wing lattice and VLM wing-node generator and compares every node with the project adapter. It is intentionally separate from the lightweight CI job, which does not install RCAIDE's full source/dependency stack.
 
-The fuselage adapter likewise calls RCAIDE's native fuseform VLM generator and extracts its two side node arrays. Its scope is limited to the simplified fuselage lifting plane; it is not an outer-mold-line geometry importer.
+Inspect the native VLM patch inventory for each reference vehicle with:
+
+    python scripts/inspect_rcaide_vehicle_vlm_geometry.py --vehicle 737
+    python scripts/inspect_rcaide_vehicle_vlm_geometry.py --vehicle bwb
+
+The fuselage adapter calls RCAIDE's native fuseform VLM generator and extracts its two side node arrays. Its scope is limited to the simplified fuselage lifting plane; it is not an outer-mold-line geometry importer.
 
 ## Continuous integration
 
