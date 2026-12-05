@@ -57,12 +57,15 @@ Implemented on feature/cross-layout-morphing:
 - Fixed-grid SectionedSurface representation, common-grid resampling, and NumPy/JAX pointwise morphing.
 - Multi-patch AircraftGeometry with stable patch IDs, roles, and parent metadata.
 - RCAIDE wing VLM camber-line import for neutral control-surface configurations, including native xz-symmetry handling of nonzero Y origins.
+- Native RCAIDE wing VLM node-parity validator for 737 and BWB reference wings.
+- Import of both sides of RCAIDE's simplified fuselage VLM lifting-plane lattice.
 - Per-patch checks for collapsed grid edges and degenerate quadrilateral panels.
-- Native RCAIDE VLM node-parity validator for the 737 and BWB reference wings.
-- GitHub Actions CI with NumPy and JAX tests; the latest recorded CI result predates the newest native parity tests and needs refreshing.
+- GitHub Actions CI with NumPy and JAX tests.
 
 Still pending:
 
-- Run the native node-parity script in an environment with RCAIDE installed.
-- Fuselage and BWB centerbody outer-mold-line import, patch seam constraints, and self-intersection checks.
-- Aerodynamic coefficient validation, Mission integration, and optimizer integration.
+- Run the native wing node-parity script in an environment with RCAIDE installed.
+- Validate the fuselage adapter against the native 737 fuselage VLM output.
+- Import actual fuselage and BWB centerbody outer-mold-line surfaces from their section definitions.
+- Add patch seam constraints and self-intersection checks.
+- Complete aerodynamic coefficient validation, Mission integration, and optimizer integration.
