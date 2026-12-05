@@ -20,6 +20,14 @@ Two source layouts will generally have different station locations and point cou
 
 This resampling is a NumPy preprocessing operation. The differentiable kernel starts after common-grid correspondence has been established. The current implementation therefore provides derivatives with respect to the morph parameter and aligned point arrays, but does not claim end-to-end differentiability through arbitrary CAD import or correspondence construction.
 
+## Spanwise partitioning
+
+slice_sectioned_surface extracts one source interval and reparameterizes it locally onto [0, 1]. partition_sectioned_surface creates named, contiguous intervals covering a full surface. These functions allow a single BWB VLM surface to be divided into centerbody and outer-wing regions before defining the canonical cross-layout patch map.
+
+Partition boundaries are explicit user inputs. They are not inferred from component tags, and the resulting seams are not automatically stitched or guaranteed to be smooth.
+
+See patch_partitioning.md for usage and limitations.
+
 ## Morphing kernel
 
 For aligned point arrays P_A and P_B, the current kernel is:
