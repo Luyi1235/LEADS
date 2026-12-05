@@ -73,11 +73,10 @@ def test_imported_positive_and_negative_wing_patches_follow_native_origin_mirror
     np.testing.assert_allclose(positive.span_eta, [0.0, 0.5, 1.0])
     np.testing.assert_allclose(positive.points[:, :, 0], negative.points[:, :, 0])
     np.testing.assert_allclose(positive.points[:, :, 2], negative.points[:, :, 2])
-    # RCAIDE reflects the global Y coordinate, including wing.origin[1].
+    # RCAIDE mirrors the local span coordinate, then adds wing.origin[1].
     np.testing.assert_allclose(
         positive.points[:, :, 1] + negative.points[:, :, 1],
-        0.0,
-        atol=1.0e-12,
+        2.0 * wing.origin[0, 1],
     )
 
 
