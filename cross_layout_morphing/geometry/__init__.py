@@ -7,6 +7,11 @@ from .aircraft import (
     morph_aircraft_points,
     resample_aircraft_geometry,
 )
+from .correspondence import (
+    PatchCorrespondence,
+    PatchSource,
+    build_corresponding_aircraft_pair,
+)
 from .quality import (
     SurfaceQualityMetrics,
     aircraft_quality_metrics,
@@ -28,6 +33,8 @@ from .sections import (
 
 __all__ = [
     "AircraftGeometry",
+    "PatchCorrespondence",
+    "PatchSource",
     "SectionedSurface",
     "SurfacePatch",
     "SurfaceQualityMetrics",
@@ -36,6 +43,7 @@ __all__ = [
     "assert_compatible_aircraft_geometries",
     "assert_compatible_surfaces",
     "assert_surface_quality",
+    "build_corresponding_aircraft_pair",
     "morph_aircraft_points",
     "morph_section_points",
     "morph_surfaces",
