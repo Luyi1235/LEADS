@@ -1,10 +1,6 @@
-# Initial geometry architecture
+# Geometry architecture
 
-## Scope of this increment
-
-This increment establishes a project-owned, fixed-grid section representation and a differentiable pointwise morphing kernel. It does not yet import arbitrary RCAIDE vehicle geometry, build a VLM lattice, or run a Mission.
-
-## Data model
+## Section-based surface representation
 
 A SectionedSurface contains:
 
@@ -14,40 +10,58 @@ A SectionedSurface contains:
 
 The parameter grids must be strictly increasing and include both endpoints. All points on a given section must have consistent ordering and orientation between the two endpoint layouts.
 
-The representation is intentionally generic: a section curve may represent an airfoil perimeter or another ordered constant-y cut. This class describes one surface patch; a complete aircraft will generally require multiple patches (e.g. left/right lifting surfaces, fuselage/body patches, and other lifting surfaces).
+The class represents one surface patch. A complete aircraft is represented by an AircraftGeometry containing stable, named SurfacePatch objects. Each patch has a physical role and an optional parent patch ID. Parent relationships describe organization only; they do not guarantee a watertight seam or geometric continuity.
+
+See multi_patch_model.md for the multi-patch contract.
 
 ## Common-grid mapping
 
-Two source layouts will generally have different station locations and point counts. Before morphing, each source surface is resampled onto the same caller-defined span_eta and curve_eta grids using piecewise-linear interpolation.
+Two source layouts will generally have different station locations and point counts. Before morphing, each corresponding patch is resampled onto the same caller-defined span_eta and curve_eta grids using piecewise-linear interpolation.
 
-This resampling is currently a NumPy preprocessing operation. The differentiable kernel starts after the common-grid correspondence has been established. Therefore, this first increment provides derivatives with respect to the morph parameter and the aligned point arrays, but does not claim end-to-end differentiability through arbitrary CAD import or correspondence construction.
+This resampling is a NumPy preprocessing operation. The differentiable kernel starts after common-grid correspondence has been established. The current implementation therefore provides derivatives with respect to the morph parameter and aligned point arrays, but does not claim end-to-end differentiability through arbitrary CAD import or correspondence construction.
 
 ## Morphing kernel
 
-For aligned point arrays P_A and P_B, the current kernel is
+For aligned point arrays P_A and P_B, the current kernel is:
 
     P(alpha) = P_A + alpha * (P_B - P_A),  alpha in [0, 1].
 
-The kernel is written using an injected array namespace. NumPy is the default; callers can pass jax.numpy to trace it with JAX. The scalar bounds are validated outside a JAX trace and should also be enforced by optimization variable bounds.
+The kernel uses an injected array namespace. NumPy is the default; callers can pass jax.numpy to trace it with JAX. The scalar bounds are validated outside a JAX trace and should also be enforced by optimizer variable bounds.
 
-The linear interpolation is a baseline, not a guarantee of a physically valid intermediate aircraft. It can create self-intersections, local thickness collapse, or poor surface quality if endpoint point correspondence is unsuitable.
+morph_aircraft_points applies this operation independently to each matching patch and returns point arrays rather than SectionedSurface objects, avoiding NumPy conversion of JAX tracers.
+
+## RCAIDE VLM adapter
+
+The current adapter imports one side of an RCAIDE wing's native VLM camber-line lattice. It uses RCAIDE's wing_lattice_layout for station airfoil coordinates and reproduces the native spanwise station, chord, sweep, dihedral, twist, and origin transformations.
+
+The adapter is intentionally limited to neutral control surfaces and xz-plane symmetry. Its result is an aerodynamic camber-line lattice, not a full-thickness outer-mold-line surface. An end-to-end node-by-node comparison with RCAIDE's native VLM distribution remains a required validation gate.
+
+See rcaide_vlm_adapter.md for usage and restrictions.
+
+## Geometry quality checks
+
+Host-side NumPy checks report collapsed grid edges and degenerate quadrilateral panels. Tolerances scale with the surface bounding-box diagonal. The adjacent-panel normal alignment is reported as a diagnostic.
+
+These checks do not detect non-adjacent self-intersections, establish watertightness, stitch patch boundaries, or prove aerodynamic validity. They are not differentiable constraints and must not be called inside a JAX trace.
+
+See geometry_quality.md for the metrics and limitations.
 
 ## Explicit limitations
 
-- Point correspondence is assumed, not inferred.
-- Only one surface patch is represented per SectionedSurface.
-- The current interpolation is linear in Cartesian coordinates.
-- No watertight solid reconstruction or collision detection is implemented.
-- No RCAIDE Vehicle/Component adapter exists yet.
-- No VLM mesh conversion or aerodynamic validation exists yet.
+- Patch correspondence is prescribed by the caller; it is not automatically inferred.
+- Patch edges are not automatically stitched or constrained to coincide.
+- The current interpolation is linear in Cartesian coordinates and can create invalid intermediate shapes.
+- There is no complete RCAIDE Vehicle importer/exporter yet.
+- The wing adapter does not import fuselage or BWB centerbody geometry.
+- No native VLM node comparison or aerodynamic coefficient validation has been completed.
 - No Mission or optimizer integration exists yet.
 
-A BWB is not merely a conventional wing with a stretched root chord. Its central lifting-body region must be represented with suitable body/wing surface patches and validated as an aerodynamic lifting surface. This is a key requirement for the later multi-patch model.
+A BWB is not merely a conventional wing with a stretched root chord. Its central lifting-body region must be represented with suitable body/wing surface patches and validated as an aerodynamic lifting surface.
 
-## Planned next increments
+## Next increments
 
-1. Define a multi-patch aircraft geometry container and stable patch identifiers.
-2. Implement import/export adapters for selected RCAIDE wing/fuselage representations.
-3. Define geometry validity metrics (edge collapse, local orientation, self-intersection checks).
-4. Map the fixed-grid surface patches to the RCAIDE VLM panel layout without changing array shapes during a traced evaluation.
-5. Verify aerodynamic outputs and JAX derivatives against independent finite-difference runs.
+1. Build fuselage and BWB centerbody importers with explicit patch-edge correspondence.
+2. Compare the wing adapter's node coordinates against native RCAIDE VLM output.
+3. Add patch seam, local orientation, and non-adjacent self-intersection checks.
+4. Map the common patch arrays into a fixed-size VLM lattice and verify endpoint aerodynamic coefficients.
+5. Add intermediate-layout aerodynamic derivatives, then Mission and optimizer integration.
