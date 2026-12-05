@@ -16,6 +16,7 @@ To enable the optional JAX derivative tests:
 - Exact common-grid resampling for affine coordinate fields.
 - Spanwise surface slicing and named partitioning, including shared interpolated patch boundaries.
 - Explicit 737/BWB-style source patch mapping to canonical patch IDs, fixed-grid resampling, endpoint preservation, orientation reversal and JAX differentiation.
+- Source-derived provisional 737/BWB span-cutoff calculation and reference-pair assembly using synthetic vehicle objects.
 - Morph endpoints and midpoint for a single surface and multi-patch aircraft.
 - Rejection of incompatible patch IDs, roles, parent relationships, and parameter grids.
 - Scalar morph-parameter bounds.
@@ -41,7 +42,12 @@ Inspect the native VLM patch inventory for each reference vehicle with:
     python scripts/inspect_rcaide_vehicle_vlm_geometry.py --vehicle 737
     python scripts/inspect_rcaide_vehicle_vlm_geometry.py --vehicle bwb
 
-The fuselage adapter calls RCAIDE's native fuseform VLM generator and extracts its two side node arrays. Its scope is limited to the simplified fuselage lifting plane; it is not an outer-mold-line geometry importer.
+Prepare the provisional 737/BWB canonical pair with:
+
+    python scripts/prepare_737_bwb_morph_pair.py
+    python scripts/prepare_737_bwb_morph_pair.py --body-cutoff-tag Fuel_Wall
+
+This step only assembles aligned point arrays. It does not validate seams, overlap, self-intersection, or aerodynamic equivalence.
 
 ## Continuous integration
 
