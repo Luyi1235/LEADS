@@ -1,0 +1,154 @@
+from collections import OrderedDict
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+import cross_layout_morphing.reference_cases.boeing_737_to_bwb as reference_case
+from cross_layout_morphing.geometry.aircraft import AircraftGeometry, SurfacePatch
+from cross_layout_morphing.geometry.sections import SectionedSurface
+
+
+def make_surface(offset=0.0):
+    span = np.linspace(0.0, 1.0, 6)
+    curve = np.linspace(0.0, 1.0, 7)
+    span_mesh, curve_mesh = np.meshgrid(span, curve, indexing="ij")
+    points = np.stack(
+        (
+            span_mesh + curve_mesh + offset,
+            span_mesh,
+            curve_mesh,
+        ),
+        axis=-1,
+    )
+    return SectionedSurface(span, curve, points)
+
+
+def make_vehicle_geometry_737():
+    return AircraftGeometry(
+        {
+            "fuselage:fuselage:positive": SurfacePatch(
+                "fuselage:fuselage:positive", "fuselage_vlm_surface", make_surface()
+            ),
+            "fuselage:fuselage:negative": SurfacePatch(
+                "fuselage:fuselage:negative", "fuselage_vlm_surface", make_surface()
+            ),
+            "wing:main_wing:positive": SurfacePatch(
+                "wing:main_wing:positive", "wing", make_surface(1.0)
+            ),
+            "wing:main_wing:negative": SurfacePatch(
+                "wing:main_wing:negative", "wing", make_surface(1.0)
+            ),
+        },
+        name="737",
+    )
+
+
+def make_vehicle_geometry_bwb():
+    return AircraftGeometry(
+        {
+            "wing:main_wing:positive": SurfacePatch(
+                "wing:main_wing:positive", "blended_wing_body", make_surface(2.0)
+            ),
+            "wing:main_wing:negative": SurfacePatch(
+                "wing:main_wing:negative", "blended_wing_body", make_surface(2.0)
+            ),
+        },
+        name="BWB",
+    )
+
+
+def make_reference_components():
+    fuselage = SimpleNamespace(tag="fuselage", width=3.76)
+    wing_737 = SimpleNamespace(
+        tag="main_wing",
+        xz_plane_symmetric=True,
+        spans=SimpleNamespace(projected=35.8),
+    )
+    cabin_wall = SimpleNamespace(tag="Cabin_Wall", percent_span_location=0.224933)
+    fuel_wall = SimpleNamespace(tag="Fuel_Wall", percent_span_location=0.2513)
+    wing_bwb = SimpleNamespace(
+        tag="main_wing",
+        xz_plane_symmetric=True,
+        spans=SimpleNamespace(projected=48.37),
+        segments=OrderedDict(
+            (("Cabin_Wall", cabin_wall), ("Fuel_Wall", fuel_wall))
+        ),
+    )
+    vehicle_737 = SimpleNamespace(
+        tag="B737",
+        wings=[wing_737],
+        fuselages=[fuselage],
+    )
+    vehicle_bwb = SimpleNamespace(
+        tag="BWB",
+        wings=[wing_bwb],
+        fuselages=[],
+    )
+    return vehicle_737, vehicle_bwb, fuselage, wing_737, wing_bwb
+
+
+def test_reference_cutoffs_derive_from_fuselage_width_and_bwb_segment():
+    _, _, fuselage, wing_737, wing_bwb = make_reference_components()
+    eta_737, eta_bwb = reference_case.derive_737_bwb_span_cutoffs(
+        fuselage,
+        wing_737,
+        wing_bwb,
+        bwb_body_cutoff_segment_tag="Cabin_Wall",
+    )
+    assert eta_737 == pytest.approx(3.76 / 35.8)
+    assert eta_bwb == pytest.approx(0.224933)
+
+
+def test_reference_pair_builder_returns_four_canonical_half_aircraft_patches(monkeypatch):
+    vehicle_737, vehicle_bwb, _, _, _ = make_reference_components()
+    geometries = {
+        "B737": make_vehicle_geometry_737(),
+        "BWB": make_vehicle_geometry_bwb(),
+    }
+    monkeypatch.setattr(
+        reference_case,
+        "rcaide_vehicle_to_vlm_geometry",
+        lambda vehicle, *args, **kwargs: geometries[vehicle.tag],
+    )
+
+    aligned_737, aligned_bwb, metadata = reference_case.build_737_bwb_reference_pair(
+        vehicle_737,
+        vehicle_bwb,
+        n_source_spanwise_panels=8,
+        n_source_chordwise_panels=6,
+        n_span_centerbody=5,
+        n_span_outer_wing=7,
+        n_curve=6,
+    )
+
+    assert aligned_737.patch_ids == (
+        "centerbody:negative",
+        "centerbody:positive",
+        "outer_wing:negative",
+        "outer_wing:positive",
+    )
+    assert aligned_bwb.patch_ids == aligned_737.patch_ids
+    assert metadata.eta_737_wing_cutoff == pytest.approx(3.76 / 35.8)
+    assert metadata.eta_bwb_body_cutoff == pytest.approx(0.224933)
+    assert aligned_737.patches["centerbody:positive"].surface.points.shape == (5, 6, 3)
+    assert aligned_bwb.patches["outer_wing:negative"].surface.points.shape == (7, 6, 3)
+
+
+def test_reference_cutoff_rejects_missing_bwb_segment_and_non_symmetric_wings():
+    _, _, fuselage, wing_737, wing_bwb = make_reference_components()
+    with pytest.raises(ValueError, match="exactly one BWB wing segment"):
+        reference_case.derive_737_bwb_span_cutoffs(
+            fuselage,
+            wing_737,
+            wing_bwb,
+            bwb_body_cutoff_segment_tag="missing",
+        )
+
+    wing_737.xz_plane_symmetric = False
+    with pytest.raises(ValueError, match="must be xz-plane symmetric"):
+        reference_case.derive_737_bwb_span_cutoffs(
+            fuselage,
+            wing_737,
+            wing_bwb,
+        )
