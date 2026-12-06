@@ -71,7 +71,10 @@ def main() -> int:
     )
     from cross_layout_morphing.geometry.sections import SectionedSurface
     from cross_layout_morphing.geometry.aircraft import morph_aircraft_points
-    from cross_layout_morphing.geometry.tangents import aircraft_seam_tangent_metrics
+    from cross_layout_morphing.geometry.tangents import (
+        aircraft_seam_tangent_metrics,
+        morphed_aircraft_seam_tangent_penalty,
+    )
     from cross_layout_morphing.geometry.intersections import aircraft_intersection_report
 
     aligned_737, aligned_bwb, metadata = build_737_bwb_reference_pair(
@@ -214,6 +217,13 @@ def main() -> int:
             unconstrained_geometry,
             {key: seam for key, seam in seams_alpha.items() if seam.c1_required},
         )
+        tangent_penalty = float(morphed_aircraft_seam_tangent_penalty(
+            aligned_737,
+            aligned_bwb,
+            seams_alpha,
+            alpha,
+            length_scale=characteristic_length,
+        ))
         intersection_metrics = aircraft_intersection_report(
             unconstrained_geometry, seams=seams_alpha
         )
@@ -244,6 +254,7 @@ def main() -> int:
                 seam_id: asdict(metrics)
                 for seam_id, metrics in tangent_metrics.items()
             },
+            "unconstrained_seam_tangent_penalty": tangent_penalty,
             "intersection_quality": intersection_summary(intersection_metrics),
             "constrained_patch_quality": {
                 patch_id: asdict(metrics)
