@@ -315,6 +315,42 @@ def build_737_bwb_seam_map(
 
 
 
+
+def build_737_bwb_seam_scales(
+    metadata: ReferencePairMetadata,
+    alpha: Any,
+    *,
+    xp: Any | None = None,
+) -> dict[str, tuple[Any, Any]]:
+    """Return alpha-dependent C1 transverse scales in NumPy or JAX.
+
+    The local span derivatives of the centerbody and outer-wing patches are
+    converted to the same normalized full-wing span coordinate. Unlike
+    build_737_bwb_seam_map, this function does not convert alpha to a Python
+    float and can therefore be called inside a JAX objective.
+    """
+    if not isinstance(metadata, ReferencePairMetadata):
+        raise TypeError("metadata must be a ReferencePairMetadata.")
+    if xp is None:
+        xp = np
+    value = xp.asarray(alpha)
+    if xp is np:
+        scalar = float(value)
+        if not np.isfinite(scalar) or not 0.0 <= scalar <= 1.0:
+            raise ValueError("alpha must be finite and lie in [0, 1].")
+    cutoff = (
+        (1.0 - value) * metadata.eta_737_wing_cutoff
+        + value * metadata.eta_bwb_body_cutoff
+    )
+    return {
+        f"centerbody_outer_wing_{side}": (
+            1.0 / cutoff,
+            1.0 / (1.0 - cutoff),
+        )
+        for side in ("positive", "negative")
+    }
+
+
 def list_bwb_cutoff_candidates(
     vehicle_bwb: Any,
     *,
