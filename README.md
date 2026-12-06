@@ -69,6 +69,8 @@ Implemented on feature/cross-layout-morphing:
 - Sectioned multi-patch to RCAIDE VLM lattice assembly with fixed panel topology, case batching, and JAX-differentiable lattice fields.
 - Per-patch degeneracy checks at endpoint and intermediate morph states.
 - Host-side non-adjacent panel self-intersection checks for each patch, including intermediate morph fractions; these are camber-surface checks, not full OML certification.
+- Differentiable C1 seam derivative residuals and a JAX-compatible penalty, with explicit transverse parameter scales and host-side continuity metrics.
+- Cross-patch triangle intersection checks that distinguish declared seam contact from point/segment/area intersections; diagnostics are emitted across the 737-to-BWB morph sequence.
 - GitHub Actions CI with NumPy and JAX tests.
 - Dedicated native RCAIDE integration workflow that checks out the pinned upstream submodule, runs 737/BWB wing and fuselage node checks plus VLM field parity, and archives machine-readable reports.
 - Pinned native RCAIDE wing/fuselage node parity and 737/BWB wing VLM solver-input field/topology parity have passed at the current reference discretization.
@@ -77,9 +79,10 @@ Implemented on feature/cross-layout-morphing:
 
 Still pending:
 
-- Extend the confirmed zero-gap centerbody/outer-wing seam check to tangent continuity and full-thickness OML geometry.
+- Calibrate C1 transverse scales against the physical 737/BWB parameterization and establish mesh-refined continuity tolerances.
+- Extend positional and derivative continuity checks to full-thickness OML geometry.
 - Expand native VLM validation beyond the current four-patch wing/centerbody case to include tails, an appropriate body-lift model, and matched-lift or trimmed conditions.
-- Extend self-intersection checks from patch-local VLM camber surfaces to cross-patch and full-thickness OML surfaces.
+- Review cross-patch reports, declare all legitimate patch adjacencies, and extend intersection checks to full-thickness OML surfaces.
 - Turn the current reference-pair reports into explicit regression gates for endpoint seam gaps, panel degeneracy, and within-patch self-intersections.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
 - Add full-thickness OML surface import and cross-patch intersection/watertightness checks.
