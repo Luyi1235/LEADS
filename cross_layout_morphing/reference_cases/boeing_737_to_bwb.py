@@ -12,6 +12,8 @@ from dataclasses import dataclass
 import string
 from typing import Any
 
+import numpy as np
+
 from ..adapters.rcaide_vehicle import rcaide_vehicle_to_vlm_geometry
 from ..geometry.aircraft import (
     AircraftGeometry,
