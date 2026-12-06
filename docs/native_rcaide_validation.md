@@ -31,6 +31,9 @@ feature/** branches and can also be started manually from the Actions page.
    derivative mismatches, cross-patch intersections, and a separately reported
    C1 tangent-projected candidate with its displacement and geometry-quality
    checks.
+5. validate_morphed_737_bwb_vlm.py runs the native VLM solver on both the raw
+   linear morph and the C1 tangent-projected candidate at each requested
+   fraction, reporting reference quantities and coefficients separately.
 
 The centerbody positive/negative half-patches share a root edge on the
 aircraft symmetry plane. The reference-pair script declares this as an
@@ -67,8 +70,10 @@ For the current 737/BWB canonical four-patch reference pair:
   A separate C1 tangent-projected candidate is checked for panel quality,
   self-intersections and cross-patch overlap; it is not automatically accepted
   as physically valid.
-- The native VLM solver completed all five fractions with 912 panels and
-  finite coefficients.
+- The native VLM solver completed all five raw linear morph fractions with
+  912 panels and finite coefficients. The new paired C1-projected VLM comparison
+  is being added as a separate validation result; it must not be conflated with
+  the previously recorded raw-morph coefficients.
 
 This confirms positional seam closure for the selected VLM camber-surface
 correspondence and the absence of detected within-patch camber-surface
