@@ -13,18 +13,36 @@ a user-supplied differentiable scalar objective:
    and shape-regularization terms;
 6. differentiate and minimize the scalar objective with JAX and bounded Adam.
 
-## Important solver boundary
+## Native RCAIDE VLM differentiation
 
-The native RCAIDE VLM solver is **not** called inside the JAX objective by
-this interface. The sectioned VLM adapter produces solver-input lattice
-fields that are differentiable with respect to geometry. That does not make
-the downstream native RCAIDE solver differentiable. The callback must
-currently be a JAX-compatible surrogate/objective or a differentiable solver
-implemented separately. Native RCAIDE VLM remains the independent validation
-path, as used by `scripts/validate_morphed_737_bwb_vlm.py`.
+The pinned RCAIDE VLM implementation includes an explicit JAX path for
+subsonic lattice coordinates and solves the aerodynamic influence system with
+the active array namespace. The native solver can therefore be used inside
+the JAX objective through `NativeRCAIDEVLMObjective` from
+`cross_layout_morphing.adapters`.
 
-Do not interpret a successful JAX gradient test as validation of aerodynamic
-derivatives from the native RCAIDE solver.
+The integration check
+`scripts/validate_native_vlm_jax_gradient.py` differentiates the native
+RCAIDE VLM with respect to the 737-to-BWB morph fraction and compares the
+gradients of CLift, induced drag, and pitching moment with central finite
+differences. On the pinned RCAIDE commit
+`32a9bb151816f8a9dbcd70f6c340fe9fbb8d4469`, the current 80-panel test
+passed with relative gradient errors of approximately 1.2e-6 for CLift,
+1.5e-6 for induced drag, and 2.6e-7 for CM.
+
+This is an important result, but the validated scope is specific: subsonic
+Mach, explicit fixed-topology lifting patches, the current sectioned VLM
+adapter, and C0 seam projection. The pinned supersonic induced-velocity path
+is NumPy-only. Rotor-wake coupling, whole-aircraft fuselage/tail lifting
+surfaces, trim, viscous/profile drag, and mission coupling are not covered by
+this gradient test. C1 projection with a cutoff-dependent transverse scale
+still needs a dynamic-scale derivative path before it can be included in the
+same end-to-end gradient claim.
+
+Use the native solver for the aerodynamic scalar callback when the conditions
+and model scope match. Continue to validate every new gradient path against
+finite differences and compare optimized candidates with independent native
+RCAIDE analyses.
 
 ## Design vector
 
@@ -65,20 +83,23 @@ discouraging excessive local geometry changes.
 import jax.numpy as jnp
 
 from cross_layout_morphing import MorphOptimizationProblem
+from cross_layout_morphing.adapters import make_native_rcaide_vlm_objective
 
-def differentiable_aero_objective(vlm, design):
-    # Illustrative differentiable lattice surrogate only.
-    # Replace with a validated differentiable aerodynamic model.
-    del design
-    return (
-        (jnp.mean(vlm.XC) - target_x) ** 2
-        + 0.2 * (jnp.mean(vlm.ZC) - target_z) ** 2
-    )
+native_aero_objective = make_native_rcaide_vlm_objective(
+    patch_ids=aircraft_737.patch_ids,
+    center_of_gravity_a=cg_737,
+    center_of_gravity_b=cg_bwb,
+    conditions=conditions,
+    settings=settings,
+    scalarizer=lambda results, design: (
+        results.CDrag_induced[0, 0] - 0.02 * results.CLift[0, 0]
+    ),
+)
 
 problem = MorphOptimizationProblem(
     aircraft_737,
     aircraft_bwb,
-    differentiable_aero_objective,
+    native_aero_objective,
     seams=seams,
     shape_modes=shape_modes,
     alpha_bounds=(0.0, 1.0),
@@ -99,9 +120,9 @@ print(result.design)
 print(result.components)
 ```
 
-The example objective is deliberately a lattice-field surrogate. It is not a
-replacement for lift/drag calculations and should not be used to make aircraft
-performance claims.
+The example scalarizer calls the pinned native subsonic RCAIDE VLM solver.
+Its physical scope is still limited by the supplied lifting surfaces,
+conditions, and solver settings; it is not a whole-aircraft Mission analysis.
 
 ## Validation protocol
 
