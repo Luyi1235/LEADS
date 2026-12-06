@@ -168,3 +168,36 @@ def test_morphed_intersection_report_checks_intermediate_geometry():
         endpoint_a, endpoint_b, 0.5
     )
     assert report.cross_patch_intersection_count > 0
+
+
+def test_shared_seam_filter_does_not_hide_interior_crossing():
+    horizontal = make_plane_xy()
+    span, curve = np.meshgrid(
+        np.linspace(0.0, 1.0, 2),
+        np.linspace(0.0, 1.0, 2),
+        indexing="ij",
+    )
+    folded_patch = np.stack(
+        (1.0 - span, curve, span * (curve - 0.5)),
+        axis=-1,
+    )
+    aircraft = make_aircraft(
+        horizontal=horizontal,
+        folded=folded_patch,
+    )
+    seam = PatchSeam(
+        "shared_edge",
+        "horizontal",
+        "span_end",
+        "folded",
+        "span_start",
+    )
+    report = aircraft_intersection_report(
+        aircraft,
+        seams={"shared_edge": seam},
+    )
+    assert report.cross_patch_intersection_count > 0
+    assert any(
+        item.kind == "transverse_crossing"
+        for item in report.intersections
+    )
