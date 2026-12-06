@@ -30,27 +30,53 @@ def parse_args() -> argparse.Namespace:
 
 
 def compare_field(native, imported, field, atol, rtol):
-    native_array = np.asarray(native[field])
-    imported_array = np.asarray(imported[field][0])
+    native_original = np.asarray(native[field])
+    imported_original = np.asarray(imported[field][0])
+    native_array = native_original
+    imported_array = imported_original
+
+    # RCAIDE postprocessing stores chord_lengths with an explicit one-case
+    # dimension, while the sectioned builder's case dimension is removed above.
+    # Normalize only this unambiguous singleton leading dimension.
+    if (
+        native_array.ndim == imported_array.ndim + 1
+        and native_array.shape[0] == 1
+        and native_array.shape[1:] == imported_array.shape
+    ):
+        native_array = native_array[0]
+
+    report = {
+        "field": field,
+        "native_shape": list(native_original.shape),
+        "imported_shape": list(imported_original.shape),
+        "comparison_native_shape": list(native_array.shape),
+        "comparison_imported_shape": list(imported_array.shape),
+    }
     if native_array.shape != imported_array.shape:
-        return {
-            "field": field,
-            "native_shape": list(native_array.shape),
-            "imported_shape": list(imported_array.shape),
+        report.update({
             "max_absolute_error": None,
             "passed": False,
-        }
+        })
+        return report
+
     difference = imported_array - native_array
-    max_error = float(np.max(np.abs(difference))) if difference.size else 0.0
-    return {
-        "field": field,
-        "native_shape": list(native_array.shape),
-        "imported_shape": list(imported_array.shape),
+    absolute_difference = np.abs(difference)
+    max_error = float(np.max(absolute_difference)) if difference.size else 0.0
+    max_index = (
+        list(np.unravel_index(int(np.argmax(absolute_difference)), difference.shape))
+        if difference.size else []
+    )
+    report.update({
         "max_absolute_error": max_error,
         "rms_error": float(np.sqrt(np.mean(difference * difference))) if difference.size else 0.0,
+        "max_error_index": max_index,
+        "native_at_max_error": float(native_array[tuple(max_index)]) if max_index else None,
+        "imported_at_max_error": float(imported_array[tuple(max_index)]) if max_index else None,
+        "native_preview": native_array.reshape(-1)[:8].astype(float).tolist(),
+        "imported_preview": imported_array.reshape(-1)[:8].astype(float).tolist(),
         "passed": bool(np.allclose(imported_array, native_array, atol=atol, rtol=rtol)),
-    }
-
+    })
+    return report
 
 def main() -> int:
     args = parse_args()
