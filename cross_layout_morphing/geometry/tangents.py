@@ -422,4 +422,5 @@ def morphed_aircraft_seam_tangent_penalty(
         seams,
         length_scale=length_scale,
         xp=xp,
+        transverse_scales=transverse_scales,
     )
