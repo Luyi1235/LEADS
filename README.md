@@ -70,6 +70,7 @@ Implemented on feature/cross-layout-morphing:
 - Per-patch degeneracy checks at endpoint and intermediate morph states.
 - Host-side non-adjacent panel self-intersection checks for each patch, including intermediate morph fractions; these are camber-surface checks, not full OML certification.
 - Differentiable C1 seam derivative residuals and a JAX-compatible penalty, with explicit transverse parameter scales and host-side continuity metrics.
+- A differentiable C1 tangent-projection candidate that preserves seam positions and adjusts adjacent interior rows/columns; the resulting geometry is rechecked independently.
 - Cross-patch triangle intersection checks that distinguish declared seam contact from point/segment/area intersections; the 737/BWB centerbody symmetry-plane root edge is declared explicitly.
 - GitHub Actions CI with NumPy and JAX tests.
 - Dedicated native RCAIDE integration workflow that checks out the pinned upstream submodule, runs 737/BWB wing and fuselage node checks plus VLM field parity, and archives machine-readable reports.
