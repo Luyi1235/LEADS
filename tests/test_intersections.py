@@ -119,7 +119,10 @@ def test_declared_adjacent_patch_seam_is_not_a_false_intersection():
 
 
 def test_intersection_tolerance_and_seam_mapping_are_validated():
-    aircraft = make_aircraft(surface=make_plane_xy())
+    aircraft = make_aircraft(
+        left=make_plane_xy(0.0, 1.0),
+        right=make_plane_xy(1.0, 2.0),
+    )
     with pytest.raises(ValueError, match="finite and non-negative"):
         aircraft_intersection_report(aircraft, relative_tolerance=np.nan)
     with pytest.raises(ValueError, match="mapping key"):
@@ -127,8 +130,8 @@ def test_intersection_tolerance_and_seam_mapping_are_validated():
             aircraft,
             seams={
                 "wrong_key": PatchSeam(
-                    "actual_id", "surface", "span_start",
-                    "surface", "span_end"
+                    "actual_id", "left", "span_end",
+                    "right", "span_start"
                 )
             },
         )
