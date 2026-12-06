@@ -19,6 +19,56 @@ from pathlib import Path
 import numpy as np
 
 
+
+def assert_geometry_gates(
+    label,
+    patch_quality,
+    self_intersections,
+    seam_quality,
+    cross_patch_intersections,
+    *,
+    c1_metrics=None,
+):
+    """Fail native CI if a sampled candidate violates geometric invariants."""
+    invalid_quality = [
+        patch_id for patch_id, metrics in patch_quality.items()
+        if not metrics.is_valid
+    ]
+    invalid_self = [
+        patch_id for patch_id, metrics in self_intersections.items()
+        if metrics.is_self_intersecting
+    ]
+    open_seams = [
+        seam_id for seam_id, metrics in seam_quality.items()
+        if not metrics.is_closed
+    ]
+    cross_patch = [
+        pair for pair, metrics in cross_patch_intersections.items()
+        if metrics.is_intersecting
+    ]
+    invalid_c1 = []
+    if c1_metrics is not None:
+        invalid_c1 = [
+            seam_id for seam_id, metrics in c1_metrics.items()
+            if not metrics.is_c0 or not metrics.is_c1 or not metrics.is_g1
+            or metrics.degenerate_tangent_sample_count > 0
+        ]
+    failures = []
+    if invalid_quality:
+        failures.append(f"invalid patches={invalid_quality}")
+    if invalid_self:
+        failures.append(f"self-intersecting patches={invalid_self}")
+    if open_seams:
+        failures.append(f"open seams={open_seams}")
+    if cross_patch:
+        failures.append(f"cross-patch intersections={cross_patch}")
+    if invalid_c1:
+        failures.append(f"C0/C1/G1 continuity failures={invalid_c1}")
+    if failures:
+        raise RuntimeError(
+            f"Geometry regression gate failed for {label}: " + "; ".join(failures)
+        )
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--body-cutoff-tag", default="Cabin_Wall")
@@ -243,6 +293,29 @@ def main() -> int:
                 axis=-1,
             )))
             for patch_id in aligned_737.patch_ids
+        )
+
+        assert_geometry_gates(
+            f"linear morph alpha={alpha:g}",
+            unconstrained_patch_metrics,
+            unconstrained_intersections,
+            seam_metrics,
+            unconstrained_cross_patch_metrics,
+        )
+        assert_geometry_gates(
+            f"C0-projected morph alpha={alpha:g}",
+            constrained_patch_metrics,
+            constrained_intersections,
+            constrained_seam_metrics,
+            constrained_cross_patch_metrics,
+        )
+        assert_geometry_gates(
+            f"C1-projected morph alpha={alpha:g}",
+            c1_constrained_patch_metrics,
+            c1_constrained_intersections,
+            c1_constrained_seam_metrics,
+            c1_constrained_cross_patch_metrics,
+            c1_metrics=c1_constrained_c1_metrics,
         )
         morph_quality.append({
             "alpha": alpha,
