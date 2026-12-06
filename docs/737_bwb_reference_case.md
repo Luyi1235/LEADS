@@ -191,3 +191,35 @@ fuselage/body extent, reference-area allocation, and aerodynamic results.
 The workflow now runs a separate native VLM morph sequence for
 fuselage_section_3; that solver result is still a wing/centerbody-only
 comparison, not a whole-aircraft validation.
+
+
+## Native C1 projection and aerodynamic sensitivity
+
+The native preparation workflow now applies the minimum-displacement C1
+projection at each morph fraction and reports both the pre/post derivative
+residual and the interior-node correction. For the fuselage_section_3
+candidate, the maximum correction over the five morph states is 0.00757 m
+(at alpha=0.5). The post-projection relative tangent mismatch is at numerical
+roundoff (approximately 1e-14), the declared positional seams remain closed,
+and the post-projection triangle detector reports zero intersections and zero
+degenerate triangles.
+
+The same projection is much more intrusive for the other cutoffs: maximum
+interior-node corrections are 0.3232 m for Cabin_Wall and 0.2113 m for
+Fuel_Wall. This is a second reason not to use those cuts as the default
+C1-constrained morph path.
+
+A separate pinned native RCAIDE VLM run was executed on the unprojected and
+C1-projected fuselage_section_3 morphs. Both runs produced finite solutions at
+all five morph fractions with 912 panels. Across the sampled fractions, the
+projection changed CLift by at most 0.0011%, induced drag by at most 0.0174%,
+and pitching-moment coefficient by at most 0.0006%. These small differences
+are consistent with the sub-centimeter local corrections at the current
+mesh resolution.
+
+This is encouraging evidence that the discrete C1 projection can be applied
+without materially changing the current wing-only VLM result for this
+candidate. It is not yet proof of physical aerodynamic equivalence: the
+reference area and lifting-surface topology vary along the morph, and the
+analysis still excludes the fuselage body-lift plane, tails, trim, viscous
+drag, structural effects and full-thickness OML.
