@@ -14,6 +14,7 @@ from typing import Any
 
 from ..adapters.rcaide_vehicle import rcaide_vehicle_to_vlm_geometry
 from ..geometry.aircraft import AircraftGeometry
+from ..geometry.quality import PatchSeam
 from ..geometry.correspondence import (
     PatchCorrespondence,
     PatchSource,
@@ -231,3 +232,52 @@ def build_737_bwb_reference_pair(
         n_curve=n_curve,
     )
     return aligned_737, aligned_bwb, metadata
+
+def build_737_bwb_seam_map(
+    metadata: ReferencePairMetadata,
+    *,
+    layout: str,
+    alpha: float | None = None,
+) -> dict[str, PatchSeam]:
+    """Build scale-aware centerbody/outer-wing seams for one reference state.
+
+    layout may be "737", "BWB", or "morph". For an intermediate morph,
+    alpha linearly interpolates the two normalized cut locations. The
+    transverse scales convert each patch's local [0, 1] span coordinate into
+    the common full-wing normalized span coordinate: 1/eta on the inboard
+    patch and 1/(1-eta) on the outboard patch.
+    """
+    if not isinstance(metadata, ReferencePairMetadata):
+        raise TypeError("metadata must be a ReferencePairMetadata.")
+    if layout == "737":
+        cutoff = metadata.eta_737_wing_cutoff
+    elif layout == "BWB":
+        cutoff = metadata.eta_bwb_body_cutoff
+    elif layout == "morph":
+        if alpha is None:
+            raise ValueError("alpha is required when layout='morph'.")
+        value = float(alpha)
+        if not np.isfinite(value) or not 0.0 <= value <= 1.0:
+            raise ValueError("alpha must be finite and lie in [0, 1].")
+        cutoff = (
+            (1.0 - value) * metadata.eta_737_wing_cutoff
+            + value * metadata.eta_bwb_body_cutoff
+        )
+    else:
+        raise ValueError("layout must be '737', 'BWB', or 'morph'.")
+    if not 0.0 < cutoff < 1.0:
+        raise ValueError("The selected normalized seam cutoff must lie in (0, 1).")
+
+    return {
+        f"centerbody_outer_wing_{side}": PatchSeam(
+            seam_id=f"centerbody_outer_wing_{side}",
+            patch_a=f"centerbody:{side}",
+            edge_a="span_end",
+            patch_b=f"outer_wing:{side}",
+            edge_b="span_start",
+            transverse_scale_a=1.0 / cutoff,
+            transverse_scale_b=1.0 / (1.0 - cutoff),
+        )
+        for side in ("positive", "negative")
+    }
+
