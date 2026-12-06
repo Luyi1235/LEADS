@@ -302,7 +302,18 @@ def sectioned_aircraft_to_vlm_distribution(
     x2c = 0.5 * (raw["XA2"] + raw["XB2"])
     z1c = 0.5 * (raw["ZA1"] + raw["ZB1"])
     z2c = 0.5 * (raw["ZA2"] + raw["ZB2"])
-    slope = (z2c - z1c) / (x2c - x1c)
+    slope_numerator = z2c - z1c
+    slope_denominator = x2c - x1c
+    if xp is np and np.any(
+        np.hypot(slope_denominator, slope_numerator) <= np.finfo(float).tiny
+    ):
+        raise ValueError("The VLM lattice contains a degenerate panel.")
+    safe_slope_denominator = xp.where(
+        xp.abs(slope_denominator) > np.finfo(float).eps,
+        slope_denominator,
+        xp.where(slope_numerator >= 0.0, np.finfo(float).eps, -np.finfo(float).eps),
+    )
+    slope = slope_numerator / safe_slope_denominator
 
     bound_span = xp.sqrt(
         (raw["YAH"] - raw["YBH"]) ** 2
@@ -335,8 +346,23 @@ def sectioned_aircraft_to_vlm_distribution(
         (trailing_x - leading_x) ** 2
         + (trailing_z - leading_z) ** 2
     )
+    tangent_numerator = leading_z - trailing_z
+    tangent_denominator = leading_x - trailing_x
+    if xp is np and np.any(
+        np.hypot(tangent_denominator, tangent_numerator) <= np.finfo(float).tiny
+    ):
+        raise ValueError("The VLM lattice contains a degenerate chordwise strip.")
+    safe_tangent_denominator = xp.where(
+        xp.abs(tangent_denominator) > np.finfo(float).eps,
+        tangent_denominator,
+        xp.where(
+            tangent_numerator >= 0.0,
+            np.finfo(float).eps,
+            -np.finfo(float).eps,
+        ),
+    )
     tangent_incidence = (
-        (leading_z - trailing_z) / (leading_x - trailing_x)
+        tangent_numerator / safe_tangent_denominator
     )[strip_of_panel]
     chord_lengths = strip_chords[strip_of_panel]
 
@@ -360,7 +386,10 @@ def sectioned_aircraft_to_vlm_distribution(
     normal_magnitude = xp.linalg.norm(cross, axis=1)
     if xp is np and np.any(normal_magnitude <= 0.0):
         raise ValueError("The VLM lattice contains a degenerate panel.")
-    unit_normals = cross / normal_magnitude[:, None]
+    safe_normal_magnitude = xp.where(
+        normal_magnitude > 0.0, normal_magnitude, 1.0
+    )
+    unit_normals = cross / safe_normal_magnitude[:, None]
     reversed_strip = raw["YAH"] > raw["YBH"]
     side = xp.where(reversed_strip, -1.0, 1.0)
     flip = (

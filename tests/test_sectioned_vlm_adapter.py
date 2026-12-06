@@ -53,7 +53,10 @@ def test_sectioned_surface_builds_complete_case_indexed_vlm_lattice():
 def test_flat_rectangular_patch_has_expected_vlm_panel_geometry():
     distribution = sectioned_aircraft_to_vlm_distribution(make_aircraft())
 
-    np.testing.assert_allclose(distribution.normals[0], [0.0, 0.0, 1.0])
+    np.testing.assert_allclose(
+        distribution.normals[0],
+        np.tile(np.array([0.0, 0.0, 1.0]), (6, 1)),
+    )
     np.testing.assert_allclose(distribution.chord_lengths[0], 1.0)
     np.testing.assert_allclose(distribution.tangent_incidence_angle[0], 0.0)
     np.testing.assert_allclose(distribution.D[0], 0.5)
