@@ -91,7 +91,7 @@ Still pending:
 - Extend positional and derivative continuity checks to full-thickness OML geometry.
 - Expand native VLM validation beyond the current four-patch wing/centerbody case to include tails, an appropriate body-lift model, and physically trimmed conditions.
 - Extend cross-patch intersection checks from the four VLM camber patches to full-thickness OML surfaces and all aircraft components.
-- Turn the current reference-pair reports into explicit regression gates for endpoint seam gaps, panel degeneracy, and within-patch self-intersections.
+- Extend the current camber-surface regression gates to full-thickness OML geometry, omitted aircraft components, and additional cross-layout reference pairs.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
 - Add full-thickness OML surface import and cross-patch intersection/watertightness checks.
 - Extend the sampled layout/twist search into continuous multi-variable optimization with total drag, trim, structural constraints and full aircraft geometry.
