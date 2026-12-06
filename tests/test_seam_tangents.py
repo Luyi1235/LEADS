@@ -147,7 +147,7 @@ def test_c1_projection_rejects_overlapping_correction_bands():
         project_aircraft_seam_tangents,
     )
 
-    span = np.linspace(0.0, 1.0, 6)
+    span = np.linspace(0.0, 1.0, 5)
     curve = np.linspace(0.0, 1.0, 4)
     s, c = np.meshgrid(span, curve, indexing="ij")
     surface = SectionedSurface(
@@ -160,8 +160,8 @@ def test_c1_projection_rejects_overlapping_correction_bands():
     })
     seams = {
         "ab": PatchSeam("ab", "a", "span_start", "b", "span_start"),
-        "ac": PatchSeam("ac", "a", "span_start", "c", "span_start"),
+        "ac": PatchSeam("ac", "a", "span_end", "c", "span_end"),
     }
     points = {key: surface.points for key in geometry.patch_ids}
-    with pytest.raises(ValueError, match="shared boundary nodes"):
+    with pytest.raises(ValueError, match="overlapping two-layer correction bands"):
         project_aircraft_seam_tangents(points, geometry, seams)
