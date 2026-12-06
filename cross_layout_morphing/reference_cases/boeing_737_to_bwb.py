@@ -12,8 +12,15 @@ from dataclasses import dataclass
 import string
 from typing import Any
 
+import numpy as np
+
 from ..adapters.rcaide_vehicle import rcaide_vehicle_to_vlm_geometry
-from ..geometry.aircraft import AircraftGeometry
+from ..geometry.aircraft import (
+    AircraftGeometry,
+    assert_compatible_aircraft_geometries,
+)
+from ..geometry.quality import PatchSeam
+from ..geometry.sections import validate_morph_parameter
 from ..geometry.correspondence import (
     PatchCorrespondence,
     PatchSource,
@@ -116,6 +123,77 @@ def derive_737_bwb_span_cutoffs(
         )
     return eta_737, eta_bwb
 
+
+
+def _transverse_parameter_scale(
+    geometry: AircraftGeometry,
+    patch_id: str,
+    edge: str,
+) -> float:
+    """Estimate physical length represented by the patch's normalized axis."""
+    surface = geometry.patches[patch_id].surface
+    if edge.startswith("span_"):
+        vectors = surface.points[-1, :, :] - surface.points[0, :, :]
+    elif edge.startswith("curve_"):
+        vectors = surface.points[:, -1, :] - surface.points[:, 0, :]
+    else:
+        raise ValueError("edge must be span_start/end or curve_start/end.")
+    scale = float(np.mean(np.linalg.norm(vectors, axis=-1)))
+    if not np.isfinite(scale) or scale <= 0.0:
+        raise ValueError(
+            f"Patch {patch_id!r} has an invalid transverse parameter scale."
+        )
+    return scale
+
+
+def build_737_bwb_patch_seams(
+    aircraft_737: AircraftGeometry,
+    aircraft_bwb: AircraftGeometry,
+    alpha: Any,
+) -> dict[str, PatchSeam]:
+    """Build the declared 737/BWB seam topology with interpolated physical scales.
+
+    The two centerbody-to-outer-wing seams are C1-required. The centerbody
+    positive/negative root contact is a topology-only symmetry seam: it is
+    used for C0 closure and cross-patch contact classification, but not as a
+    physical C1 join of the two mirrored VLM half-surfaces.
+    """
+    assert_compatible_aircraft_geometries(aircraft_737, aircraft_bwb)
+    value = validate_morph_parameter(alpha)
+
+    def scale_at(patch_id: str, edge: str) -> float:
+        start = _transverse_parameter_scale(aircraft_737, patch_id, edge)
+        end = _transverse_parameter_scale(aircraft_bwb, patch_id, edge)
+        return (1.0 - value) * start + value * end
+
+    seams: dict[str, PatchSeam] = {}
+    for side in ("positive", "negative"):
+        patch_a = f"centerbody:{side}"
+        patch_b = f"outer_wing:{side}"
+        seam_id = f"centerbody_outer_wing_{side}"
+        seams[seam_id] = PatchSeam(
+            seam_id=seam_id,
+            patch_a=patch_a,
+            edge_a="span_end",
+            patch_b=patch_b,
+            edge_b="span_start",
+            transverse_scale_a=scale_at(patch_a, "span_end"),
+            transverse_scale_b=scale_at(patch_b, "span_start"),
+        )
+
+    negative_id = "centerbody:negative"
+    positive_id = "centerbody:positive"
+    seams["centerbody_symmetry"] = PatchSeam(
+        seam_id="centerbody_symmetry",
+        patch_a=negative_id,
+        edge_a="span_start",
+        patch_b=positive_id,
+        edge_b="span_start",
+        c1_required=False,
+        transverse_scale_a=scale_at(negative_id, "span_start"),
+        transverse_scale_b=scale_at(positive_id, "span_start"),
+    )
+    return seams
 
 def build_737_bwb_reference_pair(
     vehicle_737: Any,

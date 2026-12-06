@@ -52,7 +52,7 @@ If the repository was cloned without submodules:
 
 ## Current status
 
-Implemented on feature/cross-layout-morphing:
+Implemented on feature/nonadjacent-self-intersection (proposed for feature/cross-layout-morphing):
 
 - Fixed-grid SectionedSurface representation, common-grid resampling, spanwise slicing/partitioning, and NumPy/JAX pointwise morphing.
 - Multi-patch AircraftGeometry with stable patch IDs, roles, and parent metadata.
@@ -68,17 +68,32 @@ Implemented on feature/cross-layout-morphing:
 - JAX-compatible seam residual vectors and a nondimensional mean-squared penalty for use in gradient-based objectives.
 - Sectioned multi-patch to RCAIDE VLM lattice assembly with fixed panel topology, case batching, and JAX-differentiable lattice fields.
 - Per-patch degeneracy checks at endpoint and intermediate morph states.
+- Host-side non-adjacent panel self-intersection checks for each patch, including intermediate morph fractions; these are camber-surface checks, not full OML certification.
+- Differentiable C1 seam derivative residuals and a JAX-compatible penalty, with explicit transverse parameter scales, C0 closure checks, and host-side C1/G1 continuity metrics.
+- A differentiable C1 tangent-projection candidate that preserves seam positions and adjusts adjacent interior rows/columns; the resulting geometry is rechecked independently.
+- Cross-patch triangle intersection checks that distinguish declared seam contact from point/segment/area intersections; the 737/BWB centerbody symmetry-plane root edge is declared explicitly.
 - GitHub Actions CI with NumPy and JAX tests.
 - Dedicated native RCAIDE integration workflow that checks out the pinned upstream submodule, runs 737/BWB wing and fuselage node checks plus VLM field parity, and archives machine-readable reports.
 - Pinned native RCAIDE wing/fuselage node parity and 737/BWB wing VLM solver-input field/topology parity have passed at the current reference discretization.
+- Latest native integration run #56 passed all 17 steps against the pinned RCAIDE submodule, including explicit geometry regression gates.
+- C0 seam gaps are zero; the explicit symmetry seam removes legitimate root-edge contacts from cross-patch collision reports. No within- or cross-patch camber-surface intersections were detected at five morph samples.
+- C1 tangent projection drives physical centerbody/outer-wing derivative mismatch to numerical roundoff at all five samples; projected meshes retain positive panel areas and no detected intersections.
+- Native RCAIDE VLM completed raw, C1-projected, and faired geometry variants with finite coefficients. The C1 projection coefficient sensitivity is small in this four-patch model.
+- JAX derivatives through native VLM match central finite differences to relative errors below 6.4e-10 for both linear and C1-constrained morphs.
+- Scalar JAX/L-BFGS-B optimization converged for both geometry modes (alpha = 0.8472 linear; 0.8422 C1-constrained) when maximizing CL/CDi at fixed Mach 0.30 and 3-degree angle of attack.
+- Matched-lift/tip-twist search evaluated 11 candidates; all were feasible. The best sampled candidate was alpha = 0.75 with a 2-degree tip-twist design, achieving 0.95864 m2 induced-drag area at the target 70 m2 lift area, with 0.2664 m maximum geometry displacement and 2.11-degree maximum G1 tangent-plane angle. See [matched-lift optimization](docs/matched_lift_optimization.md).
+- Endpoint-preserving distributed seam fairing and oriented G1 tangent-plane screening; native three-variant VLM comparison completed at five morph fractions.
 - Native integration scripts initialize RCAIDE wing planforms before parity checks; auxiliary CS metadata is reported separately because the pinned upstream helper uses a root-chord averaging expression that is not consumed by VLM.
 
 Still pending:
 
-- Re-run the corrected 737/BWB reference-pair seam gate and confirm endpoint closure without geometric projection.
-- Verify full morph-to-VLM aerodynamic coefficients with the native RCAIDE solver.
-- Validate non-adjacent self-intersection and full-thickness OML continuity; current seam closure applies only to VLM camber-line edges.
-- Run the updated 737/BWB preparation script in the pinned RCAIDE environment and review its seam-gap, nondimensional penalty, and endpoint-correction reports before accepting the projection.
+- Validate the estimated C1 transverse scales against physical full-thickness OML parameterizations and establish mesh-refined continuity tolerances.
+- Extend positional and derivative continuity checks to full-thickness OML geometry.
+- Expand native VLM validation beyond the current four-patch wing/centerbody case to include tails, an appropriate body-lift model, and physically trimmed conditions.
+- Extend cross-patch intersection checks from the four VLM camber patches to full-thickness OML surfaces and all aircraft components.
+- Extend the current camber-surface regression gates to full-thickness OML geometry, omitted aircraft components, and additional cross-layout reference pairs.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
-- Add non-adjacent self-intersection checks and full OML surface import.
-- Complete aerodynamic coefficient validation, Mission integration, and optimizer integration.
+- Add full-thickness OML surface import and cross-patch intersection/watertightness checks.
+- Extend the sampled layout/twist search into continuous multi-variable optimization with total drag, trim, structural constraints and full aircraft geometry.
+- Integrate the optimized aircraft with RCAIDE Mission and propulsion analyses.
+- Validate C1/G1 projection scales and fairing behavior against full-thickness OML geometry before using these corrections as accepted design operations.

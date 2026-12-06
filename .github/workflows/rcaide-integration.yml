@@ -8,8 +8,11 @@ on:
     paths:
       - ".github/workflows/rcaide-integration.yml"
       - "cross_layout_morphing/adapters/**"
+      - "cross_layout_morphing/geometry/**"
+      - "cross_layout_morphing/optimization/**"
       - "cross_layout_morphing/reference_cases/**"
       - "scripts/validate_*"
+      - "scripts/optimize_*"
       - "scripts/prepare_737_bwb_morph_pair.py"
       - "upstream/RCAIDE_LEADS"
       - "pyproject.toml"
@@ -87,7 +90,7 @@ jobs:
           python scripts/validate_sectioned_vlm_bridge.py --vehicle bwb \
             | tee validation-results/sectioned-vlm-parity-bwb.json
 
-      - name: Review 737-to-BWB reference pair and seam corrections
+      - name: Review 737-to-BWB C1 seams and cross-patch intersections
         shell: bash
         run: |
           set -o pipefail
@@ -100,6 +103,27 @@ jobs:
           set -o pipefail
           python scripts/validate_morphed_737_bwb_vlm.py \
             | tee validation-results/morphed-vlm-737-bwb.json
+
+      - name: Validate JAX gradients through native cross-layout VLM
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_jax_cross_layout_vlm_gradient.py \
+            | tee validation-results/jax-cross-layout-vlm-gradient.json
+
+      - name: Optimize 737-to-BWB morph fraction with JAX VLM gradients
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/optimize_737_bwb_morph_fraction.py \
+            | tee validation-results/morph-fraction-optimization.json
+
+      - name: Search matched-lift layout and outer-wing twist
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_matched_lift_optimization.py --n-centerbody 8 --n-outer-wing 12 --n-curve 7 --fairing-width 0.45 \
+            | tee validation-results/matched-lift-optimization.json
 
       - name: Upload native validation reports
         if: always()
