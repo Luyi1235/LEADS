@@ -270,8 +270,16 @@ def test_reference_pair_has_scale_aware_c1_reports_at_both_endpoints(monkeypatch
         n_curve=6,
     )
 
-    seams_737 = build_737_bwb_seam_map(metadata, layout="737")
-    seams_bwb = build_737_bwb_seam_map(metadata, layout="BWB")
+    all_seams_737 = build_737_bwb_seam_map(metadata, layout="737")
+    all_seams_bwb = build_737_bwb_seam_map(metadata, layout="BWB")
+    seams_737 = {
+        seam_id: seam for seam_id, seam in all_seams_737.items()
+        if seam.c1_required
+    }
+    seams_bwb = {
+        seam_id: seam for seam_id, seam in all_seams_bwb.items()
+        if seam.c1_required
+    }
     report_737 = aircraft_seam_tangent_metrics(aligned_737, seams_737)
     report_bwb = aircraft_seam_tangent_metrics(aligned_bwb, seams_bwb)
 
@@ -296,6 +304,15 @@ def test_reference_pair_has_scale_aware_c1_reports_at_both_endpoints(monkeypatch
     assert seams_morph["centerbody_outer_wing_positive"].transverse_scale_b == pytest.approx(
         1.0 / (1.0 - eta_morph)
     )
+    assert seams_morph["centerbody_symmetry"].c1_required is False
+
+    from cross_layout_morphing.geometry.intersections import (
+        aircraft_intersection_report,
+    )
+    intersection_report = aircraft_intersection_report(
+        aligned_737, seams=all_seams_737
+    )
+    assert not intersection_report.has_intersections
 
 
 def test_reference_pair_seam_map_rejects_invalid_layout_or_alpha():
