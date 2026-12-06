@@ -30,7 +30,9 @@ feature/** branches and can also be started manually from the Actions page.
    penalties, patch-quality metrics, within-patch self-intersections, C1
    derivative mismatches, cross-patch intersections, and a separately reported
    C1 tangent-projected candidate with its displacement and geometry-quality
-   checks.
+   checks. The script fails the native workflow if any sampled candidate has
+   degenerate panels, open declared seams, within/cross-patch intersections;
+   the C1-projected candidate must additionally pass C0/C1/G1 screening.
 5. validate_morphed_737_bwb_vlm.py runs the native VLM solver on the raw
    linear morph, C1 tangent-projected candidate, and endpoint-preserving
    faired candidate at each requested fraction, reporting reference quantities
