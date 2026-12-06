@@ -68,6 +68,8 @@ Implemented on feature/cross-layout-morphing:
 - JAX-compatible seam residual vectors and a nondimensional mean-squared penalty for use in gradient-based objectives.
 - Sectioned multi-patch to RCAIDE VLM lattice assembly with fixed panel topology, case batching, and JAX-differentiable lattice fields.
 - Per-patch degeneracy checks at endpoint and intermediate morph states.
+- Cutoff-aware C1/G1 seam tangent diagnostics using second-order one-sided finite differences, including the native 737/BWB reference seam parameter scales.
+- Non-adjacent self- and cross-patch triangle intersection screening with AABB broad phase, coplanar overlap detection, seam-topology contact filtering, and intermediate-morph evaluation.
 - GitHub Actions CI with NumPy and JAX tests.
 - Dedicated native RCAIDE integration workflow that checks out the pinned upstream submodule, runs 737/BWB wing and fuselage node checks plus VLM field parity, and archives machine-readable reports.
 - Pinned native RCAIDE wing/fuselage node parity and 737/BWB wing VLM solver-input field/topology parity have passed at the current reference discretization.
@@ -77,8 +79,8 @@ Still pending:
 
 - Re-run the corrected 737/BWB reference-pair seam gate and confirm endpoint closure without geometric projection.
 - Verify full morph-to-VLM aerodynamic coefficients with the native RCAIDE solver.
-- Validate non-adjacent self-intersection and full-thickness OML continuity; current seam closure applies only to VLM camber-line edges.
-- Run the updated 737/BWB preparation script in the pinned RCAIDE environment and review its seam-gap, nondimensional penalty, and endpoint-correction reports before accepting the projection.
+- Validate the new triangle intersection reports on the pinned native 737/BWB geometry and extend collision checks to full-thickness OML surfaces; current seam closure applies only to VLM camber-line edges.
+- Run the updated 737/BWB preparation script in the pinned RCAIDE environment and review its seam-gap, C1/G1 tangent, triangle-intersection, nondimensional penalty, and endpoint-correction reports before accepting any projection.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
-- Add non-adjacent self-intersection checks and full OML surface import.
+- Import full-thickness OML upper/lower skins, leading/trailing-edge closures, and fuselage-body surfaces.
 - Complete aerodynamic coefficient validation, Mission integration, and optimizer integration.
