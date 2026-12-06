@@ -135,7 +135,11 @@ def main() -> int:
     from RCAIDE.Library.Methods.Geometry.Planform.wing_planform import wing_planform
     from RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.VLM import VLM
     from cross_layout_morphing.geometry.aircraft import morph_aircraft_points
-    from cross_layout_morphing.reference_cases import build_737_bwb_reference_pair
+    from cross_layout_morphing.geometry.continuity import c1_constrained_morph_points
+    from cross_layout_morphing.reference_cases import (
+        build_737_bwb_patch_seams,
+        build_737_bwb_reference_pair,
+    )
 
     vehicle_737 = _load_vehicle("VnV.Vehicles.Boeing_737")
     vehicle_bwb = _load_vehicle("VnV.Vehicles.BWB")
@@ -163,36 +167,63 @@ def main() -> int:
 
     reports = []
     for alpha in fractions:
-        point_arrays = morph_aircraft_points(
-            aircraft_737, aircraft_bwb, float(alpha), xp=np
+        alpha_value = float(alpha)
+        seams = build_737_bwb_patch_seams(
+            aircraft_737, aircraft_bwb, alpha_value
         )
-        geometry, vd = _solver_geometry(
-            Data, aircraft_737, point_arrays,
-            vehicle_737, vehicle_bwb, float(alpha),
+        linear_points = morph_aircraft_points(
+            aircraft_737, aircraft_bwb, alpha_value, xp=np
         )
-        results = VLM(conditions, settings, geometry, VD=vd)
-        scalar_fields = ("CLift", "CDrag_induced", "CM", "CY", "CZ", "CX")
-        coefficients = {}
-        for field in scalar_fields:
-            value = np.asarray(getattr(results, field), dtype=float).reshape(-1)
-            if value.size != 1 or not np.all(np.isfinite(value)):
-                raise RuntimeError(
-                    f"RCAIDE VLM returned invalid {field} at alpha={alpha:g}: {value}"
-                )
-            coefficients[field] = float(value[0])
-        if coefficients["CDrag_induced"] < -1.0e-8:
-            raise RuntimeError(
-                f"RCAIDE VLM returned negative induced drag at alpha={alpha:g}: "
-                f"{coefficients['CDrag_induced']}"
+        c1_points = c1_constrained_morph_points(
+            aircraft_737, aircraft_bwb, seams, alpha_value, xp=np
+        )
+        maximum_c1_displacement = max(
+            float(np.max(np.linalg.norm(
+                np.asarray(c1_points[patch_id])
+                - np.asarray(linear_points[patch_id]),
+                axis=-1,
+            )))
+            for patch_id in aircraft_737.patch_ids
+        )
+
+        variants = {}
+        for variant, point_arrays in (
+            ("linear", linear_points),
+            ("c1_constrained", c1_points),
+        ):
+            geometry, vd = _solver_geometry(
+                Data, aircraft_737, point_arrays,
+                vehicle_737, vehicle_bwb, alpha_value,
             )
+            results = VLM(conditions, settings, geometry, VD=vd)
+            scalar_fields = ("CLift", "CDrag_induced", "CM", "CY", "CZ", "CX")
+            coefficients = {}
+            for field in scalar_fields:
+                value = np.asarray(getattr(results, field), dtype=float).reshape(-1)
+                if value.size != 1 or not np.all(np.isfinite(value)):
+                    raise RuntimeError(
+                        f"RCAIDE VLM returned invalid {field} for {variant} "
+                        f"geometry at alpha={alpha_value:g}: {value}"
+                    )
+                coefficients[field] = float(value[0])
+            if coefficients["CDrag_induced"] < -1.0e-8:
+                raise RuntimeError(
+                    f"RCAIDE VLM returned negative induced drag for {variant} "
+                    f"geometry at alpha={alpha_value:g}: "
+                    f"{coefficients['CDrag_induced']}"
+                )
+            variants[variant] = {
+                "reference_area_m2": geometry.reference_area,
+                "reference_span_m": geometry.reference_span,
+                "reference_chord_m": geometry.reference_chord,
+                "panel_count": int(vd.n_cp),
+                "lifting_patch_count": int(vd.n_w),
+                "coefficients": coefficients,
+            }
         reports.append({
-            "morph_fraction": float(alpha),
-            "reference_area_m2": geometry.reference_area,
-            "reference_span_m": geometry.reference_span,
-            "reference_chord_m": geometry.reference_chord,
-            "panel_count": int(vd.n_cp),
-            "lifting_patch_count": int(vd.n_w),
-            "coefficients": coefficients,
+            "morph_fraction": alpha_value,
+            "c1_projection_maximum_point_displacement_m": maximum_c1_displacement,
+            "variants": variants,
         })
 
     print(json.dumps({
@@ -219,9 +250,11 @@ def main() -> int:
         "results": reports,
         "passed": len(reports) == len(fractions),
         "interpretation": (
-            "Finite native VLM solutions at the requested morph fractions; "
-            "not a validation of whole-aircraft aerodynamic equivalence or "
-            "a physically trimmed flight condition."
+            "Both the raw linear morph and a C1 tangent-projected candidate are "
+            "solved at each requested fraction. Coefficient changes are a "
+            "sensitivity comparison for this four-patch camber-surface model; "
+            "they do not establish whole-aircraft aerodynamic equivalence, "
+            "physical OML validity or a trimmed flight condition."
         ),
     }, indent=2))
     return 0
