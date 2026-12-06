@@ -95,6 +95,13 @@ jobs:
           python scripts/prepare_737_bwb_morph_pair.py \
             | tee validation-results/737-bwb-reference-pair.json
 
+      - name: Compare alternate BWB Fuel_Wall cutoff geometry
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/prepare_737_bwb_morph_pair.py --body-cutoff-tag Fuel_Wall \
+            | tee validation-results/737-bwb-reference-pair-fuel-wall.json
+
       - name: Run native VLM across 737-to-BWB morph sequence
         shell: bash
         run: |
