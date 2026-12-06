@@ -338,3 +338,18 @@ def test_reference_pair_seam_map_rejects_invalid_layout_or_alpha():
         build_737_bwb_seam_map(metadata, layout="unknown")
     with pytest.raises(ValueError, match="alpha must"):
         build_737_bwb_seam_map(metadata, layout="morph", alpha=1.5)
+
+
+def test_bwb_cutoff_candidate_discovery_is_sorted_and_normalized():
+    from cross_layout_morphing.reference_cases import list_bwb_cutoff_candidates
+
+    _, vehicle_bwb, _, _, _ = make_reference_components()
+    candidates = list_bwb_cutoff_candidates(vehicle_bwb)
+    assert [item.segment_tag for item in candidates] == [
+        "cabin_wall",
+        "fuel_wall",
+    ]
+    assert [item.eta for item in candidates] == pytest.approx([
+        0.224933,
+        0.2513,
+    ])
