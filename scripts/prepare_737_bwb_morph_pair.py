@@ -139,13 +139,15 @@ def main() -> int:
         "737": {
             seam_id: asdict(metrics)
             for seam_id, metrics in aircraft_seam_tangent_metrics(
-                aligned_737, seams_737
+                aligned_737,
+                {key: seam for key, seam in seams_737.items() if seam.c1_required},
             ).items()
         },
         "BWB": {
             seam_id: asdict(metrics)
             for seam_id, metrics in aircraft_seam_tangent_metrics(
-                aligned_bwb, seams_bwb
+                aligned_bwb,
+                {key: seam for key, seam in seams_bwb.items() if seam.c1_required},
             ).items()
         },
     }
@@ -209,7 +211,8 @@ def main() -> int:
             aligned_737, unconstrained_points, f"unconstrained_alpha_{alpha:g}"
         )
         tangent_metrics = aircraft_seam_tangent_metrics(
-            unconstrained_geometry, seams_alpha
+            unconstrained_geometry,
+            {key: seam for key, seam in seams_alpha.items() if seam.c1_required},
         )
         intersection_metrics = aircraft_intersection_report(
             unconstrained_geometry, seams=seams_alpha
