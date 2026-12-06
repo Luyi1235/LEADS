@@ -149,6 +149,7 @@ def main() -> int:
     from RCAIDE.Library.Methods.Geometry.Planform.wing_planform import wing_planform
     from RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.VLM import VLM
     from cross_layout_morphing.adapters import make_native_rcaide_vlm_objective
+    from cross_layout_morphing.optimization import MorphOptimizationProblem
     from cross_layout_morphing.reference_cases import (
         build_737_bwb_reference_pair,
         build_737_bwb_seam_map,
@@ -192,6 +193,19 @@ def main() -> int:
         scalarizer=lambda results, design: results.CLift[0, 0],
         Data=Data,
         vlm_solver=VLM,
+    )
+    seam_scale_provider = lambda alpha, xp: build_737_bwb_seam_scales(
+        metadata, alpha, xp=xp
+    )
+    optimization_problem = MorphOptimizationProblem(
+        aircraft_a,
+        aircraft_b,
+        native_objective,
+        seams=seams,
+        seam_scale_provider=seam_scale_provider,
+        enforce_c0=True,
+        project_c1=args.project_c1,
+        length_scale=50.0,
     )
 
     def coefficients(alpha):
@@ -237,6 +251,43 @@ def main() -> int:
     )
     finite_difference = (plus - minus) / (2.0 * args.step)
     absolute_error = np.abs(automatic - finite_difference)
+
+    def optimization_objective(design, xp):
+        return optimization_problem.objective(design, xp=xp)
+
+    optimization_gradient = np.asarray(
+        jax.jit(jax.grad(
+            lambda design: optimization_objective(design, jnp)
+        ))(jnp.asarray([args.alpha])),
+        dtype=float,
+    )[0]
+    optimization_plus = float(np.asarray(
+        optimization_objective(
+            np.asarray([args.alpha + args.step]), np
+        )
+    ))
+    optimization_minus = float(np.asarray(
+        optimization_objective(
+            np.asarray([args.alpha - args.step]), np
+        )
+    ))
+    optimization_finite_difference = (
+        optimization_plus - optimization_minus
+    ) / (2.0 * args.step)
+    optimization_absolute_error = abs(
+        optimization_gradient - optimization_finite_difference
+    )
+    optimization_relative_error = optimization_absolute_error / max(
+        abs(optimization_finite_difference), 1.0e-8
+    )
+    optimization_passed = bool(
+        np.isfinite(optimization_gradient)
+        and np.isfinite(optimization_finite_difference)
+        and optimization_absolute_error
+        <= args.gradient_tolerance * max(
+            abs(optimization_finite_difference), 1.0e-5
+        )
+    )
     relative_error = absolute_error / np.maximum(
         np.abs(finite_difference), 1.0e-8
     )
@@ -251,7 +302,8 @@ def main() -> int:
         for index, label in enumerate(labels)
     }
     passed = bool(
-        np.all(np.isfinite(automatic))
+        optimization_passed
+        and np.all(np.isfinite(automatic))
         and np.all(np.isfinite(finite_difference))
         and np.all(
             absolute_error
@@ -273,6 +325,13 @@ def main() -> int:
         "c0_seam_projection": True,
         "c1_projection": args.project_c1,
         "coefficients": metrics,
+        "optimization_problem_gradient": {
+            "jax_gradient": float(optimization_gradient),
+            "finite_difference": float(optimization_finite_difference),
+            "absolute_error": float(optimization_absolute_error),
+            "relative_error": float(optimization_relative_error),
+            "passed": optimization_passed,
+        },
         "relative_error_tolerance": args.gradient_tolerance,
         "passed": passed,
         "interpretation": (
