@@ -110,12 +110,12 @@ def main() -> int:
     )
     vehicle_module = importlib.import_module(module_name)
     vehicle = vehicle_module.vehicle_setup()
+    from RCAIDE.Library.Methods.Geometry.Planform.wing_planform import wing_planform
     wing = vehicle.wings.main_wing
     # Initialize derived planform area and segment origins before native VLM generation.
     wing_planform(wing)
 
     from RCAIDE.Framework.Core import Data
-    from RCAIDE.Library.Methods.Geometry.Planform.wing_planform import wing_planform
     from RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.generate_vortex_distribution import (
         generate_aircraft_vortex_distribution,
     )
