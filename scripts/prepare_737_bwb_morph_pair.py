@@ -52,7 +52,10 @@ def main() -> int:
         for source_wing in source_vehicle.wings:
             wing_planform(source_wing)
 
-    from cross_layout_morphing.reference_cases import build_737_bwb_reference_pair
+    from cross_layout_morphing.reference_cases import (
+        build_737_bwb_patch_seams,
+        build_737_bwb_reference_pair,
+    )
     from cross_layout_morphing.geometry.aircraft import AircraftGeometry, SurfacePatch
     from cross_layout_morphing.geometry.intersections import (
         aircraft_self_intersection_metrics,
@@ -73,7 +76,6 @@ def main() -> int:
         morphed_aircraft_seam_penalty,
     )
     from cross_layout_morphing.geometry.quality import (
-        PatchSeam,
         aircraft_quality_metrics,
         aircraft_seam_metrics,
         morphed_aircraft_quality_metrics,
@@ -107,86 +109,12 @@ def main() -> int:
             })
         return result
 
-    def transverse_scale(geometry, patch_id, edge):
-        surface = geometry.patches[patch_id].surface
-        if edge.startswith("span_"):
-            vectors = surface.points[-1, :, :] - surface.points[0, :, :]
-        else:
-            vectors = surface.points[:, -1, :] - surface.points[:, 0, :]
-        return float(np.mean(np.linalg.norm(vectors, axis=-1)))
-
-    def make_seams(alpha=None):
-        seams_at_alpha = {}
-        for side in ("positive", "negative"):
-            patch_a = f"centerbody:{side}"
-            patch_b = f"outer_wing:{side}"
-            scale_a_737 = transverse_scale(aligned_737, patch_a, "span_end")
-            scale_b_737 = transverse_scale(aligned_737, patch_b, "span_start")
-            scale_a_bwb = transverse_scale(aligned_bwb, patch_a, "span_end")
-            scale_b_bwb = transverse_scale(aligned_bwb, patch_b, "span_start")
-            if alpha is None:
-                scale_a = scale_a_737
-                scale_b = scale_b_737
-            else:
-                scale_a = (1.0 - alpha) * scale_a_737 + alpha * scale_a_bwb
-                scale_b = (1.0 - alpha) * scale_b_737 + alpha * scale_b_bwb
-            seam_id = f"centerbody_outer_wing_{side}"
-            seams_at_alpha[seam_id] = PatchSeam(
-                seam_id=seam_id,
-                patch_a=patch_a,
-                edge_a="span_end",
-                patch_b=patch_b,
-                edge_b="span_start",
-                transverse_scale_a=scale_a,
-                transverse_scale_b=scale_b,
-            )
-
-        # The positive/negative half-wing camber surfaces share their root
-        # edge on the aircraft symmetry plane. Declare this topology seam so
-        # its legitimate contact is not misclassified as a cross-patch clash.
-        negative_id = "centerbody:negative"
-        positive_id = "centerbody:positive"
-        negative_scale_737 = transverse_scale(aligned_737, negative_id, "span_start")
-        positive_scale_737 = transverse_scale(aligned_737, positive_id, "span_start")
-        negative_scale_bwb = transverse_scale(aligned_bwb, negative_id, "span_start")
-        positive_scale_bwb = transverse_scale(aligned_bwb, positive_id, "span_start")
-        if alpha is None:
-            negative_scale = negative_scale_737
-            positive_scale = positive_scale_737
-        else:
-            negative_scale = (
-                (1.0 - alpha) * negative_scale_737 + alpha * negative_scale_bwb
-            )
-            positive_scale = (
-                (1.0 - alpha) * positive_scale_737 + alpha * positive_scale_bwb
-            )
-        seams_at_alpha["centerbody_symmetry"] = PatchSeam(
-            seam_id="centerbody_symmetry",
-            patch_a=negative_id,
-            edge_a="span_start",
-            patch_b=positive_id,
-            edge_b="span_start",
-            c1_required=False,
-            transverse_scale_a=negative_scale,
-            transverse_scale_b=positive_scale,
-        )
-        return seams_at_alpha
-
-    seams_737 = make_seams()
-    seams_bwb = {
-        seam_id: PatchSeam(
-            seam_id=seam.seam_id,
-            patch_a=seam.patch_a,
-            edge_a=seam.edge_a,
-            patch_b=seam.patch_b,
-            edge_b=seam.edge_b,
-            reverse_b=seam.reverse_b,
-            c1_required=seam.c1_required,
-            transverse_scale_a=transverse_scale(aligned_bwb, seam.patch_a, seam.edge_a),
-            transverse_scale_b=transverse_scale(aligned_bwb, seam.patch_b, seam.edge_b),
-        )
-        for seam_id, seam in seams_737.items()
-    }
+    seams_737 = build_737_bwb_patch_seams(
+        aligned_737, aligned_bwb, 0.0
+    )
+    seams_bwb = build_737_bwb_patch_seams(
+        aligned_737, aligned_bwb, 1.0
+    )
 
     def geometry_with_points(reference, point_arrays, name):
         patches = {}
@@ -233,7 +161,9 @@ def main() -> int:
 
     morph_quality = []
     for alpha in (0.0, 0.25, 0.5, 0.75, 1.0):
-        alpha_seams = make_seams(alpha)
+        alpha_seams = build_737_bwb_patch_seams(
+            aligned_737, aligned_bwb, alpha
+        )
         patch_metrics = morphed_aircraft_quality_metrics(
             aligned_737, aligned_bwb, alpha
         )
