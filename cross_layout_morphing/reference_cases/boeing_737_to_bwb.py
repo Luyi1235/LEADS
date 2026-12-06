@@ -134,10 +134,11 @@ def build_737_bwb_reference_pair(
 ) -> tuple[AircraftGeometry, AircraftGeometry, ReferencePairMetadata]:
     """Build aligned, provisional VLM patch sets for the reference 737 and BWB.
 
-    The 737 fuselage VLM lifting plane is paired with the BWB inboard
-    Blended_Wing_Body region up to the selected BWB segment. The 737 main
-    wing outboard of the fuselage half-width is paired with the BWB wing
-    outboard of that segment.
+    The 737 main-wing region inboard of the fuselage half-width is paired with
+    the BWB inboard Blended_Wing_Body region up to the selected BWB segment.
+    The 737 main-wing region outboard of the fuselage half-width is paired
+    with the BWB wing outboard of that segment. The separate 737 fuselage VLM
+    lifting plane is excluded from this wing-surface morph correspondence.
 
     This first-pass mapping excludes horizontal/vertical tails from the
     canonical morph set. It is intentionally provisional: patch-edge
@@ -187,7 +188,10 @@ def build_737_bwb_reference_pair(
         correspondences[body_patch_id] = PatchCorrespondence(
             patch_id=body_patch_id,
             role="centerbody",
-            source_a=PatchSource(f"fuselage:{fuselage_737_tag}:{side}"),
+            source_a=PatchSource(
+                f"wing:{wing_737_tag}:{side}",
+                span_interval=(0.0, eta_737),
+            ),
             source_b=PatchSource(
                 f"bwb_centerbody:{wing_bwb_tag}:{side}",
             ),

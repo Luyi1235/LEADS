@@ -164,11 +164,15 @@ def test_reference_cutoff_rejects_missing_bwb_segment_and_non_symmetric_wings():
 
 
 
-def test_reference_pair_reports_bwb_seam_closed_and_737_seam_open(monkeypatch):
+def test_reference_pair_uses_contiguous_737_wing_regions_and_keeps_both_endpoint_seams_closed(monkeypatch):
     from cross_layout_morphing.geometry.quality import (
         PatchSeam,
         aircraft_seam_metrics,
         morphed_aircraft_seam_metrics,
+    )
+    from cross_layout_morphing.geometry.constraints import (
+        seam_constrained_morph_points,
+        seam_constraint_correction_metrics,
     )
 
     vehicle_737, vehicle_bwb, _, _, _ = make_reference_components()
@@ -181,7 +185,7 @@ def test_reference_pair_reports_bwb_seam_closed_and_737_seam_open(monkeypatch):
         "rcaide_vehicle_to_vlm_geometry",
         lambda vehicle, *args, **kwargs: geometries[vehicle.tag],
     )
-    aligned_737, aligned_bwb, _ = reference_case.build_737_bwb_reference_pair(
+    aligned_737, aligned_bwb, metadata = reference_case.build_737_bwb_reference_pair(
         vehicle_737,
         vehicle_bwb,
         n_source_spanwise_panels=8,
@@ -201,41 +205,39 @@ def test_reference_pair_reports_bwb_seam_closed_and_737_seam_open(monkeypatch):
         for side in ("positive", "negative")
     }
 
-    report_737 = aircraft_seam_metrics(aligned_737, seams)
-    report_bwb = aircraft_seam_metrics(aligned_bwb, seams)
-    assert all(not metrics.is_closed for metrics in report_737.values())
-    assert all(metrics.is_closed for metrics in report_bwb.values())
-
-    from cross_layout_morphing.geometry.constraints import (
-        seam_constrained_morph_points,
-        seam_constraint_correction_metrics,
-    )
-
-    correction_737 = seam_constraint_correction_metrics(aligned_737, seams)
-    correction_bwb = seam_constraint_correction_metrics(aligned_bwb, seams)
-    assert all(
-        metrics.maximum_point_correction > 0.0
-        for metrics in correction_737.values()
-    )
-    assert all(
-        metrics.maximum_point_correction == pytest.approx(0.0)
-        for metrics in correction_bwb.values()
-    )
-
-    constrained = seam_constrained_morph_points(
-        aligned_737, aligned_bwb, seams, 0.5
-    )
     for side in ("positive", "negative"):
+        center = aligned_737.patches[f"centerbody:{side}"].surface
+        outer = aligned_737.patches[f"outer_wing:{side}"].surface
         np.testing.assert_allclose(
-            constrained[f"centerbody:{side}"][-1],
-            constrained[f"outer_wing:{side}"][0],
-            atol=1.0e-14,
+            center.points[-1], outer.points[0], rtol=0.0, atol=1.0e-14
         )
 
-    report_mid = morphed_aircraft_seam_metrics(
-        aligned_737, aligned_bwb, seams, 0.5
-    )
-    for seam_id in seams:
-        assert report_mid[seam_id].maximum_gap == pytest.approx(
-            0.5 * report_737[seam_id].maximum_gap
+    for geometry in (aligned_737, aligned_bwb):
+        report = aircraft_seam_metrics(geometry, seams)
+        assert all(metrics.is_closed for metrics in report.values())
+        assert all(metrics.maximum_gap == pytest.approx(0.0, abs=1.0e-14)
+                   for metrics in report.values())
+
+    for geometry in (aligned_737, aligned_bwb):
+        corrections = seam_constraint_correction_metrics(geometry, seams)
+        assert all(metrics.maximum_point_correction == pytest.approx(0.0)
+                   for metrics in corrections.values())
+
+    for alpha in (0.0, 0.25, 0.5, 0.75, 1.0):
+        points = seam_constrained_morph_points(
+            aligned_737, aligned_bwb, seams, alpha
         )
+        for side in ("positive", "negative"):
+            np.testing.assert_allclose(
+                points[f"centerbody:{side}"][-1],
+                points[f"outer_wing:{side}"][0],
+                rtol=0.0,
+                atol=1.0e-14,
+            )
+        report = morphed_aircraft_seam_metrics(
+            aligned_737, aligned_bwb, seams, alpha
+        )
+        assert all(metrics.maximum_gap == pytest.approx(0.0, abs=1.0e-14)
+                   for metrics in report.values())
+
+    assert metadata.eta_737_wing_cutoff == pytest.approx(3.76 / 35.8)

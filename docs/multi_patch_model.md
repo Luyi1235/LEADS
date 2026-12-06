@@ -46,12 +46,13 @@ The scalar morph parameter bounds are not checked inside the JAX trace. Enforce 
 - Patch correspondence is prescribed by the caller; it is not automatically discovered.
 - Patch edges are not automatically stitched. Explicit PatchSeam declarations can be passed to the optional midpoint projection when both edge parameter grids match node-for-node. Open endpoints are moved by half their pointwise gap on each side; endpoint corrections must be reviewed.
 - Parent-child relationships do not guarantee geometric continuity.
-- The current RCAIDE wing adapter imports only the VLM camber-line nodes for one side of a wing.
-- No fuselage or BWB centerbody surface importer exists yet.
-- The adapter has not yet been compared node-by-node with the native RCAIDE VLM distribution.
+- The RCAIDE wing adapter imports native VLM camber-line nodes for each explicit side.
+- The fuselage adapter imports RCAIDE’s simplified horizontal VLM lifting plane; it is not a full-thickness fuselage skin or OML surface.
+- The BWB adapter can split its VLM camber surface at a named native segment into centerbody and outer-wing patches.
+- Native node and solver-input field parity has passed for the pinned 737 and BWB reference wings; full aerodynamic coefficient parity remains to be established.
 - Linear interpolation can produce invalid intermediate geometry; quality metrics do not yet detect self-intersections.
 - The seam projection closes only declared VLM boundary polylines. It does not enforce tangent continuity or full-thickness OML watertightness.
 
 ## Next integration step
 
-Implement the fuselage and BWB centerbody importers, then establish patch-edge correspondence between the conventional fuselage/wing and BWB centerbody/outer-wing regions. Keep the patch point counts fixed before introducing the geometry arrays into a compiled VLM evaluation.
+Validate the corrected inboard-wing/centerbody and outer-wing correspondence at both endpoints, then run the native RCAIDE VLM solver on the morphed fixed-topology lattice. Keep the separate conventional fuselage lifting-plane contribution explicit in any full-aircraft comparison. Full-thickness OML continuity, self-intersection checks and optimizer convergence remain separate gates.

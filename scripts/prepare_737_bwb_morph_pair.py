@@ -202,10 +202,14 @@ def main() -> int:
         "layout_bwb": inventory(aligned_bwb),
         "endpoint_seam_corrections": endpoint_corrections,
         "morph_quality": morph_quality,
+        "scope": (
+            "Wing/centerbody VLM camber-surface morph. The separate 737 fuselage "
+            "VLM lifting plane is excluded from the canonical morph patch set."
+        ),
         "warning": (
-            "This is a provisional VLM patch correspondence. Patch-edge "
-            "continuity, overlap, self-intersection and aerodynamic equivalence "
-            "have not been validated."
+            "The selected VLM patch edges are checked by the reported seam "
+            "metrics, but overlap, non-adjacent self-intersection, full-thickness "
+            "OML continuity and aerodynamic equivalence have not been validated."
         ),
     }, indent=2))
     return 0

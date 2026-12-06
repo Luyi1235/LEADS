@@ -70,12 +70,14 @@ Implemented on feature/cross-layout-morphing:
 - Per-patch degeneracy checks at endpoint and intermediate morph states.
 - GitHub Actions CI with NumPy and JAX tests.
 - Dedicated native RCAIDE integration workflow that checks out the pinned upstream submodule, runs 737/BWB wing and fuselage node checks plus VLM field parity, and archives machine-readable reports.
+- Pinned native RCAIDE wing/fuselage node parity and 737/BWB wing VLM solver-input field/topology parity have passed at the current reference discretization.
 - Native integration scripts initialize RCAIDE wing planforms before parity checks; auxiliary CS metadata is reported separately because the pinned upstream helper uses a root-chord averaging expression that is not consumed by VLM.
 
 Still pending:
 
-- Complete native VLM field parity for both 737 and BWB after initializing their native planform geometry.
-- Verify full morph-to-VLM aerodynamic coefficients after native lattice-field parity is established.
+- Re-run the corrected 737/BWB reference-pair seam gate and confirm endpoint closure without geometric projection.
+- Verify full morph-to-VLM aerodynamic coefficients with the native RCAIDE solver.
+- Validate non-adjacent self-intersection and full-thickness OML continuity; current seam closure applies only to VLM camber-line edges.
 - Run the updated 737/BWB preparation script in the pinned RCAIDE environment and review its seam-gap, nondimensional penalty, and endpoint-correction reports before accepting the projection.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
 - Add non-adjacent self-intersection checks and full OML surface import.
