@@ -55,6 +55,8 @@ class SeamContinuityMetrics:
     maximum_cross_relative_mismatch: float
     maximum_along_tangent_angle_deg: float
     maximum_cross_tangent_angle_deg: float
+    maximum_tangent_plane_angle_deg: float
+    degenerate_tangent_sample_count: int
     relative_tolerance: float
 
 
@@ -400,6 +402,8 @@ def aircraft_seam_continuity_metrics(
             maximum_cross_relative_mismatch=float(np.max(cross_relative)),
             maximum_along_tangent_angle_deg=float(np.max(along_angle)),
             maximum_cross_tangent_angle_deg=float(np.max(cross_angle)),
+            maximum_tangent_plane_angle_deg=float(np.max(tangent_plane_angles)),
+            degenerate_tangent_sample_count=int(np.count_nonzero(degenerate_tangent)),
             relative_tolerance=tolerance,
         )
     return report
