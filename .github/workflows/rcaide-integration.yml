@@ -8,6 +8,7 @@ on:
     paths:
       - ".github/workflows/rcaide-integration.yml"
       - "cross_layout_morphing/adapters/**"
+      - "cross_layout_morphing/geometry/**"
       - "cross_layout_morphing/reference_cases/**"
       - "scripts/validate_*"
       - "scripts/prepare_737_bwb_morph_pair.py"
@@ -87,7 +88,7 @@ jobs:
           python scripts/validate_sectioned_vlm_bridge.py --vehicle bwb \
             | tee validation-results/sectioned-vlm-parity-bwb.json
 
-      - name: Review 737-to-BWB reference pair and seam corrections
+      - name: Review 737-to-BWB seams and within-patch self-intersections
         shell: bash
         run: |
           set -o pipefail
