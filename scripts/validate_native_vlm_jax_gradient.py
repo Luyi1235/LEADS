@@ -153,6 +153,7 @@ def main() -> int:
     from cross_layout_morphing.reference_cases import (
         build_737_bwb_reference_pair,
         build_737_bwb_seam_map,
+        build_737_bwb_seam_scales,
     )
 
     vehicle_737 = _load_vehicle("VnV.Vehicles.Boeing_737")
