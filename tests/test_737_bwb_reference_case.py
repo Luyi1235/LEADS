@@ -161,3 +161,55 @@ def test_reference_cutoff_rejects_missing_bwb_segment_and_non_symmetric_wings():
             wing_737,
             wing_bwb,
         )
+
+
+
+def test_reference_pair_reports_bwb_seam_closed_and_737_seam_open(monkeypatch):
+    from cross_layout_morphing.geometry.quality import (
+        PatchSeam,
+        aircraft_seam_metrics,
+        morphed_aircraft_seam_metrics,
+    )
+
+    vehicle_737, vehicle_bwb, _, _, _ = make_reference_components()
+    geometries = {
+        "B737": make_vehicle_geometry_737(),
+        "BWB": make_vehicle_geometry_bwb(),
+    }
+    monkeypatch.setattr(
+        reference_case,
+        "rcaide_vehicle_to_vlm_geometry",
+        lambda vehicle, *args, **kwargs: geometries[vehicle.tag],
+    )
+    aligned_737, aligned_bwb, _ = reference_case.build_737_bwb_reference_pair(
+        vehicle_737,
+        vehicle_bwb,
+        n_source_spanwise_panels=8,
+        n_source_chordwise_panels=6,
+        n_span_centerbody=5,
+        n_span_outer_wing=7,
+        n_curve=6,
+    )
+    seams = {
+        f"joint_{side}": PatchSeam(
+            f"joint_{side}",
+            f"centerbody:{side}",
+            "span_end",
+            f"outer_wing:{side}",
+            "span_start",
+        )
+        for side in ("positive", "negative")
+    }
+
+    report_737 = aircraft_seam_metrics(aligned_737, seams)
+    report_bwb = aircraft_seam_metrics(aligned_bwb, seams)
+    assert all(not metrics.is_closed for metrics in report_737.values())
+    assert all(metrics.is_closed for metrics in report_bwb.values())
+
+    report_mid = morphed_aircraft_seam_metrics(
+        aligned_737, aligned_bwb, seams, 0.5
+    )
+    for seam_id in seams:
+        assert report_mid[seam_id].maximum_gap == pytest.approx(
+            0.5 * report_737[seam_id].maximum_gap
+        )
