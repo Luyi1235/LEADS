@@ -39,6 +39,10 @@ class SeamContinuityMetrics:
 
     is_c1: bool
     is_c0: bool
+    is_g1: bool
+    maximum_tangent_plane_angle_deg: float | None
+    degenerate_tangent_sample_count: int
+    g1_angle_tolerance_deg: float
     sample_count: int
     maximum_position_gap: float
     rms_position_gap: float
@@ -264,13 +268,17 @@ def aircraft_seam_continuity_metrics(
     *,
     relative_tolerance: float = 5.0e-2,
     position_relative_tolerance: float = 1.0e-8,
+    g1_angle_tolerance_deg: float = 2.0,
 ) -> dict[str, SeamContinuityMetrics]:
-    """Measure C0 closure and first-derivative continuity on each seam.
+    """Measure C0, parameterized C1 and oriented tangent-plane G1 screening.
 
     The default 5% relative mismatch is a screening tolerance, not a universal
     aerodynamic acceptance criterion. Use grid-refinement studies before
     selecting a research-grade threshold.
     """
+    angle_limit = float(g1_angle_tolerance_deg)
+    if not np.isfinite(angle_limit) or not 0.0 <= angle_limit < 90.0:
+        raise ValueError("g1_angle_tolerance_deg must be in [0, 90).")
     tolerance = float(relative_tolerance)
     if not np.isfinite(tolerance) or tolerance < 0.0:
         raise ValueError("relative_tolerance must be finite and non-negative.")
@@ -317,14 +325,40 @@ def aircraft_seam_continuity_metrics(
         cross_relative = _relative_mismatch(cross_a, cross_b)
         along_angle = _angle_degrees(along_a, along_b)
         cross_angle = _angle_degrees(cross_a, cross_b)
+        # Aligned along/transverse derivatives give consistently oriented
+        # tangent planes even when the stored patch grids are reversed.
+        normal_a = np.cross(along_a, cross_a)
+        normal_b = np.cross(along_b, cross_b)
+        norm_a = np.linalg.norm(normal_a, axis=-1)
+        norm_b = np.linalg.norm(normal_b, axis=-1)
+        scale_a = np.linalg.norm(along_a, axis=-1) * np.linalg.norm(cross_a, axis=-1)
+        scale_b = np.linalg.norm(along_b, axis=-1) * np.linalg.norm(cross_b, axis=-1)
+        regular = ((norm_a > 1e-8 * scale_a) & (norm_b > 1e-8 * scale_b))
+        degenerate_count = int(np.count_nonzero(~regular))
+        max_plane_angle = None
+        if np.any(regular):
+            unit_a = normal_a[regular] / norm_a[regular, None]
+            unit_b = normal_b[regular] / norm_b[regular, None]
+            angles = np.degrees(np.arctan2(
+                np.linalg.norm(np.cross(unit_a, unit_b), axis=-1),
+                np.sum(unit_a * unit_b, axis=-1),
+            ))
+            max_plane_angle = float(np.max(angles))
+        is_g1 = bool(is_c0 and degenerate_count == 0
+                     and max_plane_angle is not None and max_plane_angle <= angle_limit)
         is_c1 = bool(
             is_c0
+            and degenerate_count == 0
             and np.max(along_relative) <= tolerance
             and np.max(cross_relative) <= tolerance
         )
         report[seam.seam_id] = SeamContinuityMetrics(
             is_c1=is_c1,
             is_c0=is_c0,
+            is_g1=is_g1,
+            maximum_tangent_plane_angle_deg=max_plane_angle,
+            degenerate_tangent_sample_count=degenerate_count,
+            g1_angle_tolerance_deg=angle_limit,
             sample_count=int(along_gap.size),
             maximum_position_gap=float(np.max(position_gaps)),
             rms_position_gap=float(np.sqrt(np.mean(position_gaps**2))),
