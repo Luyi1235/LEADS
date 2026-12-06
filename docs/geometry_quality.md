@@ -139,3 +139,23 @@ CDi*S (lift and induced drag divided by dynamic pressure) alongside the
 coefficients. The original endpoints are preserved only by the raw and
 endpoint-preserving variants. The discrete C1 mismatch is not a
 tangent-plane G1 or full-thickness OML certification.
+
+
+## G1 tangent-plane screening
+
+The seam continuity report now includes is_g1, maximum_tangent_plane_angle_deg,
+degenerate_tangent_sample_count and g1_angle_tolerance_deg. Normals are
+formed from the aligned along-seam and oriented transverse derivatives.
+An in-plane shear or change of parameter speed may violate C1 while
+retaining the same tangent plane (G1). Oppositely oriented normals are not
+treated as a valid smooth join. A degenerate tangent basis fails the G1
+and C1 screening gates. The default 2-degree G1 threshold is provisional;
+this is a finite-grid diagnostic, not a continuous-surface certificate.
+
+Native VLM run 33 verified all 15 linear/local C1/faired cases before G1
+was added. The endpoint-preserving candidate exactly matched the raw
+endpoint coordinates and coefficients; at alpha=0.5 its maximum movement
+was 0.3954 m versus 0.2140 m for local projection. Distributed support does
+not necessarily minimize maximum displacement or area change. Width and
+strength should be calibrated against geometry fidelity, G1, and
+aerodynamic sensitivity rather than C1 alone.
