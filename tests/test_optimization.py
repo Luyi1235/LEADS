@@ -1,0 +1,153 @@
+import numpy as np
+import pytest
+
+jax = pytest.importorskip("jax")
+import jax.numpy as jnp
+
+from cross_layout_morphing.adapters.sectioned_vlm import (
+    sectioned_aircraft_to_vlm_distribution,
+)
+from cross_layout_morphing.geometry.aircraft import (
+    AircraftGeometry,
+    SurfacePatch,
+    morph_aircraft_points,
+)
+from cross_layout_morphing.geometry.sections import SectionedSurface
+from cross_layout_morphing.optimization import MorphOptimizationProblem
+
+
+def make_aircraft(sweep, twist):
+    span = np.linspace(0.0, 1.0, 5)
+    curve = np.linspace(0.0, 1.0, 6)
+    span_mesh, curve_mesh = np.meshgrid(span, curve, indexing="ij")
+    points = np.stack(
+        (
+            curve_mesh + sweep * span_mesh,
+            span_mesh,
+            twist * span_mesh * curve_mesh,
+        ),
+        axis=-1,
+    )
+    return AircraftGeometry({
+        "wing": SurfacePatch(
+            "wing", "wing", SectionedSurface(span, curve, points)
+        )
+    })
+
+
+def lattice_at(aircraft_a, aircraft_b, alpha, *, xp):
+    points = morph_aircraft_points(
+        aircraft_a, aircraft_b, alpha, xp=xp
+    )
+    return sectioned_aircraft_to_vlm_distribution(
+        aircraft_a, points, xp=xp
+    )
+
+
+def test_morph_optimization_objective_gradient_matches_finite_difference():
+    aircraft_a = make_aircraft(0.08, 0.01)
+    aircraft_b = make_aircraft(0.24, 0.08)
+    target_lattice = lattice_at(
+        aircraft_a, aircraft_b, 0.63, xp=jnp
+    )
+    target_x = float(np.asarray(jnp.mean(target_lattice.XC)))
+    target_z = float(np.asarray(jnp.mean(target_lattice.ZC)))
+
+    def aerodynamic_objective(lattice, design):
+        del design
+        return (
+            (jnp.mean(lattice.XC) - target_x) ** 2
+            + 0.4 * (jnp.mean(lattice.ZC) - target_z) ** 2
+        )
+
+    problem = MorphOptimizationProblem(
+        aircraft_a,
+        aircraft_b,
+        aerodynamic_objective,
+        enforce_c0=False,
+    )
+
+    def objective(design):
+        return problem.objective(design, xp=jnp)
+
+    design = jnp.asarray([0.37])
+    automatic = jax.jit(jax.grad(objective))(design)
+    step = 1.0e-3
+    direction = jnp.asarray([step])
+    finite_difference = (
+        objective(design + direction) - objective(design - direction)
+    ) / (2.0 * step)
+    np.testing.assert_allclose(
+        np.asarray(automatic[0]),
+        np.asarray(finite_difference),
+        rtol=3.0e-3,
+        atol=3.0e-5,
+    )
+
+
+def test_shape_modes_are_differentiable_and_regularized():
+    aircraft_a = make_aircraft(0.08, 0.01)
+    aircraft_b = make_aircraft(0.24, 0.08)
+    surface = aircraft_a.patches["wing"].surface
+    span_mesh, curve_mesh = np.meshgrid(
+        surface.span_eta, surface.curve_eta, indexing="ij"
+    )
+    mode = np.zeros((1,) + surface.points.shape)
+    mode[0, :, :, 2] = 0.08 * span_mesh * curve_mesh
+
+    def aerodynamic_objective(lattice, design):
+        return (
+            (jnp.mean(lattice.XC) - 0.4) ** 2
+            + (jnp.mean(lattice.ZC) - 0.025 - 0.01 * design[1]) ** 2
+        )
+
+    problem = MorphOptimizationProblem(
+        aircraft_a,
+        aircraft_b,
+        aerodynamic_objective,
+        shape_modes={"wing": mode},
+        coefficient_bounds=(-0.5, 0.5),
+        shape_regularization_weight=0.02,
+        enforce_c0=False,
+    )
+    design = jnp.asarray([0.4, 0.1])
+    components = problem.objective_components(design, xp=jnp)
+    gradient = jax.jit(jax.grad(
+        lambda value: problem.objective(value, xp=jnp)
+    ))(design)
+    assert components["shape_regularization"] > 0.0
+    assert np.all(np.isfinite(np.asarray(gradient)))
+    assert gradient.shape == (2,)
+
+
+def test_bounded_adam_finds_target_morph_fraction():
+    aircraft_a = make_aircraft(0.08, 0.01)
+    aircraft_b = make_aircraft(0.24, 0.08)
+    target_lattice = lattice_at(
+        aircraft_a, aircraft_b, 0.72, xp=jnp
+    )
+    target_x = float(np.asarray(jnp.mean(target_lattice.XC)))
+
+    def aerodynamic_objective(lattice, design):
+        del design
+        return (jnp.mean(lattice.XC) - target_x) ** 2
+
+    problem = MorphOptimizationProblem(
+        aircraft_a,
+        aircraft_b,
+        aerodynamic_objective,
+        initial_alpha=0.15,
+        alpha_bounds=(0.0, 1.0),
+        enforce_c0=False,
+    )
+    result = problem.minimize(
+        max_iterations=400,
+        learning_rate=0.025,
+        gradient_tolerance=1.0e-7,
+    )
+    assert result.design[0] == pytest.approx(0.72, abs=2.0e-4)
+    assert result.objective < 1.0e-10
+    assert result.iterations > 1
+    assert result.components["aerodynamic"] == pytest.approx(result.objective)
+    assert result.design[0] >= 0.0
+    assert result.design[0] <= 1.0
