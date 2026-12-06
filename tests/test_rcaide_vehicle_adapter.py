@@ -105,3 +105,73 @@ def test_vehicle_importer_validates_panel_counts():
             0,
             4,
         )
+
+
+def test_vehicle_importer_splits_bwb_at_explicit_segment_tag(monkeypatch):
+    BlendedSegment = type("Blended_Wing_Body_Fuselage_Segment", (), {})
+    OrdinarySegment = type("Segment", (), {})
+    root = BlendedSegment()
+    root.tag = "body_root"
+    root.percent_span_location = 0.0
+    cabin_wall = BlendedSegment()
+    cabin_wall.tag = "Cabin_Wall"
+    cabin_wall.percent_span_location = 0.2
+    fuel_wall = OrdinarySegment()
+    fuel_wall.tag = "Fuel_Wall"
+    fuel_wall.percent_span_location = 0.25
+
+    BlendedWingBody = type("Blended_Wing_Body", (), {})
+    wing = BlendedWingBody()
+    wing.tag = "main_wing"
+    wing.xz_plane_symmetric = True
+    wing.segments = OrderedDict(
+        (("body_root", root), ("Cabin_Wall", cabin_wall), ("Fuel_Wall", fuel_wall))
+    )
+    vehicle = SimpleNamespace(tag="bwb_reference", wings=[wing], fuselages=[])
+
+    monkeypatch.setattr(
+        vehicle_adapter,
+        "rcaide_wing_to_sectioned_surface",
+        lambda *args, **kwargs: make_surface(),
+    )
+    geometry = vehicle_adapter.rcaide_vehicle_to_vlm_geometry(
+        vehicle,
+        8,
+        4,
+        split_bwb_vlm_surfaces=True,
+        bwb_body_cutoff_segment_tag="cabin_wall",
+    )
+
+    assert geometry.patch_ids == (
+        "bwb_centerbody:main_wing:negative",
+        "bwb_centerbody:main_wing:positive",
+        "bwb_outer_wing:main_wing:negative",
+        "bwb_outer_wing:main_wing:positive",
+    )
+    center = geometry.patches["bwb_centerbody:main_wing:positive"].surface
+    outer = geometry.patches["bwb_outer_wing:main_wing:positive"].surface
+    np.testing.assert_allclose(center.points[-1], outer.points[0])
+    np.testing.assert_allclose(center.points[-1, :, 0], 0.2)
+
+
+def test_vehicle_importer_rejects_unknown_bwb_cutoff_tag(monkeypatch):
+    BlendedWingBody = type("Blended_Wing_Body", (), {})
+    wing = BlendedWingBody()
+    wing.tag = "main_wing"
+    wing.xz_plane_symmetric = False
+    wing.segments = OrderedDict()
+    vehicle = SimpleNamespace(tag="bwb_reference", wings=[wing], fuselages=[])
+    monkeypatch.setattr(
+        vehicle_adapter,
+        "rcaide_wing_to_sectioned_surface",
+        lambda *args, **kwargs: make_surface(),
+    )
+
+    with pytest.raises(ValueError, match="Expected exactly one BWB segment"):
+        vehicle_adapter.rcaide_vehicle_to_vlm_geometry(
+            vehicle,
+            8,
+            4,
+            split_bwb_vlm_surfaces=True,
+            bwb_body_cutoff_segment_tag="missing",
+        )

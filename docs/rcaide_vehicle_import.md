@@ -9,7 +9,7 @@ The vehicle importer assembles the currently supported native RCAIDE VLM surface
 - A conventional wing is assigned role wing.
 - Each fuselage is imported as positive and negative simplified fuseform VLM lifting-plane surfaces, assigned role fuselage_vlm_surface.
 
-Patch IDs are stable and include component tags and side names.
+Patch IDs are stable and include component tags and side names. By default, each BWB remains one blended_wing_body patch.
 
 ## Usage
 
@@ -21,6 +21,23 @@ Patch IDs are stable and include component tags and side names.
         n_chordwise_panels=8,
         cosine_spacing=True,
     )
+
+For cross-layout preparation, request an explicit BWB split at a named segment:
+
+    geometry_bwb = rcaide_vehicle_to_vlm_geometry(
+        vehicle_bwb,
+        n_spanwise_panels=48,
+        n_chordwise_panels=12,
+        split_bwb_vlm_surfaces=True,
+        bwb_body_cutoff_segment_tag="Cabin_Wall",
+    )
+
+This produces stable IDs such as bwb_centerbody:main_wing:positive and
+bwb_outer_wing:main_wing:positive (and the negative-side counterparts when
+the BWB is xz-plane symmetric). The cutoff tag is matched case-insensitively
+after removing punctuation, so it is consistent with the reference-case
+tag-normalization rules. If no tag is supplied, the first ordinary Segment
+after the BWB-specific fuselage segments is used as a structural fallback.
 
 The reference inventory script can load the pinned VnV examples and print patch IDs, roles, point-array shapes and coordinate bounds:
 

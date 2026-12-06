@@ -175,6 +175,8 @@ def build_737_bwb_reference_pair(
         n_source_spanwise_panels,
         n_source_chordwise_panels,
         cosine_spacing=cosine_spacing,
+        split_bwb_vlm_surfaces=True,
+        bwb_body_cutoff_segment_tag=bwb_body_cutoff_segment_tag,
     )
 
     correspondences: dict[str, PatchCorrespondence] = {}
@@ -187,8 +189,7 @@ def build_737_bwb_reference_pair(
             role="centerbody",
             source_a=PatchSource(f"fuselage:{fuselage_737_tag}:{side}"),
             source_b=PatchSource(
-                f"wing:{wing_bwb_tag}:{side}",
-                span_interval=(0.0, eta_bwb),
+                f"bwb_centerbody:{wing_bwb_tag}:{side}",
             ),
             n_span=n_span_centerbody,
             n_curve=n_curve,
@@ -201,8 +202,7 @@ def build_737_bwb_reference_pair(
                 span_interval=(eta_737, 1.0),
             ),
             source_b=PatchSource(
-                f"wing:{wing_bwb_tag}:{side}",
-                span_interval=(eta_bwb, 1.0),
+                f"bwb_outer_wing:{wing_bwb_tag}:{side}",
             ),
             n_span=n_span_outer_wing,
             n_curve=n_curve,

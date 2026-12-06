@@ -13,7 +13,7 @@ The provisional 737 wing cut is calculated as fuselage half-width divided by 737
 
     eta_737 = (0.5 * fuselage.width) / (0.5 * wing.spans.projected)
 
-The BWB cut is read directly from the selected BWB wing segment's percent_span_location. The default segment is Cabin_Wall; Fuel_Wall can be selected instead.
+The BWB cut is read directly from the selected BWB wing segment's percent_span_location. The default segment is Cabin_Wall; Fuel_Wall can be selected instead. The vehicle importer now splits each BWB half-wing VLM surface at this exact segment before building the canonical correspondence, so the centerbody and outer-wing source patches are explicit.
 
 These values are derived from the pinned VnV reference setup. They are not proof that the corresponding patches form a smooth or physically exact interface.
 
@@ -34,7 +34,7 @@ It constructs separate positive- and negative-side centerbody and outer-wing pat
     python scripts/prepare_737_bwb_morph_pair.py
     python scripts/prepare_737_bwb_morph_pair.py --body-cutoff-tag Fuel_Wall
 
-The script prints derived cutoffs, patch IDs, point-array shapes and coordinate bounds. It does not run the aerodynamic solver or write an optimized geometry.
+The script prints derived cutoffs, patch IDs, point-array shapes and coordinate bounds, plus per-patch quality and seam-gap metrics at alpha = 0, 0.25, 0.5, 0.75 and 1.0. It does not run the aerodynamic solver or write an optimized geometry.
 
 ## Important limitations
 
@@ -42,4 +42,4 @@ This mapping is deliberately provisional. RCAIDE's 737 fuselage VLM representati
 
 In particular, the 737 fuselage-side edge and the 737 wing-root edge are not guaranteed to coincide as curves. The aligned pair must not be treated as a validated aircraft until seam residuals, overlap, local orientation, self-intersection and endpoint aerodynamic coefficients have been checked.
 
-The next step is to quantify those interface mismatches and decide whether to trim/partition the source surfaces further or introduce explicit seam constraints.
+The seam report now quantifies those interface mismatches at the endpoints and intermediate morph states. The next step is to decide whether to trim/partition the source surfaces further or introduce explicit seam constraints; the current linear morph does not close a nonzero endpoint seam automatically.

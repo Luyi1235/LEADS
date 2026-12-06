@@ -106,10 +106,16 @@ def test_reference_pair_builder_returns_four_canonical_half_aircraft_patches(mon
         "B737": make_vehicle_geometry_737(),
         "BWB": make_vehicle_geometry_bwb(),
     }
+    importer_calls = []
+
+    def fake_vehicle_import(vehicle, *args, **kwargs):
+        importer_calls.append((vehicle.tag, kwargs))
+        return geometries[vehicle.tag]
+
     monkeypatch.setattr(
         reference_case,
         "rcaide_vehicle_to_vlm_geometry",
-        lambda vehicle, *args, **kwargs: geometries[vehicle.tag],
+        fake_vehicle_import,
     )
 
     aligned_737, aligned_bwb, metadata = reference_case.build_737_bwb_reference_pair(
@@ -121,6 +127,10 @@ def test_reference_pair_builder_returns_four_canonical_half_aircraft_patches(mon
         n_span_outer_wing=7,
         n_curve=6,
     )
+
+    bwb_import_kwargs = next(kwargs for tag, kwargs in importer_calls if tag == "BWB")
+    assert bwb_import_kwargs["split_bwb_vlm_surfaces"] is True
+    assert bwb_import_kwargs["bwb_body_cutoff_segment_tag"] == "cabin_wall"
 
     assert aligned_737.patch_ids == (
         "centerbody:negative",

@@ -48,6 +48,11 @@ def main() -> int:
     ).vehicle_setup()
 
     from cross_layout_morphing.reference_cases import build_737_bwb_reference_pair
+    from cross_layout_morphing.geometry.quality import (
+        PatchSeam,
+        morphed_aircraft_quality_metrics,
+        morphed_aircraft_seam_metrics,
+    )
 
     aligned_737, aligned_bwb, metadata = build_737_bwb_reference_pair(
         vehicle_737,
@@ -75,10 +80,42 @@ def main() -> int:
             })
         return result
 
+    seams = {
+        f"centerbody_outer_wing_{side}": PatchSeam(
+            seam_id=f"centerbody_outer_wing_{side}",
+            patch_a=f"centerbody:{side}",
+            edge_a="span_end",
+            patch_b=f"outer_wing:{side}",
+            edge_b="span_start",
+        )
+        for side in ("positive", "negative")
+    }
+
+    morph_quality = []
+    for alpha in (0.0, 0.25, 0.5, 0.75, 1.0):
+        patch_metrics = morphed_aircraft_quality_metrics(
+            aligned_737, aligned_bwb, alpha
+        )
+        seam_metrics = morphed_aircraft_seam_metrics(
+            aligned_737, aligned_bwb, seams, alpha
+        )
+        morph_quality.append({
+            "alpha": alpha,
+            "patch_quality": {
+                patch_id: asdict(metrics)
+                for patch_id, metrics in patch_metrics.items()
+            },
+            "seam_quality": {
+                seam_id: asdict(metrics)
+                for seam_id, metrics in seam_metrics.items()
+            },
+        })
+
     print(json.dumps({
         "metadata": asdict(metadata),
         "layout_737": inventory(aligned_737),
         "layout_bwb": inventory(aligned_bwb),
+        "morph_quality": morph_quality,
         "warning": (
             "This is a provisional VLM patch correspondence. Patch-edge "
             "continuity, overlap, self-intersection and aerodynamic equivalence "

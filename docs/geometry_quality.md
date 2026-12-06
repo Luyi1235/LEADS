@@ -12,8 +12,25 @@ For each panel, the quadrilateral is split into two triangles. Their areas are s
 - assert_surface_quality(surface): raise if collapsed edges or degenerate panels exist.
 - aircraft_quality_metrics(aircraft): return metrics keyed by stable patch ID.
 - assert_aircraft_quality(aircraft): aggregate failures across all patches.
+- PatchSeam declares two parameter-space edges that should meet.
+- aircraft_seam_metrics / assert_aircraft_seams_closed quantify or assert seam closure.
+- morphed_aircraft_seam_metrics evaluates seam gaps at an intermediate alpha.
+- morphed_aircraft_quality_metrics checks every patch at a host-side alpha.
 
 The report includes minimum edge length, minimum panel area, counts of degenerate edges and panels, and the minimum dot product between adjacent unit panel normals. The normal-alignment metric is diagnostic only; strongly curved surfaces may legitimately have low adjacent-normal alignment.
+
+## Patch seam checks
+
+A seam declaration identifies the two patches and edge names (span_start,
+span_end, curve_start or curve_end). The second edge may be reversed when its
+curve parameterization runs in the opposite direction. Boundary curves are
+resampled to a common normalized parameter before computing maximum, RMS and
+mean pointwise gap. The closure tolerance is relative to the combined seam
+bounding-box diagonal.
+
+The same seam declaration can be evaluated at alpha = 0, 0.25, 0.5, 0.75 and
+1.0 with morphed_aircraft_seam_metrics. This measures the seam in the actual
+linearly morphed coordinates; it does not enforce closure.
 
 ## Scope and limitations
 

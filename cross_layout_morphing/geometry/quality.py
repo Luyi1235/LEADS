@@ -7,12 +7,19 @@ and not a substitute for a full self-intersection or watertightness test.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
-from .aircraft import AircraftGeometry
-from .sections import SectionedSurface
+from .aircraft import (
+    AircraftGeometry,
+    SurfacePatch,
+    assert_compatible_aircraft_geometries,
+    morph_aircraft_points,
+)
+from .sections import SectionedSurface, validate_morph_parameter
 
 
 @dataclass(frozen=True)
@@ -166,4 +173,295 @@ def assert_aircraft_quality(
             for patch_id, metrics in invalid.items()
         )
         raise ValueError(f"Aircraft geometry contains invalid patches: {details}.")
+    return report
+
+
+
+_SEAM_EDGES = {"span_start", "span_end", "curve_start", "curve_end"}
+
+
+@dataclass(frozen=True)
+class PatchSeam:
+    """Declare two parameter-space edges that should meet as one seam."""
+
+    seam_id: str
+    patch_a: str
+    edge_a: str
+    patch_b: str
+    edge_b: str
+    reverse_b: bool = False
+
+    def __post_init__(self) -> None:
+        for field_name in ("seam_id", "patch_a", "patch_b"):
+            value = getattr(self, field_name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{field_name} must be a non-empty string.")
+            if value != value.strip():
+                raise ValueError(f"{field_name} must not contain surrounding whitespace.")
+        if self.patch_a == self.patch_b:
+            raise ValueError("A patch seam must connect two distinct patches.")
+        if self.edge_a not in _SEAM_EDGES or self.edge_b not in _SEAM_EDGES:
+            raise ValueError(
+                "Seam edges must be span_start, span_end, curve_start or curve_end."
+            )
+        if not isinstance(self.reverse_b, bool):
+            raise TypeError("reverse_b must be a boolean.")
+
+
+@dataclass(frozen=True)
+class SeamQualityMetrics:
+    """Gap statistics for two corresponding patch boundary curves."""
+
+    is_closed: bool
+    sample_count: int
+    maximum_gap: float
+    rms_gap: float
+    mean_gap: float
+    tolerance: float
+
+
+def _surface_edge(surface: SectionedSurface, edge: str) -> tuple[np.ndarray, np.ndarray]:
+    if edge == "span_start":
+        return surface.curve_eta, surface.points[0, :, :]
+    if edge == "span_end":
+        return surface.curve_eta, surface.points[-1, :, :]
+    if edge == "curve_start":
+        return surface.span_eta, surface.points[:, 0, :]
+    if edge == "curve_end":
+        return surface.span_eta, surface.points[:, -1, :]
+    raise ValueError(
+        "edge must be span_start, span_end, curve_start or curve_end."
+    )
+
+
+def _resample_edge(
+    parameter: np.ndarray,
+    points: np.ndarray,
+    target_parameter: np.ndarray,
+    *,
+    reverse: bool = False,
+) -> np.ndarray:
+    if reverse:
+        parameter = 1.0 - parameter[::-1]
+        points = points[::-1, :]
+    output = np.empty((target_parameter.size, 3), dtype=float)
+    for axis in range(3):
+        output[:, axis] = np.interp(
+            target_parameter,
+            parameter,
+            points[:, axis],
+        )
+    return output
+
+
+def _seam_metrics_from_points(
+    points_a: np.ndarray,
+    points_b: np.ndarray,
+    *,
+    relative_tolerance: float,
+) -> SeamQualityMetrics:
+    if points_a.shape != points_b.shape or points_a.ndim != 2 or points_a.shape[1] != 3:
+        raise ValueError("Resampled seam edges must have identical (n, 3) shapes.")
+    gaps = np.linalg.norm(points_a - points_b, axis=1)
+    scale = float(np.linalg.norm(np.ptp(
+        np.concatenate((points_a, points_b), axis=0), axis=0
+    )))
+    tolerance = float(relative_tolerance) * scale
+    maximum_gap = float(np.max(gaps))
+    return SeamQualityMetrics(
+        is_closed=bool(maximum_gap <= tolerance),
+        sample_count=int(gaps.size),
+        maximum_gap=maximum_gap,
+        rms_gap=float(np.sqrt(np.mean(gaps * gaps))),
+        mean_gap=float(np.mean(gaps)),
+        tolerance=tolerance,
+    )
+
+
+def _validate_seam_tolerance(relative_tolerance: float) -> float:
+    tolerance = float(relative_tolerance)
+    if not np.isfinite(tolerance) or tolerance < 0.0:
+        raise ValueError("relative_tolerance must be finite and non-negative.")
+    return tolerance
+
+
+def compare_patch_seam(
+    aircraft: AircraftGeometry,
+    seam: PatchSeam,
+    *,
+    relative_tolerance: float = 1.0e-8,
+) -> SeamQualityMetrics:
+    """Measure the gap between two named boundary edges in one aircraft."""
+    if not isinstance(aircraft, AircraftGeometry):
+        raise TypeError("aircraft must be an AircraftGeometry.")
+    if not isinstance(seam, PatchSeam):
+        raise TypeError("seam must be a PatchSeam.")
+    tolerance = _validate_seam_tolerance(relative_tolerance)
+    if seam.patch_a not in aircraft.patches:
+        raise KeyError(f"Seam {seam.seam_id!r} references missing patch {seam.patch_a!r}.")
+    if seam.patch_b not in aircraft.patches:
+        raise KeyError(f"Seam {seam.seam_id!r} references missing patch {seam.patch_b!r}.")
+
+    parameter_a, edge_a = _surface_edge(
+        aircraft.patches[seam.patch_a].surface, seam.edge_a
+    )
+    parameter_b, edge_b = _surface_edge(
+        aircraft.patches[seam.patch_b].surface, seam.edge_b
+    )
+    n_samples = max(parameter_a.size, parameter_b.size)
+    common_parameter = np.linspace(0.0, 1.0, n_samples)
+    edge_a_resampled = _resample_edge(parameter_a, edge_a, common_parameter)
+    edge_b_resampled = _resample_edge(
+        parameter_b,
+        edge_b,
+        common_parameter,
+        reverse=seam.reverse_b,
+    )
+    return _seam_metrics_from_points(
+        edge_a_resampled,
+        edge_b_resampled,
+        relative_tolerance=tolerance,
+    )
+
+
+def aircraft_seam_metrics(
+    aircraft: AircraftGeometry,
+    seams: Mapping[str, PatchSeam],
+    *,
+    relative_tolerance: float = 1.0e-8,
+) -> dict[str, SeamQualityMetrics]:
+    """Return seam-gap metrics keyed by the declared seam IDs."""
+    if not isinstance(seams, Mapping) or not seams:
+        raise ValueError("seams must be a non-empty mapping.")
+    report: dict[str, SeamQualityMetrics] = {}
+    for seam_id in sorted(seams):
+        seam = seams[seam_id]
+        if not isinstance(seam, PatchSeam):
+            raise TypeError(f"Seam {seam_id!r} must be a PatchSeam.")
+        if seam_id != seam.seam_id:
+            raise ValueError(
+                f"Seam mapping key {seam_id!r} does not match seam ID {seam.seam_id!r}."
+            )
+        report[seam_id] = compare_patch_seam(
+            aircraft,
+            seam,
+            relative_tolerance=relative_tolerance,
+        )
+    return report
+
+
+def assert_aircraft_seams_closed(
+    aircraft: AircraftGeometry,
+    seams: Mapping[str, PatchSeam],
+    *,
+    relative_tolerance: float = 1.0e-8,
+) -> dict[str, SeamQualityMetrics]:
+    """Raise ValueError if any declared patch seam exceeds its scaled tolerance."""
+    report = aircraft_seam_metrics(
+        aircraft,
+        seams,
+        relative_tolerance=relative_tolerance,
+    )
+    open_seams = {
+        seam_id: metrics for seam_id, metrics in report.items()
+        if not metrics.is_closed
+    }
+    if open_seams:
+        details = "; ".join(
+            f"{seam_id}: max gap {metrics.maximum_gap:.6e} "
+            f"(tolerance {metrics.tolerance:.6e})"
+            for seam_id, metrics in open_seams.items()
+        )
+        raise ValueError(f"Aircraft geometry contains open patch seams: {details}.")
+    return report
+
+
+def morphed_aircraft_seam_metrics(
+    aircraft_a: AircraftGeometry,
+    aircraft_b: AircraftGeometry,
+    seams: Mapping[str, PatchSeam],
+    alpha: Any,
+    *,
+    relative_tolerance: float = 1.0e-8,
+) -> dict[str, SeamQualityMetrics]:
+    """Measure patch seams at a host-side intermediate morph parameter.
+
+    Each edge is resampled to a common normalized parameter before endpoint
+    interpolation. This is a NumPy validation helper and must not be called
+    from inside a JAX trace.
+    """
+    assert_compatible_aircraft_geometries(aircraft_a, aircraft_b)
+    value = validate_morph_parameter(alpha)
+    tolerance = _validate_seam_tolerance(relative_tolerance)
+    if not isinstance(seams, Mapping) or not seams:
+        raise ValueError("seams must be a non-empty mapping.")
+
+    report: dict[str, SeamQualityMetrics] = {}
+    for seam_id in sorted(seams):
+        seam = seams[seam_id]
+        if not isinstance(seam, PatchSeam):
+            raise TypeError(f"Seam {seam_id!r} must be a PatchSeam.")
+        if seam_id != seam.seam_id:
+            raise ValueError(
+                f"Seam mapping key {seam_id!r} does not match seam ID {seam.seam_id!r}."
+            )
+        for patch_id in (seam.patch_a, seam.patch_b):
+            if patch_id not in aircraft_a.patches:
+                raise KeyError(f"Seam {seam_id!r} references missing patch {patch_id!r}.")
+
+        surface_a0 = aircraft_a.patches[seam.patch_a].surface
+        surface_b0 = aircraft_a.patches[seam.patch_b].surface
+        surface_a1 = aircraft_b.patches[seam.patch_a].surface
+        surface_b1 = aircraft_b.patches[seam.patch_b].surface
+        param_a0, edge_a0 = _surface_edge(surface_a0, seam.edge_a)
+        param_b0, edge_b0 = _surface_edge(surface_b0, seam.edge_b)
+        param_a1, edge_a1 = _surface_edge(surface_a1, seam.edge_a)
+        param_b1, edge_b1 = _surface_edge(surface_b1, seam.edge_b)
+        n_samples = max(
+            param_a0.size, param_b0.size, param_a1.size, param_b1.size
+        )
+        common_parameter = np.linspace(0.0, 1.0, n_samples)
+
+        edge_a_start = _resample_edge(param_a0, edge_a0, common_parameter)
+        edge_a_end = _resample_edge(param_a1, edge_a1, common_parameter)
+        edge_b_start = _resample_edge(
+            param_b0, edge_b0, common_parameter, reverse=seam.reverse_b
+        )
+        edge_b_end = _resample_edge(
+            param_b1, edge_b1, common_parameter, reverse=seam.reverse_b
+        )
+        morphed_a = (1.0 - value) * edge_a_start + value * edge_a_end
+        morphed_b = (1.0 - value) * edge_b_start + value * edge_b_end
+        report[seam_id] = _seam_metrics_from_points(
+            morphed_a,
+            morphed_b,
+            relative_tolerance=tolerance,
+        )
+    return report
+
+
+def morphed_aircraft_quality_metrics(
+    aircraft_a: AircraftGeometry,
+    aircraft_b: AircraftGeometry,
+    alpha: Any,
+    *,
+    relative_tolerance: float = 1.0e-10,
+) -> dict[str, SurfaceQualityMetrics]:
+    """Evaluate per-patch edge/panel quality at a host-side morph parameter."""
+    assert_compatible_aircraft_geometries(aircraft_a, aircraft_b)
+    value = validate_morph_parameter(alpha)
+    points = morph_aircraft_points(aircraft_a, aircraft_b, value)
+    report: dict[str, SurfaceQualityMetrics] = {}
+    for patch_id in aircraft_a.patch_ids:
+        source = aircraft_a.patches[patch_id].surface
+        morphed_surface = SectionedSurface(
+            span_eta=source.span_eta,
+            curve_eta=source.curve_eta,
+            points=np.asarray(points[patch_id], dtype=float),
+            name=f"{patch_id}_morphed",
+        )
+        report[patch_id] = surface_quality_metrics(
+            morphed_surface,
+            relative_tolerance=relative_tolerance,
+        )
     return report
