@@ -81,15 +81,18 @@ Implemented on feature/cross-layout-morphing:
 - Added a scalar proof-of-concept optimizer using JAX value-and-gradient through the native RCAIDE VLM and SciPy L-BFGS-B to maximize CL/CDi over alpha in [0, 1], for both linear and C1-constrained morphs.
 - Native integration scripts initialize RCAIDE wing planforms before parity checks; auxiliary CS metadata is reported separately because the pinned upstream helper uses a root-chord averaging expression that is not consumed by VLM.
 
+- Endpoint-preserving distributed seam fairing and oriented G1 tangent-plane screening; native three-variant VLM comparison completed at five morph fractions.
+- Matched-lift design search over layout fraction and symmetric outer-wing twist, with geometric feasibility checks, bracketed incidence matching, and a selected-candidate rebuild/re-solve. See [matched-lift optimization](docs/matched_lift_optimization.md). Native CI validation is tracked separately from unit tests.
+
 Still pending:
 
 - Validate the estimated C1 transverse scales against physical full-thickness OML parameterizations and establish mesh-refined continuity tolerances.
 - Extend positional and derivative continuity checks to full-thickness OML geometry.
-- Expand native VLM validation beyond the current four-patch wing/centerbody case to include tails, an appropriate body-lift model, and matched-lift or trimmed conditions.
+- Expand native VLM validation beyond the current four-patch wing/centerbody case to include tails, an appropriate body-lift model, and physically trimmed conditions.
 - Extend cross-patch intersection checks from the four VLM camber patches to full-thickness OML surfaces and all aircraft components.
 - Turn the current reference-pair reports into explicit regression gates for endpoint seam gaps, panel degeneracy, and within-patch self-intersections.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
 - Add full-thickness OML surface import and cross-patch intersection/watertightness checks.
-- Expand the scalar morph-fraction proof of concept into multi-variable planform/section optimization with total drag, trim, structural constraints and full aircraft geometry.
+- Extend the sampled layout/twist search into continuous constrained optimization with total drag, trim, structural constraints and full aircraft geometry.
 - Integrate the optimized aircraft with RCAIDE Mission and propulsion analyses.
 - Evaluate the native VLM sensitivity of the new C1-projected candidate against the raw linear morph before deciding whether to use C1 projection in the optimization path.
