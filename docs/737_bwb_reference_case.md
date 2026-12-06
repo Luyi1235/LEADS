@@ -156,3 +156,38 @@ boundary exposed by the reference vehicle and ranks candidate cuts by maximum
 relative C1 tangent mismatch. Each candidate is also checked for positional
 seam gap, triangle intersections, degenerate panels, and nondimensional C1
 penalty. This is a screening/ranking aid, not an automatic geometry selector.
+
+
+## BWB segment cutoff scan
+
+The native scan enumerated all seven interior segment boundaries in the
+pinned BWB reference wing. They are ranked below by maximum relative C1
+mismatch at the BWB endpoint. The camber-area fraction is included to show
+how much of the selected four-patch lifting surface is assigned to the
+centerbody; it is not a physical fuselage-volume fraction.
+
+| Candidate segment | eta | Relative C1 mismatch | Angle error | Centerbody camber-area fraction |
+|---|---:|---:|---:|---:|
+| fuselage_section_3 | 0.07856 | 0.04899 | 2.737 deg | 0.223 |
+| wing_section_2 | 0.53894 | 0.09924 | 5.585 deg | 0.879 |
+| wing_section_3 | 0.98000 | 0.44704 | 25.681 deg | 0.995 |
+| fuselage_section_2 | 0.02729 | 0.51005 | 23.748 deg | 0.079 |
+| fuel_wall | 0.25140 | 0.64606 | 33.019 deg | 0.616 |
+| wing_section_1 | 0.44283 | 0.72893 | 40.026 deg | 0.833 |
+| cabin_wall | 0.22493 | 1.13102 | 62.209 deg | 0.568 |
+
+The fuselage_section_3 cut is the best geometric candidate in this scan. Its
+intermediate morph has maximum relative tangent mismatch 0.08225 at alpha=0.5
+and maximum angle error 3.072 deg. It also has zero reported triangle
+intersections and zero degenerate triangles at all five sampled fractions.
+However, the candidate's centerbody camber-area fraction is only 0.223, and
+the scan does not establish that this segment is the correct physical
+centerbody boundary. The wing_section_2 candidate has a lower C1 mismatch
+than Cabin_Wall too, but assigns 87.9% of the camber area to the centerbody,
+which may not represent the intended aircraft partition.
+
+Therefore the ranking must be interpreted jointly with component semantics,
+fuselage/body extent, reference-area allocation, and aerodynamic results.
+The workflow now runs a separate native VLM morph sequence for
+fuselage_section_3; that solver result is still a wing/centerbody-only
+comparison, not a whole-aircraft validation.
