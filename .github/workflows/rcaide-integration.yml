@@ -102,6 +102,13 @@ jobs:
           python scripts/validate_morphed_737_bwb_vlm.py \
             | tee validation-results/morphed-vlm-737-bwb.json
 
+      - name: Validate JAX gradients through native cross-layout VLM
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_jax_cross_layout_vlm_gradient.py \\
+            | tee validation-results/jax-cross-layout-vlm-gradient.json
+
       - name: Upload native validation reports
         if: always()
         uses: actions/upload-artifact@v4
