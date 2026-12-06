@@ -30,14 +30,19 @@ differences. On the pinned RCAIDE commit
 passed with relative gradient errors of approximately 1.2e-6 for CLift,
 1.5e-6 for induced drag, and 2.6e-7 for CM.
 
-This is an important result, but the validated scope is specific: subsonic
-Mach, explicit fixed-topology lifting patches, the current sectioned VLM
-adapter, and C0 seam projection. The pinned supersonic induced-velocity path
-is NumPy-only. Rotor-wake coupling, whole-aircraft fuselage/tail lifting
-surfaces, trim, viscous/profile drag, and mission coupling are not covered by
-this gradient test. C1 projection with a cutoff-dependent transverse scale
-still needs a dynamic-scale derivative path before it can be included in the
-same end-to-end gradient claim.
+The same finite-difference check also passes with the minimum-displacement
+C1 projection active and the 737/BWB transverse scales evaluated dynamically
+from alpha. The relative errors remain approximately 1.2e-6 for CLift,
+1.5e-6 for induced drag, and 2.6e-7 for CM. The scalar objective path through
+MorphOptimizationProblem and NativeRCAIDEVLMObjective also matches central
+finite differences at approximately 1.2e-6 relative error.
+
+The validated scope is still specific: subsonic Mach, explicit fixed-topology
+lifting patches, the current sectioned VLM adapter, and the declared C0/C1
+seam treatment. The pinned supersonic induced-velocity path is NumPy-only.
+Rotor-wake coupling, whole-aircraft fuselage/tail lifting surfaces, trim,
+viscous/profile drag, and Mission coupling are not covered by this gradient
+test.
 
 Use the native solver for the aerodynamic scalar callback when the conditions
 and model scope match. Continue to validate every new gradient path against
