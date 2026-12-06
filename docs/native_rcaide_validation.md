@@ -53,33 +53,41 @@ step fails.
 
 ## Latest observed validation run
 
-The native integration workflow run on 2026-12-06 (run #9, project commit
-f1152eef6b857d23e8c97ea59cdae29f303dc1e7) completed successfully against the
+The native integration workflow run #31 on 2026-12-06 (project commit
+2cc908d498dfce52338520eca5a99ae82c9f6140) completed successfully against the
 pinned RCAIDE submodule.
 
 For the current 737/BWB canonical four-patch reference pair:
 
-- Both centerbody-to-outer-wing endpoint seams had zero maximum/RMS gap on
-  both layouts, with zero midpoint-projection correction.
-- The unconstrained seam penalty was zero at alpha = 0, 0.25, 0.5, 0.75,
+- Both centerbody-to-outer-wing endpoint seams have zero positional gap and
+  zero midpoint-projection correction.
+- The unconstrained C0 seam penalty is zero at alpha = 0, 0.25, 0.5, 0.75,
   and 1.0.
+- The declared centerbody symmetry seam correctly exempts its legitimate
+  half-wing root contact. No illegal cross-patch intersections were detected
+  among the six patch pairs at any of the five sampled fractions.
 - No non-adjacent panel self-intersections were reported within any of the
-  four patches at those five fractions, either before or after seam projection.
-- C1 derivative mismatch and cross-patch intersection reports are emitted
-  at each sample. The centerbody symmetry-plane contact is explicitly declared.
-  A separate C1 tangent-projected candidate is checked for panel quality,
-  self-intersections and cross-patch overlap; it is not automatically accepted
-  as physically valid.
-- The native VLM solver completed all five raw linear morph fractions with
-  912 panels and finite coefficients. The new paired C1-projected VLM comparison
-  is being added as a separate validation result; it must not be conflated with
-  the previously recorded raw-morph coefficients.
+  four patches at those fractions, either before or after C0/C1 projection.
+- The raw linear morph fails the C1 derivative screening at intermediate
+  fractions. The C1 tangent projection reduces the measured derivative
+  mismatch to numerical roundoff at all five samples while preserving C0
+  seam closure.
+- The largest point displacement caused by C1 projection increases from
+  0.0028 m at alpha = 0 to 0.4729 m at alpha = 1.0. The projected meshes
+  have no degenerate panels and no detected within- or cross-patch
+  intersections at the sampled fractions.
+- Native RCAIDE VLM completed both the raw linear morph and C1-projected
+  candidate at all five fractions, each with 912 panels and finite
+  coefficients. Across the comparison, the maximum absolute changes were
+  approximately 1.83e-4 in CLift, 3.03e-6 in CDrag_induced, and 6.13e-4
+  in CM. Reference area is recomputed separately for each geometry variant.
 
-This confirms positional seam closure for the selected VLM camber-surface
-correspondence and the absence of detected within-patch camber-surface
-self-intersections at the sampled fractions. The newly emitted C1 and
-cross-patch reports require review; they do not yet establish full OML
-continuity or trimmed whole-aircraft aerodynamic equivalence.
+This is a useful sensitivity result: the local C1 projection materially
+changes the seam derivatives but produces only small coefficient changes in
+this untrimmed four-patch VLM model. It does not establish whole-aircraft
+aerodynamic equivalence, physical full-thickness OML continuity, trim
+feasibility, or mission-level performance. The projection remains an
+exploratory geometric candidate rather than an accepted design operation.
 
 ## Run on a workstation
 
