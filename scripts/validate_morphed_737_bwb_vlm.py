@@ -10,6 +10,7 @@ reference quantities rather than interpreting them as whole-aircraft results.
 from __future__ import annotations
 
 import argparse
+from dataclasses import asdict
 import importlib
 import json
 import sys
@@ -92,6 +93,7 @@ def _conditions(Data, alpha_deg: float, mach: float, velocity: float):
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--body-cutoff-tag", default="Cabin_Wall")
+    parser.add_argument("--project-c1", action="store_true")
     parser.add_argument("--n-source-spanwise", type=int, default=48)
     parser.add_argument("--n-source-chordwise", type=int, default=12)
     parser.add_argument("--n-centerbody", type=int, default=16)
@@ -135,7 +137,14 @@ def main() -> int:
     from RCAIDE.Library.Methods.Geometry.Planform.wing_planform import wing_planform
     from RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.VLM import VLM
     from cross_layout_morphing.geometry.aircraft import morph_aircraft_points
-    from cross_layout_morphing.reference_cases import build_737_bwb_reference_pair
+    from cross_layout_morphing.geometry.constraints import (
+        project_aircraft_seam_tangents,
+        seam_tangent_projection_metrics,
+    )
+    from cross_layout_morphing.reference_cases import (
+        build_737_bwb_reference_pair,
+        build_737_bwb_seam_map,
+    )
 
     vehicle_737 = _load_vehicle("VnV.Vehicles.Boeing_737")
     vehicle_bwb = _load_vehicle("VnV.Vehicles.BWB")
@@ -166,6 +175,24 @@ def main() -> int:
         point_arrays = morph_aircraft_points(
             aircraft_737, aircraft_bwb, float(alpha), xp=np
         )
+        projection_report = {}
+        if args.project_c1:
+            seams_alpha = build_737_bwb_seam_map(
+                metadata, layout="morph", alpha=float(alpha)
+            )
+            projected_points = project_aircraft_seam_tangents(
+                point_arrays, aircraft_737, seams_alpha, xp=np
+            )
+            projection_report = {
+                seam_id: asdict(metrics)
+                for seam_id, metrics in seam_tangent_projection_metrics(
+                    point_arrays,
+                    projected_points,
+                    aircraft_737,
+                    seams_alpha,
+                ).items()
+            }
+            point_arrays = projected_points
         geometry, vd = _solver_geometry(
             Data, aircraft_737, point_arrays,
             vehicle_737, vehicle_bwb, float(alpha),
@@ -192,6 +219,7 @@ def main() -> int:
             "reference_chord_m": geometry.reference_chord,
             "panel_count": int(vd.n_cp),
             "lifting_patch_count": int(vd.n_w),
+            "c1_projection_corrections": projection_report,
             "coefficients": coefficients,
         })
 
@@ -211,6 +239,10 @@ def main() -> int:
             "velocity_m_s": speed,
             "speed_of_sound_m_s": args.speed_of_sound,
         },
+        "geometry_treatment": (
+            "C0 plus discrete C1 minimum-displacement projection"
+            if args.project_c1 else "linear morph without C1 projection"
+        ),
         "scope": (
             "Four explicit wing/centerbody camber-surface patches only. "
             "No fuselage body-lift plane, horizontal/vertical tails, rotor wakes, "

@@ -19,6 +19,7 @@ from .aircraft import (
     morph_aircraft_points,
 )
 from .quality import PatchSeam
+from .tangents import aircraft_seam_tangent_residuals
 
 
 @dataclass(frozen=True)
@@ -381,3 +382,382 @@ def morphed_aircraft_seam_penalty(
         length_scale=length_scale,
         xp=xp,
     )
+
+
+@dataclass(frozen=True)
+class SeamTangentProjectionMetrics:
+    """Correction and residual summary for one projected C1 seam."""
+
+    seam_id: str
+    maximum_mismatch_before: float
+    rms_mismatch_before: float
+    maximum_mismatch_after: float
+    rms_mismatch_after: float
+    maximum_interior_point_correction: float
+    rms_interior_point_correction: float
+    sample_count: int
+
+
+def _edge_layer_index(edge: str, layer: int) -> tuple[Any, Any, Any]:
+    if edge == "span_start":
+        return (layer, slice(None), slice(None))
+    if edge == "span_end":
+        return (-1 - layer, slice(None), slice(None))
+    if edge == "curve_start":
+        return (slice(None), layer, slice(None))
+    if edge == "curve_end":
+        return (slice(None), -1 - layer, slice(None))
+    raise ValueError("Invalid patch seam edge.")
+
+
+def _edge_layer_points(points: Any, edge: str, layer: int) -> Any:
+    if edge in ("span_start", "span_end"):
+        return points[layer if edge == "span_start" else -1 - layer, :, :]
+    if edge in ("curve_start", "curve_end"):
+        return points[:, layer if edge == "curve_start" else -1 - layer, :]
+    raise ValueError("Invalid patch seam edge.")
+
+
+def _replace_edge_layer(
+    points: Any,
+    edge: str,
+    layer: int,
+    values: Any,
+    xp: Any,
+) -> Any:
+    index = _edge_layer_index(edge, layer)
+    if hasattr(points, "at"):
+        return points.at[index].set(values)
+    output = xp.array(points)
+    output[index] = values
+    return output
+
+
+def _edge_boundary_node_indices(
+    shape: tuple[int, ...],
+    edge: str,
+) -> set[tuple[int, int]]:
+    n_span, n_curve = shape[:2]
+    if edge == "span_start":
+        return {(0, j) for j in range(n_curve)}
+    if edge == "span_end":
+        return {(n_span - 1, j) for j in range(n_curve)}
+    if edge == "curve_start":
+        return {(i, 0) for i in range(n_span)}
+    if edge == "curve_end":
+        return {(i, n_curve - 1) for i in range(n_span)}
+    raise ValueError("Invalid patch seam edge.")
+
+
+def _edge_layer_node_indices(
+    shape: tuple[int, ...],
+    edge: str,
+    layer: int,
+) -> set[tuple[int, int]]:
+    n_span, n_curve = shape[:2]
+    if edge == "span_start":
+        return {(layer, j) for j in range(n_curve)}
+    if edge == "span_end":
+        return {(n_span - 1 - layer, j) for j in range(n_curve)}
+    if edge == "curve_start":
+        return {(i, layer) for i in range(n_span)}
+    if edge == "curve_end":
+        return {(i, n_curve - 1 - layer) for i in range(n_span)}
+    raise ValueError("Invalid patch seam edge.")
+
+
+def _inward_stencil_coefficients(
+    surface: Any,
+    edge: str,
+) -> tuple[float, float, float]:
+    if edge in ("span_start", "span_end"):
+        parameter = surface.span_eta
+    elif edge in ("curve_start", "curve_end"):
+        parameter = surface.curve_eta
+    else:
+        raise ValueError("Invalid patch seam edge.")
+    if parameter.size < 3:
+        raise ValueError(
+            "C1 seam projection requires at least three transverse stations."
+        )
+    if edge in ("span_start", "curve_start"):
+        h1 = float(parameter[1] - parameter[0])
+        h2 = float(parameter[2] - parameter[1])
+    else:
+        h1 = float(parameter[-1] - parameter[-2])
+        h2 = float(parameter[-2] - parameter[-3])
+    c0 = -(2.0 * h1 + h2) / (h1 * (h1 + h2))
+    c1 = (h1 + h2) / (h1 * h2)
+    c2 = -h1 / (h2 * (h1 + h2))
+    return c0, c1, c2
+
+
+def project_aircraft_seam_tangents(
+    points: Mapping[str, Any],
+    geometry: AircraftGeometry,
+    seams: Mapping[str, PatchSeam],
+    *,
+    xp: Any | None = None,
+    transverse_scales: Mapping[str, tuple[Any, Any]] | None = None,
+) -> dict[str, Any]:
+    """Project declared patch joins onto discrete C1 tangent compatibility.
+
+    Positional seam closure is applied first. For each c1_required seam, the
+    three-point inward derivative residual is then removed by the minimum
+    Euclidean-norm correction to the first and second interior layers on both
+    patches. The projection is array-only and JAX-compatible.
+
+    The result satisfies the selected discrete derivative stencil at seam
+    nodes; it is not a proof of continuous C1 smoothness. It can alter the
+    local camber geometry, so inspect seam_tangent_projection_metrics before
+    accepting it. Overlapping two-layer correction bands are rejected rather
+    than silently applying order-dependent updates.
+    """
+    if xp is None:
+        xp = np
+    if transverse_scales is not None:
+        if not isinstance(transverse_scales, Mapping):
+            raise TypeError("transverse_scales must be a mapping or None.")
+        unknown_scales = set(transverse_scales) - set(seams)
+        if unknown_scales:
+            raise ValueError(
+                f"transverse_scales contains unknown seam IDs: {sorted(unknown_scales)}"
+            )
+    output = constrain_aircraft_seams(
+        points, geometry, seams, xp=xp
+    )
+    validated = _validated_seams(geometry, seams)
+
+    declared_boundaries: dict[str, set[tuple[int, int]]] = {}
+    for seam in validated:
+        for patch_id, edge in (
+            (seam.patch_a, seam.edge_a),
+            (seam.patch_b, seam.edge_b),
+        ):
+            declared_boundaries.setdefault(patch_id, set()).update(
+                _edge_boundary_node_indices(
+                    geometry.patches[patch_id].surface.points.shape, edge
+                )
+            )
+
+    touched_bands: dict[str, set[tuple[int, int]]] = {}
+    for seam in validated:
+        if not seam.c1_required:
+            continue
+        for patch_id, edge in (
+            (seam.patch_a, seam.edge_a),
+            (seam.patch_b, seam.edge_b),
+        ):
+            surface = geometry.patches[patch_id].surface
+            if edge in ("span_start", "span_end"):
+                transverse_count = surface.points.shape[0]
+            else:
+                transverse_count = surface.points.shape[1]
+            if transverse_count < 4:
+                raise ValueError(
+                    f"Patch {patch_id!r} needs at least four stations normal "
+                    f"to seam {seam.seam_id!r} for a two-layer C1 projection."
+                )
+            nodes = (
+                _edge_layer_node_indices(surface.points.shape, edge, 1)
+                | _edge_layer_node_indices(surface.points.shape, edge, 2)
+            )
+            if declared_boundaries.get(patch_id, set()).intersection(nodes):
+                raise ValueError(
+                    f"C1 seam {seam.seam_id!r} correction band intersects "
+                    f"another declared seam boundary on patch {patch_id!r}."
+                )
+            previous = touched_bands.setdefault(patch_id, set())
+            if previous.intersection(nodes):
+                raise ValueError(
+                    f"C1 seam {seam.seam_id!r} has overlapping two-layer "
+                    f"correction bands on patch {patch_id!r}."
+                )
+            previous.update(nodes)
+
+    for seam in validated:
+        if not seam.c1_required:
+            continue
+        surface_a = geometry.patches[seam.patch_a].surface
+        surface_b = geometry.patches[seam.patch_b].surface
+        c0a, c1a, c2a = _inward_stencil_coefficients(
+            surface_a, seam.edge_a
+        )
+        c0b, c1b, c2b = _inward_stencil_coefficients(
+            surface_b, seam.edge_b
+        )
+
+        boundary_a = _edge_layer_points(output[seam.patch_a], seam.edge_a, 0)
+        first_a = _edge_layer_points(output[seam.patch_a], seam.edge_a, 1)
+        second_a = _edge_layer_points(output[seam.patch_a], seam.edge_a, 2)
+        boundary_b = _edge_layer_points(output[seam.patch_b], seam.edge_b, 0)
+        first_b = _edge_layer_points(output[seam.patch_b], seam.edge_b, 1)
+        second_b = _edge_layer_points(output[seam.patch_b], seam.edge_b, 2)
+        if seam.reverse_b:
+            boundary_b = boundary_b[::-1, :]
+            first_b = first_b[::-1, :]
+            second_b = second_b[::-1, :]
+
+        scale_pair = (
+            transverse_scales[seam.seam_id]
+            if transverse_scales is not None and seam.seam_id in transverse_scales
+            else (seam.transverse_scale_a, seam.transverse_scale_b)
+        )
+        if not isinstance(scale_pair, (tuple, list)) or len(scale_pair) != 2:
+            raise ValueError(
+                f"transverse_scales[{seam.seam_id!r}] must be a (scale_a, scale_b) pair."
+            )
+        scale_a, scale_b = scale_pair
+        derivative_a = scale_a * (
+            c0a * boundary_a + c1a * first_a + c2a * second_a
+        )
+        derivative_b = scale_b * (
+            c0b * boundary_b + c1b * first_b + c2b * second_b
+        )
+        residual = derivative_a + derivative_b
+
+        weight_a1 = scale_a * c1a
+        weight_a2 = scale_a * c2a
+        weight_b1 = scale_b * c1b
+        weight_b2 = scale_b * c2b
+        denominator = (
+            weight_a1 * weight_a1
+            + weight_a2 * weight_a2
+            + weight_b1 * weight_b1
+            + weight_b2 * weight_b2
+        )
+        delta_a1 = -(weight_a1 / denominator) * residual
+        delta_a2 = -(weight_a2 / denominator) * residual
+        delta_b1 = -(weight_b1 / denominator) * residual
+        delta_b2 = -(weight_b2 / denominator) * residual
+
+        output[seam.patch_a] = _replace_edge_layer(
+            output[seam.patch_a],
+            seam.edge_a,
+            1,
+            first_a + delta_a1,
+            xp,
+        )
+        output[seam.patch_a] = _replace_edge_layer(
+            output[seam.patch_a],
+            seam.edge_a,
+            2,
+            second_a + delta_a2,
+            xp,
+        )
+        if seam.reverse_b:
+            first_b_new = (first_b + delta_b1)[::-1, :]
+            second_b_new = (second_b + delta_b2)[::-1, :]
+        else:
+            first_b_new = first_b + delta_b1
+            second_b_new = second_b + delta_b2
+        output[seam.patch_b] = _replace_edge_layer(
+            output[seam.patch_b],
+            seam.edge_b,
+            1,
+            first_b_new,
+            xp,
+        )
+        output[seam.patch_b] = _replace_edge_layer(
+            output[seam.patch_b],
+            seam.edge_b,
+            2,
+            second_b_new,
+            xp,
+        )
+    return output
+
+
+def seam_c1_constrained_morph_points(
+    aircraft_a: AircraftGeometry,
+    aircraft_b: AircraftGeometry,
+    seams: Mapping[str, PatchSeam],
+    alpha: Any,
+    *,
+    xp: Any | None = None,
+    transverse_scales: Mapping[str, tuple[Any, Any]] | None = None,
+) -> dict[str, Any]:
+    """Morph aligned patches, then project positional and required C1 seams."""
+    assert_compatible_aircraft_geometries(aircraft_a, aircraft_b)
+    morphed = morph_aircraft_points(
+        aircraft_a, aircraft_b, alpha, xp=xp
+    )
+    return project_aircraft_seam_tangents(
+        morphed,
+        aircraft_a,
+        seams,
+        xp=xp,
+        transverse_scales=transverse_scales,
+    )
+
+
+def seam_tangent_projection_metrics(
+    points: Mapping[str, Any],
+    projected_points: Mapping[str, Any],
+    geometry: AircraftGeometry,
+    seams: Mapping[str, PatchSeam],
+    *,
+    transverse_scales: Mapping[str, tuple[Any, Any]] | None = None,
+) -> dict[str, SeamTangentProjectionMetrics]:
+    """Measure C1 residual reduction and interior-node displacement.
+
+    This host-side report excludes the positional boundary correction and
+    measures only the first/second interior layers changed by the C1
+    projection. Use seam_constraint_correction_metrics separately for C0.
+    """
+    before = aircraft_seam_tangent_residuals(
+        points, geometry, seams, xp=np,
+        transverse_scales=transverse_scales,
+    )
+    after = aircraft_seam_tangent_residuals(
+        projected_points, geometry, seams, xp=np,
+        transverse_scales=transverse_scales,
+    )
+    report: dict[str, SeamTangentProjectionMetrics] = {}
+    for seam_id in sorted(before):
+        seam = seams[seam_id]
+        correction_vectors: list[np.ndarray] = []
+        for patch_id, edge in (
+            (seam.patch_a, seam.edge_a),
+            (seam.patch_b, seam.edge_b),
+        ):
+            for layer in (1, 2):
+                original = np.asarray(
+                    _edge_layer_points(points[patch_id], edge, layer),
+                    dtype=float,
+                )
+                corrected = np.asarray(
+                    _edge_layer_points(projected_points[patch_id], edge, layer),
+                    dtype=float,
+                )
+                if patch_id == seam.patch_b and seam.reverse_b:
+                    original = original[::-1, :]
+                    corrected = corrected[::-1, :]
+                correction_vectors.append(corrected - original)
+        correction_norms = np.concatenate(
+            [
+                np.linalg.norm(values, axis=1)
+                for values in correction_vectors
+            ]
+        )
+        before_norm = np.linalg.norm(np.asarray(before[seam_id]), axis=1)
+        after_norm = np.linalg.norm(np.asarray(after[seam_id]), axis=1)
+        report[seam_id] = SeamTangentProjectionMetrics(
+            seam_id=seam_id,
+            maximum_mismatch_before=float(np.max(before_norm)),
+            rms_mismatch_before=float(
+                np.sqrt(np.mean(before_norm * before_norm))
+            ),
+            maximum_mismatch_after=float(np.max(after_norm)),
+            rms_mismatch_after=float(
+                np.sqrt(np.mean(after_norm * after_norm))
+            ),
+            maximum_interior_point_correction=float(
+                np.max(correction_norms)
+            ),
+            rms_interior_point_correction=float(
+                np.sqrt(np.mean(correction_norms * correction_norms))
+            ),
+            sample_count=int(before_norm.size),
+        )
+    return report

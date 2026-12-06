@@ -1,8 +1,10 @@
 """Provisional reference correspondence for RCAIDE's 737 and BWB examples.
 
-The cut locations are derived from the vehicle component metadata, but the
-resulting patch pairing is a geometric/aerodynamic hypothesis. It is not a
-validated watertight or seam-compatible aircraft morph.
+The cut locations are derived from vehicle component metadata, and the
+resulting patch pairing remains a geometric/aerodynamic hypothesis. Declared
+camber-sheet seams have positional closure and triangle-intersection screens;
+C1 smoothness, full-thickness OML validity and aerodynamic equivalence are
+not established.
 """
 
 from __future__ import annotations
@@ -10,10 +12,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 import string
+
+import numpy as np
 from typing import Any
 
 from ..adapters.rcaide_vehicle import rcaide_vehicle_to_vlm_geometry
 from ..geometry.aircraft import AircraftGeometry
+from ..geometry.quality import PatchSeam
 from ..geometry.correspondence import (
     PatchCorrespondence,
     PatchSource,
@@ -26,6 +31,22 @@ _TAG_TRANSLATION = str.maketrans(
     _TAG_CHARS + string.ascii_uppercase,
     "_" * len(_TAG_CHARS) + string.ascii_lowercase,
 )
+
+
+@dataclass(frozen=True)
+class BwbCutoffCandidate:
+    """One valid interior BWB wing-segment boundary candidate."""
+
+    segment_tag: str
+    eta: float
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.segment_tag, str) or not self.segment_tag.strip():
+            raise ValueError("segment_tag must be a non-empty string.")
+        value = float(self.eta)
+        if not np.isfinite(value) or not 0.0 < value < 1.0:
+            raise ValueError("eta must be finite and lie in (0, 1).")
+        object.__setattr__(self, "eta", value)
 
 
 @dataclass(frozen=True)
@@ -141,9 +162,9 @@ def build_737_bwb_reference_pair(
     lifting plane is excluded from this wing-surface morph correspondence.
 
     This first-pass mapping excludes horizontal/vertical tails from the
-    canonical morph set. It is intentionally provisional: patch-edge
-    continuity, overlap, self-intersection and aerodynamic equivalence have
-    not yet been established.
+    canonical morph set. Declared camber-sheet seams can be checked for
+    positional closure, C1 tangent compatibility and triangle intersections,
+    but full-thickness OML validity and aerodynamic equivalence remain open.
     """
     wing_737_tag = _normalize_tag(wing_737_tag)
     fuselage_737_tag = _normalize_tag(fuselage_737_tag)
@@ -231,3 +252,140 @@ def build_737_bwb_reference_pair(
         n_curve=n_curve,
     )
     return aligned_737, aligned_bwb, metadata
+
+def build_737_bwb_seam_map(
+    metadata: ReferencePairMetadata,
+    *,
+    layout: str,
+    alpha: float | None = None,
+) -> dict[str, PatchSeam]:
+    """Build scale-aware centerbody/outer-wing seams for one reference state.
+
+    layout may be "737", "BWB", or "morph". For an intermediate morph,
+    alpha linearly interpolates the two normalized cut locations. The
+    transverse scales convert each patch's local [0, 1] span coordinate into
+    the common full-wing normalized span coordinate: 1/eta on the inboard
+    patch and 1/(1-eta) on the outboard patch.
+    """
+    if not isinstance(metadata, ReferencePairMetadata):
+        raise TypeError("metadata must be a ReferencePairMetadata.")
+    if layout == "737":
+        cutoff = metadata.eta_737_wing_cutoff
+    elif layout == "BWB":
+        cutoff = metadata.eta_bwb_body_cutoff
+    elif layout == "morph":
+        if alpha is None:
+            raise ValueError("alpha is required when layout='morph'.")
+        value = float(alpha)
+        if not np.isfinite(value) or not 0.0 <= value <= 1.0:
+            raise ValueError("alpha must be finite and lie in [0, 1].")
+        cutoff = (
+            (1.0 - value) * metadata.eta_737_wing_cutoff
+            + value * metadata.eta_bwb_body_cutoff
+        )
+    else:
+        raise ValueError("layout must be '737', 'BWB', or 'morph'.")
+    if not 0.0 < cutoff < 1.0:
+        raise ValueError("The selected normalized seam cutoff must lie in (0, 1).")
+
+    seams = {
+        f"centerbody_outer_wing_{side}": PatchSeam(
+            seam_id=f"centerbody_outer_wing_{side}",
+            patch_a=f"centerbody:{side}",
+            edge_a="span_end",
+            patch_b=f"outer_wing:{side}",
+            edge_b="span_start",
+            transverse_scale_a=1.0 / cutoff,
+            transverse_scale_b=1.0 / (1.0 - cutoff),
+        )
+        for side in ("positive", "negative")
+    }
+    # The two half-centerbody camber sheets meet along the aircraft symmetry
+    # plane. This is a positional/topological join, not a required C1 join:
+    # the fuselage/wing-root region may contain a physical crease.
+    seams["centerbody_symmetry"] = PatchSeam(
+        seam_id="centerbody_symmetry",
+        patch_a="centerbody:positive",
+        edge_a="span_start",
+        patch_b="centerbody:negative",
+        edge_b="span_start",
+        c1_required=False,
+    )
+    return seams
+
+
+
+
+def build_737_bwb_seam_scales(
+    metadata: ReferencePairMetadata,
+    alpha: Any,
+    *,
+    xp: Any | None = None,
+) -> dict[str, tuple[Any, Any]]:
+    """Return alpha-dependent C1 transverse scales in NumPy or JAX.
+
+    The local span derivatives of the centerbody and outer-wing patches are
+    converted to the same normalized full-wing span coordinate. Unlike
+    build_737_bwb_seam_map, this function does not convert alpha to a Python
+    float and can therefore be called inside a JAX objective.
+    """
+    if not isinstance(metadata, ReferencePairMetadata):
+        raise TypeError("metadata must be a ReferencePairMetadata.")
+    if xp is None:
+        xp = np
+    value = xp.asarray(alpha)
+    if xp is np:
+        scalar = float(value)
+        if not np.isfinite(scalar) or not 0.0 <= scalar <= 1.0:
+            raise ValueError("alpha must be finite and lie in [0, 1].")
+    cutoff = (
+        (1.0 - value) * metadata.eta_737_wing_cutoff
+        + value * metadata.eta_bwb_body_cutoff
+    )
+    return {
+        f"centerbody_outer_wing_{side}": (
+            1.0 / cutoff,
+            1.0 / (1.0 - cutoff),
+        )
+        for side in ("positive", "negative")
+    }
+
+
+def list_bwb_cutoff_candidates(
+    vehicle_bwb: Any,
+    *,
+    wing_bwb_tag: str = "main_wing",
+) -> tuple[BwbCutoffCandidate, ...]:
+    """List interior BWB segment boundaries suitable for a centerbody cut.
+
+    Candidates are returned in increasing normalized span order. Segments at
+    eta=0 or eta=1 are excluded because they cannot divide the wing into two
+    non-empty patches.
+    """
+    wing = _find_component(
+        vehicle_bwb.wings,
+        wing_bwb_tag,
+        "BWB wing",
+    )
+    candidates: list[BwbCutoffCandidate] = []
+    for segment in _iter_components(wing.segments):
+        tag = getattr(segment, "tag", None)
+        eta_value = getattr(segment, "percent_span_location", None)
+        if tag is None or eta_value is None:
+            continue
+        eta = float(eta_value)
+        if np.isfinite(eta) and 0.0 < eta < 1.0:
+            candidates.append(
+                BwbCutoffCandidate(
+                    segment_tag=_normalize_tag(str(tag)),
+                    eta=eta,
+                )
+            )
+    if not candidates:
+        raise ValueError(
+            f"BWB wing {wing_bwb_tag!r} has no interior segment cut candidates."
+        )
+    tags = [item.segment_tag for item in candidates]
+    if len(tags) != len(set(tags)):
+        raise ValueError("BWB wing contains duplicate normalized segment tags.")
+    return tuple(sorted(candidates, key=lambda item: item.eta))
