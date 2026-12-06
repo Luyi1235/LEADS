@@ -98,3 +98,53 @@ The derivative estimate uses a three-point one-sided stencil. This reduces
 resolution bias when centerbody and outer-wing patches have different station
 counts, but remains a discrete diagnostic of the VLM camber sheet. It does not
 enforce tangent continuity or establish full OML C1 continuity.
+
+
+## Native RCAIDE screening snapshot (2026-12-06)
+
+The pinned native RCAIDE workflow completed the 737/BWB import, sectioned
+lattice parity checks, reference-pair preparation, and five-point native VLM
+morph run. At the current mesh resolution (16 centerbody span stations, 24
+outer-wing span stations, 13 curve stations), the endpoint seam gaps were
+zero to numerical precision and the midpoint seam projection corrections
+were zero apart from approximately 1e-15 m roundoff on the symmetry join.
+
+The triangle detector reported zero self- or cross-patch intersections and
+zero degenerate triangles for both endpoint layouts and all tested morph
+fractions (0, 0.25, 0.5, 0.75, 1.0). The detector uses the declared
+centerbody/outer-wing seams and the positional-only centerbody symmetry seam
+to exclude expected boundary contacts.
+
+The C1 tangent report reveals a more important limitation:
+
+| Reference layout/cut | Maximum relative derivative mismatch | Maximum tangent-angle error |
+|---|---:|---:|
+| 737, fuselage-width cutoff (eta = 0.105028) | 0.002597 | 0.149 deg |
+| BWB, Cabin_Wall (eta = 0.224933) | 1.1310 | 62.209 deg |
+| BWB, Fuel_Wall (eta = 0.251395) | 0.6461 | 33.019 deg |
+
+The 737 seam is close to tangent-compatible at this discretization but does
+not meet the strict 1e-6 relative C1 tolerance. Fuel_Wall improves the BWB
+endpoint mismatch relative to Cabin_Wall, but neither BWB cutoff is C1
+compatible. The current evidence therefore does not justify automatically
+selecting either BWB cut as a smooth join. The symmetry seam is marked
+c1_required=False because it represents a positional half-aircraft join, not
+a required smooth wing-to-wing tangent join.
+
+The intermediate morph also inherits a large tangent mismatch. With
+Cabin_Wall, the maximum relative mismatch rises from 0.0026 at alpha=0 to
+1.1310 at alpha=1. With Fuel_Wall it reaches 0.6461 at alpha=1. This confirms
+that exact C0 seam closure and zero triangle intersections are not sufficient
+to establish a smooth cross-layout morph.
+
+A dimensionless, JAX-differentiable C1 seam penalty is now available through
+morphed_aircraft_seam_tangent_penalty. It supplies an optimization objective
+term; it does not silently move or smooth the geometry. The next engineering
+decision is to evaluate additional BWB transition candidates and quantify
+the geometric displacement required by any C1 transition treatment before
+using it in the optimization chain.
+
+The native VLM morph run produced finite solutions at all five fractions
+using 912 panels and four wing/centerbody camber patches. It remains a
+limited lifting-surface demonstration: the fuselage body-lift plane, tails,
+trim, viscous drag, and full-aircraft OML are not included.
