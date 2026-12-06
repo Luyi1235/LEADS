@@ -92,7 +92,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          python scripts/prepare_737_bwb_morph_pair.py \
+          python scripts/prepare_737_bwb_morph_pair.py --scan-bwb-cutoffs \
             | tee validation-results/737-bwb-reference-pair.json
 
       - name: Compare alternate BWB Fuel_Wall cutoff geometry
