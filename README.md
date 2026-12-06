@@ -69,12 +69,13 @@ Implemented on feature/cross-layout-morphing:
 - Sectioned multi-patch to RCAIDE VLM lattice assembly with fixed panel topology, case batching, and JAX-differentiable lattice fields.
 - Per-patch degeneracy checks at endpoint and intermediate morph states.
 - GitHub Actions CI with NumPy and JAX tests.
+- Dedicated native RCAIDE integration workflow that checks out the pinned upstream submodule, runs 737/BWB wing and fuselage node checks plus VLM field parity, and archives machine-readable reports.
 
 Still pending:
 
-- Run native wing node-parity validation in an environment with RCAIDE installed.
-- Run scripts/validate_sectioned_vlm_bridge.py against native RCAIDE VD fields for both 737 and BWB, then verify full morph-to-VLM aerodynamic coefficients.
-- Validate the fuselage adapter against the native 737 fuselage VLM output.
+- Execute and pass the native RCAIDE integration workflow; its results are not yet available.
+- Diagnose and resolve any wing/fuselage node or VLM field-parity failures reported by that workflow.
+- Verify full morph-to-VLM aerodynamic coefficients after native lattice-field parity is established.
 - Run the updated 737/BWB preparation script in the pinned RCAIDE environment and review its seam-gap, nondimensional penalty, and endpoint-correction reports before accepting the projection.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
 - Add non-adjacent self-intersection checks and full OML surface import.
