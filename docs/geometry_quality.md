@@ -109,3 +109,33 @@ camber/lifting-plane meshes. They do not establish watertightness, stitch
 patch boundaries, certify full-thickness outer-mold-line (OML) skins, or prove
 aerodynamic validity. The C1 diagnostic is parameterization-dependent and
 must be interpreted with its transverse scales and discretization in mind.
+
+
+## Endpoint-preserving distributed fairing
+
+`geometry.fairing.fair_aircraft_seam_tangents` spreads the derivative
+correction over a compact transverse band rather than just one interior
+row. Its profile is proportional to d*(1-d/w)^3 for 0 < d < w
+and zero outside, normalized by the actual discrete boundary stencil.
+Full strength matches the sampled derivatives; fractional strength
+reduces their difference proportionally. It does not enforce C0 closure.
+The band must cover at least two interior samples and may not move nodes
+on any declared seam; only one C1-required seam per patch is supported.
+
+`endpoint_preserving_faired_morph_points` uses the strength envelope
+16*alpha^2*(1-alpha)^2, preserving endpoint coordinates and the morph
+derivative at both endpoints. It requires closed endpoint seams. This is
+a tradeoff: a non-C1 endpoint cannot be preserved and simultaneously
+made C1. The C1 mismatch is targeted to zero at alpha=0.5, not claimed
+to vanish for every intermediate alpha. Default width 0.35 is a
+provisional fraction of each local parameter interval, not a calibrated
+physical blend length.
+
+The native VLM validation script compares raw, local C1-projected and
+endpoint-preserving faired variants using identical flight conditions.
+It checks panel quality, seam closure and both intersection types before
+solving. Each variant reports its own reference area and span, CL*S and
+CDi*S (lift and induced drag divided by dynamic pressure) alongside the
+coefficients. The original endpoints are preserved only by the raw and
+endpoint-preserving variants. The discrete C1 mismatch is not a
+tangent-plane G1 or full-thickness OML certification.
