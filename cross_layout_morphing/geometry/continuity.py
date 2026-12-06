@@ -238,6 +238,35 @@ def seam_continuity_penalty(
     return total / (3 * count)
 
 
+
+def morphed_aircraft_seam_continuity_penalty(
+    aircraft_a: AircraftGeometry,
+    aircraft_b: AircraftGeometry,
+    seams: Mapping[str, PatchSeam],
+    alpha: Any,
+    *,
+    length_scale: float = 1.0,
+    xp: Any | None = None,
+) -> Any:
+    """Evaluate the differentiable C1 penalty directly on a morph fraction.
+
+    alpha may be a JAX tracer. The caller/optimizer is responsible for
+    constraining it to [0, 1]; no host-side scalar validation is performed.
+    """
+    assert_compatible_aircraft_geometries(aircraft_a, aircraft_b)
+    if xp is None:
+        xp = np
+    points = morph_aircraft_points(
+        aircraft_a, aircraft_b, alpha, xp=xp
+    )
+    return seam_continuity_penalty(
+        points,
+        aircraft_a,
+        seams,
+        length_scale=length_scale,
+        xp=xp,
+    )
+
 def _relative_mismatch(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     difference = np.linalg.norm(a - b, axis=-1)
     magnitude = np.maximum(
