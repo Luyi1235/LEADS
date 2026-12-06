@@ -41,7 +41,8 @@ triangles are skipped and counted in the report.
 relative_tolerance is multiplied by the aircraft bounding-box diagonal. The
 resulting length tolerance is used for AABB expansion, vertex equivalence,
 plane-distance checks, and contact deduplication. Coplanar overlap is reported
-when its projected area exceeds tolerance squared.
+when its projected area exceeds the length tolerance multiplied by the local
+triangle edge scale.
 
 A reported transverse crossing or coplanar positive-area overlap is a
 geometric warning requiring inspection. It does not automatically imply a
