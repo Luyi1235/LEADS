@@ -225,25 +225,6 @@ def sectioned_aircraft_to_vlm_distribution(
             int(patch.role in ("vertical_tail", "vertical_wing"))
         )
         symmetric_wing_values.append(0)
-        if isinstance(area_projection, Mapping):
-            patch_projection = area_projection.get(
-                patch_id,
-                "xz" if patch.role in ("vertical_tail", "vertical_wing") else "xy",
-            )
-        elif area_projection == "auto":
-            patch_projection = (
-                "xz" if patch.role in ("vertical_tail", "vertical_wing") else "xy"
-            )
-        else:
-            patch_projection = area_projection
-        if patch_projection not in projection_axes:
-            raise ValueError(
-                f"Invalid area projection {patch_projection!r} for patch {patch_id!r}."
-            )
-        wing_area_values.append(
-            _projected_area(points, projection_axes[patch_projection], xp)
-        )
-
         delta_curve = points[:, 1:, :] - points[:, :-1, :]
         quarter_chord = points[:, :-1, :] + 0.25 * delta_curve
         three_quarter_chord = points[:, :-1, :] + 0.75 * delta_curve
