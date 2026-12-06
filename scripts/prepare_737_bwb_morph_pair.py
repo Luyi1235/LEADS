@@ -139,6 +139,35 @@ def main() -> int:
                 transverse_scale_a=scale_a,
                 transverse_scale_b=scale_b,
             )
+
+        # The positive/negative half-wing camber surfaces share their root
+        # edge on the aircraft symmetry plane. Declare this topology seam so
+        # its legitimate contact is not misclassified as a cross-patch clash.
+        negative_id = "centerbody:negative"
+        positive_id = "centerbody:positive"
+        negative_scale_737 = transverse_scale(aligned_737, negative_id, "span_start")
+        positive_scale_737 = transverse_scale(aligned_737, positive_id, "span_start")
+        negative_scale_bwb = transverse_scale(aligned_bwb, negative_id, "span_start")
+        positive_scale_bwb = transverse_scale(aligned_bwb, positive_id, "span_start")
+        if alpha is None:
+            negative_scale = negative_scale_737
+            positive_scale = positive_scale_737
+        else:
+            negative_scale = (
+                (1.0 - alpha) * negative_scale_737 + alpha * negative_scale_bwb
+            )
+            positive_scale = (
+                (1.0 - alpha) * positive_scale_737 + alpha * positive_scale_bwb
+            )
+        seams_at_alpha["centerbody_symmetry"] = PatchSeam(
+            seam_id="centerbody_symmetry",
+            patch_a=negative_id,
+            edge_a="span_start",
+            patch_b=positive_id,
+            edge_b="span_start",
+            transverse_scale_a=negative_scale,
+            transverse_scale_b=positive_scale,
+        )
         return seams_at_alpha
 
     seams_737 = make_seams()
