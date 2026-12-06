@@ -87,4 +87,5 @@ Still pending:
 - Turn the current reference-pair reports into explicit regression gates for endpoint seam gaps, panel degeneracy, and within-patch self-intersections.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
 - Add full-thickness OML surface import and cross-patch intersection/watertightness checks.
-- Complete aerodynamic coefficient validation, Mission integration, and optimizer integration.
+- Complete matched-reference and trimmed aerodynamic coefficient validation, Mission integration, and optimizer integration.
+- Evaluate the native VLM sensitivity of the new C1-projected candidate against the raw linear morph before deciding whether to use C1 projection in the optimization path.
