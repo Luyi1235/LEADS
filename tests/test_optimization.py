@@ -151,3 +151,80 @@ def test_bounded_adam_finds_target_morph_fraction():
     assert result.components["aerodynamic"] == pytest.approx(result.objective)
     assert result.design[0] >= 0.0
     assert result.design[0] <= 1.0
+
+
+def test_optimization_objective_gradient_through_c1_projection():
+    from cross_layout_morphing.geometry.quality import PatchSeam
+
+    span = np.linspace(0.0, 1.0, 5)
+    curve = np.linspace(0.0, 1.0, 5)
+    span_mesh, curve_mesh = np.meshgrid(span, curve, indexing="ij")
+
+    def make_joined_aircraft(left_sweep, right_sweep, twist):
+        left = np.stack(
+            (
+                left_sweep * span_mesh + curve_mesh,
+                span_mesh,
+                twist * span_mesh * curve_mesh,
+            ),
+            axis=-1,
+        )
+        right = np.stack(
+            (
+                1.2 + right_sweep * span_mesh + curve_mesh,
+                1.0 + span_mesh,
+                twist * span_mesh * curve_mesh,
+            ),
+            axis=-1,
+        )
+        return AircraftGeometry({
+            "left": SurfacePatch(
+                "left", "wing", SectionedSurface(span, curve, left)
+            ),
+            "right": SurfacePatch(
+                "right", "wing", SectionedSurface(span, curve, right)
+            ),
+        })
+
+    aircraft_a = make_joined_aircraft(0.2, 0.3, 0.01)
+    aircraft_b = make_joined_aircraft(0.24, 0.32, 0.05)
+    seams = {
+        "center_joint": PatchSeam(
+            "center_joint", "left", "span_end", "right", "span_start"
+        )
+    }
+
+    def aerodynamic_objective(lattice, design):
+        return (
+            jnp.mean(lattice.XC**2)
+            + 0.02 * jnp.mean(lattice.ZC**2)
+            + 0.001 * design[0] ** 2
+        )
+
+    problem = MorphOptimizationProblem(
+        aircraft_a,
+        aircraft_b,
+        aerodynamic_objective,
+        seams=seams,
+        project_c1=True,
+        c1_penalty_weight=1.0,
+        projection_penalty_weight=0.1,
+        length_scale=2.0,
+    )
+
+    def objective(design):
+        return problem.objective(design, xp=jnp)
+
+    design = jnp.asarray([0.41])
+    automatic = jax.jit(jax.grad(objective))(design)
+    step = 1.0e-3
+    direction = jnp.asarray([step])
+    finite_difference = (
+        objective(design + direction) - objective(design - direction)
+    ) / (2.0 * step)
+    np.testing.assert_allclose(
+        np.asarray(automatic[0]),
+        np.asarray(finite_difference),
+        rtol=5.0e-3,
+        atol=5.0e-4,
+    )
