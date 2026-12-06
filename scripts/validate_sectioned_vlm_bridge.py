@@ -63,7 +63,7 @@ def compare_field(native, imported, field, atol, rtol):
     absolute_difference = np.abs(difference)
     max_error = float(np.max(absolute_difference)) if difference.size else 0.0
     max_index = (
-        list(np.unravel_index(int(np.argmax(absolute_difference)), difference.shape))
+        [int(value) for value in np.unravel_index(int(np.argmax(absolute_difference)), difference.shape)]
         if difference.size else []
     )
     report.update({
