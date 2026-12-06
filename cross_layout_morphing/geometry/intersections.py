@@ -477,10 +477,15 @@ def _triangle_intersection(
         keep_axes = [axis for axis in range(3) if axis != drop_axis]
         a2 = a[:, keep_axes]
         b2 = b[:, keep_axes]
+        edge_scale = max(
+            max(float(np.linalg.norm(a[(index + 1) % 3] - a[index])) for index in range(3)),
+            max(float(np.linalg.norm(b[(index + 1) % 3] - b[index])) for index in range(3)),
+            np.finfo(float).tiny,
+        )
         clipped = _clip_polygon_by_triangle(
             [point.copy() for point in a2],
             b2,
-            tolerance * max(norm_a, norm_b),
+            tolerance * edge_scale,
         )
         area = _polygon_area_2d(clipped)
         if area > tolerance * tolerance:
