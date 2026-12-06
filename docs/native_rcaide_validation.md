@@ -31,6 +31,11 @@ feature/** branches and can also be started manually from the Actions page.
    derivative mismatches, and cross-patch intersections before and after seam
    projection.
 
+The centerbody positive/negative half-patches share a root edge on the
+aircraft symmetry plane. The reference-pair script declares this as an
+explicit symmetry seam, so the cross-patch checker exempts only that shared
+edge and continues to report any area overlap or intersection away from it.
+
 The native auxiliary CS field is reported diagnostically but is not a gating
 solver input: the pinned RCAIDE generator currently forms it with
 (cs_ws[:1] + cs_ws[1:]) / 2, pairing each strip with the root chord instead of
@@ -56,8 +61,9 @@ For the current 737/BWB canonical four-patch reference pair:
   and 1.0.
 - No non-adjacent panel self-intersections were reported within any of the
   four patches at those five fractions, either before or after seam projection.
-- C1 derivative mismatch and cross-patch intersection reports are now emitted
-  at each sample. They are diagnostics, not acceptance gates, until the
+- C1 derivative mismatch and cross-patch intersection reports are emitted
+  at each sample. The centerbody symmetry-plane contact is explicitly declared;
+  C1 mismatches remain diagnostics rather than acceptance gates until the
   transverse parameter scales and all physical patch adjacencies are calibrated.
 - The native VLM solver completed all five fractions with 912 panels and
   finite coefficients.
