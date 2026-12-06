@@ -64,11 +64,11 @@ step fails.
 
 ## Latest observed validation run
 
-The native integration workflow run #54 on 2026-12-06 (project commit
-5214d13f71e5c7fbc4882a923baf3ac10a08747d) completed successfully against the
+The native integration workflow run #56 on 2026-12-06 (project commit
+da69ffd893ea4c867c0417ef09b59462b38edfed) completed successfully against the
 pinned RCAIDE submodule. All 17 workflow steps passed, including native
-geometry parity, morph validation, JAX gradients, scalar optimization, and
-the matched-lift/twist search.
+geometry parity, explicit morph-geometry regression gates, JAX gradients,
+scalar optimization, and the matched-lift/twist search.
 
 For the current 737/BWB four-patch camber-surface reference pair:
 
