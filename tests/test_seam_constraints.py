@@ -282,3 +282,21 @@ def test_seam_residuals_allow_constraints_that_share_patch_corners():
     }
     residuals = aircraft_seam_residuals(points, geometry, seams)
     assert set(residuals) == {"first", "second"}
+
+
+
+def test_projection_promotes_integer_point_arrays_before_midpoint_assignment():
+    aircraft = make_aircraft(1.0)
+    integer_points = {
+        patch_id: np.rint(aircraft.patches[patch_id].surface.points).astype(int)
+        for patch_id in aircraft.patch_ids
+    }
+    constrained = constrain_aircraft_seams(
+        integer_points, aircraft, make_seams()
+    )
+    assert np.issubdtype(constrained["left"].dtype, np.floating)
+    np.testing.assert_allclose(
+        constrained["left"][-1],
+        constrained["right"][0],
+    )
+    np.testing.assert_allclose(constrained["left"][-1, :, 0], 1.5)

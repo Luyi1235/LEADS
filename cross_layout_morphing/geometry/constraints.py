@@ -224,6 +224,8 @@ def constrain_aircraft_seams(
     output: dict[str, Any] = {}
     for patch_id in geometry.patch_ids:
         array = xp.asarray(points[patch_id])
+        if not np.issubdtype(array.dtype, np.floating):
+            array = array.astype(float)
         expected_shape = geometry.patches[patch_id].surface.points.shape
         if array.shape != expected_shape:
             raise ValueError(
