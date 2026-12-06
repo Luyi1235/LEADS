@@ -9,6 +9,7 @@ from cross_layout_morphing.geometry.continuity import (
     c1_constrained_morph_points,
     constrain_aircraft_seam_tangents,
     morphed_aircraft_seam_continuity_metrics,
+    morphed_aircraft_seam_continuity_penalty,
     seam_continuity_penalty,
 )
 from cross_layout_morphing.geometry.quality import PatchSeam
@@ -318,3 +319,20 @@ def test_g1_detects_a_real_out_of_plane_kink():
     assert metrics.is_c0 and not metrics.is_g1
     assert metrics.maximum_tangent_plane_angle_deg > 2.0
     assert metrics.degenerate_tangent_sample_count == 0
+
+
+def test_morph_aware_c1_penalty_supports_gradient_with_respect_to_alpha():
+    jax = pytest.importorskip("jax")
+    jnp = pytest.importorskip("jax.numpy")
+    geometry_a, seams = make_pair()
+    geometry_b, _ = make_pair(z_slope=0.4)
+
+    objective = lambda alpha: morphed_aircraft_seam_continuity_penalty(
+        geometry_a, geometry_b, seams, alpha, xp=jnp
+    )
+    value = objective(0.5)
+    gradient = jax.grad(objective)(0.5)
+    assert jnp.isfinite(value)
+    assert jnp.isfinite(gradient)
+    assert float(value) > 0.0
+    assert abs(float(gradient)) > 1.0e-8
