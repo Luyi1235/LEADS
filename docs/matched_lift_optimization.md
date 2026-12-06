@@ -31,6 +31,21 @@ The density itself is not modeled in VLM; no aircraft weight is implied.
   zero-twist design are reported, followed by a rebuild/re-solve of the
   selected candidate. This is a sampled search, not a global optimum.
 
+## Latest native smoke result
+
+The pinned RCAIDE workflow evaluated 11 candidates on the reduced 216-panel
+mesh and found all 11 feasible under the exploratory screens. The selected
+candidate was alpha = 0.75 with a 2-degree tip-twist design (1.125-degree
+effective twist), 2.619-degree matched-lift incidence, 0.2664 m maximum point
+displacement, and 2.11-degree maximum tangent-plane angle. Its induced-drag
+area was 0.95864 m2. The best zero-twist candidate was alpha = 1.0 with
+0.97458 m2 induced-drag area. The selected twist therefore reduced the
+sampled best zero-twist value by about 1.63%.
+
+The target lift-area error for the selected candidate was approximately
+7.2e-8 m2, well inside the 0.001 m2 tolerance. This is a reduced-grid
+sensitivity result, not a global or whole-aircraft optimum.
+
 ## Reproduce
 
 ```bash
