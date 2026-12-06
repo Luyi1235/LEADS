@@ -65,10 +65,11 @@ def _differentiate_axis(values: Any, grid: np.ndarray, axis: int, xp: Any) -> An
             else:
                 indices = (index - 1, index, index + 1)
             x0, x1, x2 = (float(grid[item]) for item in indices)
+            target = float(grid[index])
             weights = (
-                (x1 - x2) / ((x0 - x1) * (x0 - x2)),
-                (2.0 * x1 - x0 - x2) / ((x1 - x0) * (x1 - x2)),
-                (x1 - x0) / ((x2 - x0) * (x2 - x1)),
+                (2.0 * target - x1 - x2) / ((x0 - x1) * (x0 - x2)),
+                (2.0 * target - x0 - x2) / ((x1 - x0) * (x1 - x2)),
+                (2.0 * target - x0 - x1) / ((x2 - x0) * (x2 - x1)),
             )
         derivative = sum(
             weight * xp.take(values, item, axis=axis)
