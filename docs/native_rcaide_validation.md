@@ -31,14 +31,18 @@ feature/** branches and can also be started manually from the Actions page.
    derivative mismatches, cross-patch intersections, and a separately reported
    C1 tangent-projected candidate with its displacement and geometry-quality
    checks.
-5. validate_morphed_737_bwb_vlm.py runs the native VLM solver on both the raw
-   linear morph and the C1 tangent-projected candidate at each requested
-   fraction, reporting reference quantities and coefficients separately.
+5. validate_morphed_737_bwb_vlm.py runs the native VLM solver on the raw
+   linear morph, C1 tangent-projected candidate, and endpoint-preserving
+   faired candidate at each requested fraction, reporting reference quantities
+   and coefficients separately.
 6. validate_jax_cross_layout_vlm_gradient.py differentiates the native VLM
    outputs through both geometry variants and compares JAX derivatives with
    central finite differences.
 7. optimize_737_bwb_morph_fraction.py runs the scalar CL/CDi optimization with
    JAX gradients and SciPy L-BFGS-B for the linear and C1-constrained variants.
+8. validate_matched_lift_optimization.py performs the sampled layout/tip-twist
+   search with bracketed matched-lift solves, G1 screening, displacement
+   constraints, and a selected-candidate re-verification.
 
 The centerbody positive/negative half-patches share a root edge on the
 aircraft symmetry plane. The reference-pair script declares this as an
@@ -58,41 +62,59 @@ step fails.
 
 ## Latest observed validation run
 
-The native integration workflow run #31 on 2026-12-06 (project commit
-2cc908d498dfce52338520eca5a99ae82c9f6140) completed successfully against the
-pinned RCAIDE submodule.
+The native integration workflow run #54 on 2026-12-06 (project commit
+5214d13f71e5c7fbc4882a923baf3ac10a08747d) completed successfully against the
+pinned RCAIDE submodule. All 17 workflow steps passed, including native
+geometry parity, morph validation, JAX gradients, scalar optimization, and
+the matched-lift/twist search.
 
-For the current 737/BWB canonical four-patch reference pair:
+For the current 737/BWB four-patch camber-surface reference pair:
 
 - Both centerbody-to-outer-wing endpoint seams have zero positional gap and
   zero midpoint-projection correction.
-- The unconstrained C0 seam penalty is zero at alpha = 0, 0.25, 0.5, 0.75,
-  and 1.0.
 - The declared centerbody symmetry seam correctly exempts its legitimate
   half-wing root contact. No illegal cross-patch intersections were detected
-  among the six patch pairs at any of the five sampled fractions.
+  among the six patch pairs at any of the five sampled morph fractions.
 - No non-adjacent panel self-intersections were reported within any of the
   four patches at those fractions, either before or after C0/C1 projection.
-- The raw linear morph fails the C1 derivative screening at intermediate
-  fractions. The C1 tangent projection reduces the measured derivative
-  mismatch to numerical roundoff at all five samples while preserving C0
-  seam closure.
+- The raw linear morph fails the parameterized C1 derivative screen at
+  intermediate fractions. The C1 tangent projection reduces the derivative
+  mismatch to numerical roundoff at all five samples while preserving C0.
 - The largest point displacement caused by C1 projection increases from
-  0.0028 m at alpha = 0 to 0.4729 m at alpha = 1.0. The projected meshes
-  have no degenerate panels and no detected within- or cross-patch
+  0.0028 m at alpha = 0 to 0.4729 m at alpha = 1.0. Projected meshes retain
+  positive panel areas and have no detected within- or cross-patch
   intersections at the sampled fractions.
-- Native RCAIDE VLM completed both the raw linear morph and C1-projected
-  candidate at all five fractions, each with 912 panels and finite
-  coefficients. Across the comparison, the maximum absolute changes were
-  approximately 1.83e-4 in CLift, 3.03e-6 in CDrag_induced, and 6.13e-4
-  in CM. Reference area is recomputed separately for each geometry variant.
+- Native RCAIDE VLM completed the raw linear morph and C1-projected candidate
+  at all five fractions with 912 panels and finite coefficients. Maximum
+  absolute coefficient changes were approximately 1.83e-4 in CLift,
+  3.03e-6 in CDrag_induced, and 6.13e-4 in CM.
+- JAX derivatives through the complete native VLM solver matched central
+  finite differences at alpha = 0.5. Maximum relative errors were
+  4.09e-10 for the linear morph and 6.31e-10 for the C1-constrained morph.
+- The scalar L-BFGS-B optimization of CL/CDi converged in six iterations:
+  alpha = 0.84719 for the linear morph (CL/CDi = 66.154) and alpha = 0.84220
+  for the C1-constrained morph (CL/CDi = 66.092), at fixed alpha-of-attack
+  3 degrees and Mach 0.30.
+- The separate matched-lift/tip-twist search evaluated 11 candidates and
+  found all 11 feasible under its stated G1, displacement, and lift-error
+  screens. Its best sampled candidate was alpha = 0.75 with a 2-degree
+  tip-twist design (1.125-degree effective twist), angle of attack
+  2.619 degrees, maximum displacement 0.2664 m, maximum G1 tangent-plane
+  angle 2.11 degrees, and induced-drag area 0.95864 m2. The best zero-twist
+  candidate had induced-drag area 0.97458 m2, so the selected twist reduced
+  this metric by about 1.63%.
 
-This is a useful sensitivity result: the local C1 projection materially
-changes the seam derivatives but produces only small coefficient changes in
-this untrimmed four-patch VLM model. It does not establish whole-aircraft
-aerodynamic equivalence, physical full-thickness OML continuity, trim
-feasibility, or mission-level performance. The projection remains an
-exploratory geometric candidate rather than an accepted design operation.
+The scalar L-BFGS-B result and the matched-lift/twist search are different
+proofs of concept: the former maximizes CL/CDi at fixed angle of attack; the
+latter uses a coarse 216-panel discretization and solves angle of attack to
+match a target lift area of 70 m2 while sampling layout fraction and twist.
+Both use induced drag only. These are not whole-aircraft design optima.
+
+The results establish a working differentiable cross-layout VLM and
+preliminary optimization loop, not a final aircraft design. The four-patch
+camber-surface model omits full-thickness OML geometry and several aircraft
+components. It does not establish viscous drag, trim/stability, structural
+feasibility, propulsion matching, or mission-level performance.
 
 ## Run on a workstation
 
@@ -111,6 +133,10 @@ Run the integration gate in the same order as CI:
     python scripts/validate_sectioned_vlm_bridge.py --vehicle 737
     python scripts/validate_sectioned_vlm_bridge.py --vehicle bwb
     python scripts/prepare_737_bwb_morph_pair.py
+    python scripts/validate_morphed_737_bwb_vlm.py
+    python scripts/validate_jax_cross_layout_vlm_gradient.py
+    python scripts/optimize_737_bwb_morph_fraction.py
+    python scripts/validate_matched_lift_optimization.py
 
 The native node checks should pass at the requested tolerances before field
 parity is interpreted. A field-parity failure must be diagnosed by field and
@@ -119,9 +145,12 @@ topology report; do not loosen tolerances merely to obtain a green result.
 ## What this does not establish
 
 These checks validate native lattice node and field assembly parity for the
-tested reference discretizations. The self-intersection report is patch-local; it does not test intersections
-between distinct patches. These checks do not establish full aircraft
-aerodynamic coefficient parity, physical 737-to-BWB outer-mold-line continuity,
-watertightness, cross-patch/OML self-intersection freedom, trim feasibility,
-mission performance, or optimizer convergence. Those require subsequent
+tested reference discretizations. Cross-patch intersection checks cover only
+the four declared VLM camber patches and their explicit seam topology; they do
+not cover omitted tails, full-thickness OML skins, or all aircraft components.
+The checks do not establish whole-aircraft aerodynamic coefficient parity,
+physical 737-to-BWB OML continuity, watertightness, trim/stability feasibility,
+structural feasibility, propulsion matching, or mission performance. The
+current optimizers are preliminary induced-drag-only proof-of-concept searches,
+not a complete aircraft design optimizer. Those require subsequent
 aerodynamic and geometry validation gates.
