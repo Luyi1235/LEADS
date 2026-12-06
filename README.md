@@ -71,6 +71,7 @@ Implemented on feature/c1-seam-continuity:
 - Cutoff-aware C1/G1 seam tangent diagnostics using second-order one-sided finite differences, including the native 737/BWB reference seam parameter scales.
 - JAX-differentiable, nondimensional C1 seam residuals and penalty terms for use in gradient-based geometry objectives.
 - A minimum-displacement, JAX-compatible discrete C1 seam projection with correction metrics, overlap guards, and post-projection intersection checks.
+- A bounded JAX/Adam optimization interface combining cross-layout morph fraction, optional low-order shape modes, VLM lattice fields, seam penalties/projections, and geometric regularization; the aerodynamic scalar is an explicitly supplied differentiable callback.
 - Non-adjacent self- and cross-patch triangle intersection screening with AABB broad phase, coplanar overlap detection, seam-topology contact filtering, and intermediate-morph evaluation.
 - GitHub Actions CI with NumPy and JAX tests.
 - Automated native BWB segment-cutoff scan with tangent mismatch, seam-gap, intersection, degenerate-triangle, C1-penalty, and centerbody camber-area ranking.
@@ -86,4 +87,5 @@ Still pending:
 - Extend the validated camber-sheet intersection screen to full-thickness OML upper/lower skins, leading/trailing-edge closures, and fuselage-body surfaces.
 - Confirm that fuselage_section_3 is the physically correct BWB centerbody boundary; its geometric C1 metrics are promising, but component semantics and reference-aircraft design intent still need engineering review.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
-- Complete aerodynamic coefficient validation, Mission integration, and optimizer integration.
+- Connect a validated differentiable aerodynamic model to the optimization callback; the current interface differentiates geometry and VLM lattice fields, not the native RCAIDE VLM solver.
+- Extend the optimization design space to physical planform/section parameters and integrate validated whole-aircraft aerodynamics, trim, and Mission analysis.
