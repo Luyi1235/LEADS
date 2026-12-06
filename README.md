@@ -75,10 +75,13 @@ Implemented on feature/cross-layout-morphing:
 - GitHub Actions CI with NumPy and JAX tests.
 - Dedicated native RCAIDE integration workflow that checks out the pinned upstream submodule, runs 737/BWB wing and fuselage node checks plus VLM field parity, and archives machine-readable reports.
 - Pinned native RCAIDE wing/fuselage node parity and 737/BWB wing VLM solver-input field/topology parity have passed at the current reference discretization.
-- Latest native integration run: C0 seam gaps and projection corrections are zero at both layouts; within-patch and cross-patch intersection counts are zero at all five morph samples after explicit symmetry-seam declaration.
-- C1 tangent projection drives the two physical centerbody/outer-wing seam derivative mismatches to numerical roundoff at all five samples; projected meshes retain positive panel areas and no detected self/cross intersections.
-- Native RCAIDE VLM completed both raw and C1-projected geometries at all five samples with 912 panels; the coefficient sensitivity is small in this four-patch untrimmed model (maximum absolute changes: CLift 1.83e-4, induced drag 3.03e-6, CM 6.13e-4).
-- Added a scalar proof-of-concept optimizer using JAX value-and-gradient through the native RCAIDE VLM and SciPy L-BFGS-B to maximize CL/CDi over alpha in [0, 1], for both linear and C1-constrained morphs.
+- Latest native integration run #54 passed all 17 steps against the pinned RCAIDE submodule.
+- C0 seam gaps are zero; the explicit symmetry seam removes legitimate root-edge contacts from cross-patch collision reports. No within- or cross-patch camber-surface intersections were detected at five morph samples.
+- C1 tangent projection drives physical centerbody/outer-wing derivative mismatch to numerical roundoff at all five samples; projected meshes retain positive panel areas and no detected intersections.
+- Native RCAIDE VLM completed raw, C1-projected, and faired geometry variants with finite coefficients. The C1 projection coefficient sensitivity is small in this four-patch model.
+- JAX derivatives through native VLM match central finite differences to relative errors below 6.4e-10 for both linear and C1-constrained morphs.
+- Scalar JAX/L-BFGS-B optimization converged for both geometry modes (alpha = 0.8472 linear; 0.8422 C1-constrained) when maximizing CL/CDi at fixed Mach 0.30 and 3-degree angle of attack.
+- Matched-lift/tip-twist search evaluated 11 candidates; all were feasible. The best sampled candidate was alpha = 0.75 with a 2-degree tip-twist design, achieving 0.95864 m2 induced-drag area at the target 70 m2 lift area, with 0.2664 m maximum geometry displacement and 2.11-degree maximum G1 tangent-plane angle.
 - Native integration scripts initialize RCAIDE wing planforms before parity checks; auxiliary CS metadata is reported separately because the pinned upstream helper uses a root-chord averaging expression that is not consumed by VLM.
 
 - Endpoint-preserving distributed seam fairing and oriented G1 tangent-plane screening; native three-variant VLM comparison completed at five morph fractions.
@@ -93,6 +96,6 @@ Still pending:
 - Turn the current reference-pair reports into explicit regression gates for endpoint seam gaps, panel degeneracy, and within-patch self-intersections.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
 - Add full-thickness OML surface import and cross-patch intersection/watertightness checks.
-- Extend the sampled layout/twist search into continuous constrained optimization with total drag, trim, structural constraints and full aircraft geometry.
+- Extend the sampled layout/twist search into continuous multi-variable optimization with total drag, trim, structural constraints and full aircraft geometry.
 - Integrate the optimized aircraft with RCAIDE Mission and propulsion analyses.
-- Evaluate the native VLM sensitivity of the new C1-projected candidate against the raw linear morph before deciding whether to use C1 projection in the optimization path.
+- Validate C1/G1 projection scales and fairing behavior against full-thickness OML geometry before using these corrections as accepted design operations.
