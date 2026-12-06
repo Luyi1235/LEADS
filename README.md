@@ -52,7 +52,7 @@ If the repository was cloned without submodules:
 
 ## Current status
 
-Implemented on feature/cross-layout-morphing:
+Implemented on feature/c1-seam-continuity:
 
 - Fixed-grid SectionedSurface representation, common-grid resampling, spanwise slicing/partitioning, and NumPy/JAX pointwise morphing.
 - Multi-patch AircraftGeometry with stable patch IDs, roles, and parent metadata.
@@ -78,10 +78,9 @@ Implemented on feature/cross-layout-morphing:
 
 Still pending:
 
-- Re-run the corrected 737/BWB reference-pair seam gate and confirm endpoint closure without geometric projection.
-- Verify full morph-to-VLM aerodynamic coefficients with the native RCAIDE solver.
-- Validate the new triangle intersection reports on the pinned native 737/BWB geometry and extend collision checks to full-thickness OML surfaces; current seam closure applies only to VLM camber-line edges.
-- Evaluate additional BWB transition/cutoff candidates and quantify the geometry changes required for a C1 transition; current Cabin_Wall and Fuel_Wall reference cuts are not C1-compatible.
+- Compare the native wing-only VLM morph coefficients against independently validated 737/BWB reference solutions and extend the analysis to full-aircraft trim.
+- Extend the validated camber-sheet intersection screen to full-thickness OML upper/lower skins, leading/trailing-edge closures, and fuselage-body surfaces.
+- Review the native BWB segment-cutoff candidate ranking and design a physically justified C1 transition treatment; current Cabin_Wall and Fuel_Wall cuts are not C1-compatible.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
 - Import full-thickness OML upper/lower skins, leading/trailing-edge closures, and fuselage-body surfaces.
 - Complete aerodynamic coefficient validation, Mission integration, and optimizer integration.
