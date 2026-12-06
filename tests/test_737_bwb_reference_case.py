@@ -241,3 +241,82 @@ def test_reference_pair_uses_contiguous_737_wing_regions_and_keeps_both_endpoint
                    for metrics in report.values())
 
     assert metadata.eta_737_wing_cutoff == pytest.approx(3.76 / 35.8)
+
+
+def test_reference_pair_has_scale_aware_c1_reports_at_both_endpoints(monkeypatch):
+    from cross_layout_morphing.geometry.tangents import (
+        aircraft_seam_tangent_metrics,
+    )
+    from cross_layout_morphing.reference_cases import build_737_bwb_seam_map
+
+    vehicle_737, vehicle_bwb, _, _, _ = make_reference_components()
+    geometries = {
+        "B737": make_vehicle_geometry_737(),
+        "BWB": make_vehicle_geometry_bwb(),
+    }
+    monkeypatch.setattr(
+        reference_case,
+        "rcaide_vehicle_to_vlm_geometry",
+        lambda vehicle, *args, **kwargs: geometries[vehicle.tag],
+    )
+    aligned_737, aligned_bwb, metadata = reference_case.build_737_bwb_reference_pair(
+        vehicle_737,
+        vehicle_bwb,
+        n_source_spanwise_panels=8,
+        n_source_chordwise_panels=6,
+        n_span_centerbody=5,
+        n_span_outer_wing=7,
+        n_curve=6,
+    )
+
+    seams_737 = build_737_bwb_seam_map(metadata, layout="737")
+    seams_bwb = build_737_bwb_seam_map(metadata, layout="BWB")
+    report_737 = aircraft_seam_tangent_metrics(aligned_737, seams_737)
+    report_bwb = aircraft_seam_tangent_metrics(aligned_bwb, seams_bwb)
+
+    assert all(metrics.is_c1_compatible for metrics in report_737.values())
+    assert all(metrics.is_c1_compatible for metrics in report_bwb.values())
+    assert all(
+        metrics.maximum_derivative_mismatch == pytest.approx(0.0, abs=1.0e-12)
+        for metrics in (*report_737.values(), *report_bwb.values())
+    )
+
+    alpha = 0.5
+    seams_morph = build_737_bwb_seam_map(
+        metadata, layout="morph", alpha=alpha
+    )
+    eta_morph = (
+        (1.0 - alpha) * metadata.eta_737_wing_cutoff
+        + alpha * metadata.eta_bwb_body_cutoff
+    )
+    assert seams_morph["centerbody_outer_wing_positive"].transverse_scale_a == pytest.approx(
+        1.0 / eta_morph
+    )
+    assert seams_morph["centerbody_outer_wing_positive"].transverse_scale_b == pytest.approx(
+        1.0 / (1.0 - eta_morph)
+    )
+
+
+def test_reference_pair_seam_map_rejects_invalid_layout_or_alpha():
+    from cross_layout_morphing.reference_cases import build_737_bwb_seam_map
+
+    vehicle_737, vehicle_bwb, _, _, _ = make_reference_components()
+    geometries = {
+        "B737": make_vehicle_geometry_737(),
+        "BWB": make_vehicle_geometry_bwb(),
+    }
+    original_importer = reference_case.rcaide_vehicle_to_vlm_geometry
+    reference_case.rcaide_vehicle_to_vlm_geometry = (
+        lambda vehicle, *args, **kwargs: geometries[vehicle.tag]
+    )
+    try:
+        _, _, metadata = reference_case.build_737_bwb_reference_pair(
+            vehicle_737, vehicle_bwb
+        )
+    finally:
+        reference_case.rcaide_vehicle_to_vlm_geometry = original_importer
+
+    with pytest.raises(ValueError, match="layout must be"):
+        build_737_bwb_seam_map(metadata, layout="unknown")
+    with pytest.raises(ValueError, match="alpha must"):
+        build_737_bwb_seam_map(metadata, layout="morph", alpha=1.5)
