@@ -3,6 +3,10 @@
 from .rcaide_fuselage import rcaide_fuselage_to_sectioned_surfaces
 from .rcaide_vehicle import rcaide_vehicle_to_vlm_geometry, split_bwb_vlm_surface
 from .rcaide_vlm import rcaide_wing_to_sectioned_surface
+from .rcaide_vlm_objective import (
+    NativeRCAIDEVLMObjective,
+    make_native_rcaide_vlm_objective,
+)
 from .sectioned_vlm import (
     RCAIDE_VLM_LATTICE_FIELDS,
     VLMDistribution,
@@ -15,6 +19,7 @@ from .rcaide_vlm_validation import (
 )
 
 __all__ = [
+    "NativeRCAIDEVLMObjective",
     "RCAIDE_VLM_LATTICE_FIELDS",
     "VLMDistribution",
     "VLMNodeParityReport",
@@ -25,4 +30,5 @@ __all__ = [
     "rcaide_wing_to_sectioned_surface",
     "sectioned_aircraft_to_vlm_distribution",
     "validate_rcaide_wing_vlm_nodes",
+    "make_native_rcaide_vlm_objective",
 ]
