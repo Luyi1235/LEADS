@@ -70,6 +70,7 @@ Implemented on feature/c1-seam-continuity:
 - Per-patch degeneracy checks at endpoint and intermediate morph states.
 - Cutoff-aware C1/G1 seam tangent diagnostics using second-order one-sided finite differences, including the native 737/BWB reference seam parameter scales.
 - JAX-differentiable, nondimensional C1 seam residuals and penalty terms for use in gradient-based geometry objectives.
+- A minimum-displacement, JAX-compatible discrete C1 seam projection with correction metrics, overlap guards, and post-projection intersection checks.
 - Non-adjacent self- and cross-patch triangle intersection screening with AABB broad phase, coplanar overlap detection, seam-topology contact filtering, and intermediate-morph evaluation.
 - GitHub Actions CI with NumPy and JAX tests.
 - Dedicated native RCAIDE integration workflow that checks out the pinned upstream submodule, runs 737/BWB wing and fuselage node checks plus VLM field parity, and archives machine-readable reports.
