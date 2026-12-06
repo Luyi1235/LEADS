@@ -9,7 +9,7 @@ from cross_layout_morphing.geometry.tangents import (
 from cross_layout_morphing.geometry.sections import SectionedSurface
 
 def patch(x0, dx):
-    span=np.linspace(0.0,1.0,3); curve=np.linspace(0.0,1.0,4)
+    span=np.linspace(0.0,1.0,4); curve=np.linspace(0.0,1.0,4)
     s,c=np.meshgrid(span,curve,indexing="ij")
     return SectionedSurface(span,curve,np.stack((x0+dx*s,c,np.zeros_like(s)),axis=-1))
 
@@ -100,3 +100,68 @@ def test_non_required_symmetry_seam_is_excluded_from_c1_penalty():
         {"ab": symmetry},
     )
     assert penalty == pytest.approx(0.0)
+
+
+def test_minimum_displacement_projection_enforces_discrete_c1():
+    from cross_layout_morphing.geometry.constraints import (
+        project_aircraft_seam_tangents,
+        seam_tangent_projection_metrics,
+    )
+
+    geometry = aircraft(dx_b=2.0)
+    points = {
+        key: patch.surface.points
+        for key, patch in geometry.patches.items()
+    }
+    projected = project_aircraft_seam_tangents(
+        points, geometry, {"ab": seam()}
+    )
+    projected_geometry = AircraftGeometry({
+        key: SurfacePatch(
+            key,
+            patch.role,
+            SectionedSurface(
+                patch.surface.span_eta,
+                patch.surface.curve_eta,
+                np.asarray(projected[key]),
+                name=f"{key}_projected",
+            ),
+            patch.parent_id,
+        )
+        for key, patch in geometry.patches.items()
+    })
+    report = compare_patch_seam_tangents(projected_geometry, seam())
+    assert report.is_c1_compatible
+    assert report.maximum_derivative_mismatch == pytest.approx(0.0, abs=1.0e-11)
+
+    correction = seam_tangent_projection_metrics(
+        points, projected, geometry, {"ab": seam()}
+    )["ab"]
+    assert correction.maximum_mismatch_before == pytest.approx(1.0)
+    assert correction.maximum_mismatch_after < 1.0e-11
+    assert correction.maximum_interior_point_correction > 0.0
+
+
+def test_c1_projection_rejects_overlapping_correction_bands():
+    from cross_layout_morphing.geometry.constraints import (
+        project_aircraft_seam_tangents,
+    )
+
+    span = np.linspace(0.0, 1.0, 6)
+    curve = np.linspace(0.0, 1.0, 4)
+    s, c = np.meshgrid(span, curve, indexing="ij")
+    surface = SectionedSurface(
+        span, curve, np.stack((s, c, np.zeros_like(s)), axis=-1)
+    )
+    geometry = AircraftGeometry({
+        "a": SurfacePatch("a", "wing", surface),
+        "b": SurfacePatch("b", "wing", surface),
+        "c": SurfacePatch("c", "wing", surface),
+    })
+    seams = {
+        "ab": PatchSeam("ab", "a", "span_start", "b", "span_start"),
+        "ac": PatchSeam("ac", "a", "span_start", "c", "span_start"),
+    }
+    points = {key: surface.points for key in geometry.patch_ids}
+    with pytest.raises(ValueError, match="shared boundary nodes"):
+        project_aircraft_seam_tangents(points, geometry, seams)
