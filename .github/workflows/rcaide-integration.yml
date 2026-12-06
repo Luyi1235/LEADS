@@ -113,7 +113,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          python scripts/optimize_737_bwb_morph_fraction.py \\
+          python scripts/optimize_737_bwb_morph_fraction.py \
             | tee validation-results/morph-fraction-optimization.json
 
       - name: Upload native validation reports
