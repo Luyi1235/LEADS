@@ -165,6 +165,7 @@ def main() -> int:
             edge_a="span_start",
             patch_b=positive_id,
             edge_b="span_start",
+            c1_required=False,
             transverse_scale_a=negative_scale,
             transverse_scale_b=positive_scale,
         )
@@ -179,6 +180,7 @@ def main() -> int:
             patch_b=seam.patch_b,
             edge_b=seam.edge_b,
             reverse_b=seam.reverse_b,
+            c1_required=seam.c1_required,
             transverse_scale_a=transverse_scale(aligned_bwb, seam.patch_a, seam.edge_a),
             transverse_scale_b=transverse_scale(aligned_bwb, seam.patch_b, seam.edge_b),
         )
