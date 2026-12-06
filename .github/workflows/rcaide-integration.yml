@@ -102,6 +102,13 @@ jobs:
           python scripts/prepare_737_bwb_morph_pair.py --body-cutoff-tag Fuel_Wall \
             | tee validation-results/737-bwb-reference-pair-fuel-wall.json
 
+      - name: Evaluate lowest-mismatch BWB fuselage-section cutoff
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/prepare_737_bwb_morph_pair.py --body-cutoff-tag fuselage_section_3 \
+            | tee validation-results/737-bwb-reference-pair-fuselage-section-3.json
+
       - name: Run native VLM across 737-to-BWB morph sequence
         shell: bash
         run: |
