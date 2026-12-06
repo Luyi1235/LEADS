@@ -33,7 +33,11 @@ class SeamContinuityMetrics:
     """First-derivative mismatch statistics for one declared patch seam."""
 
     is_c1: bool
+    is_c0: bool
     sample_count: int
+    maximum_position_gap: float
+    rms_position_gap: float
+    position_tolerance: float
     maximum_along_tangent_gap: float
     rms_along_tangent_gap: float
     maximum_cross_tangent_gap: float
@@ -248,8 +252,9 @@ def aircraft_seam_continuity_metrics(
     seams: Mapping[str, PatchSeam],
     *,
     relative_tolerance: float = 5.0e-2,
+    position_relative_tolerance: float = 1.0e-8,
 ) -> dict[str, SeamContinuityMetrics]:
-    """Measure first-derivative continuity on each seam in one aircraft.
+    """Measure C0 closure and first-derivative continuity on each seam.
 
     The default 5% relative mismatch is a screening tolerance, not a universal
     aerodynamic acceptance criterion. Use grid-refinement studies before
@@ -258,6 +263,14 @@ def aircraft_seam_continuity_metrics(
     tolerance = float(relative_tolerance)
     if not np.isfinite(tolerance) or tolerance < 0.0:
         raise ValueError("relative_tolerance must be finite and non-negative.")
+    position_tolerance_fraction = float(position_relative_tolerance)
+    if (
+        not np.isfinite(position_tolerance_fraction)
+        or position_tolerance_fraction < 0.0
+    ):
+        raise ValueError(
+            "position_relative_tolerance must be finite and non-negative."
+        )
     if not isinstance(aircraft, AircraftGeometry):
         raise TypeError("aircraft must be an AircraftGeometry.")
 
@@ -271,6 +284,16 @@ def aircraft_seam_continuity_metrics(
         along_a, along_b, cross_a, cross_b = _seam_derivative_pairs(
             points, aircraft, seam, np
         )
+        edge_a = _edge_points(points[seam.patch_a], seam.edge_a)
+        edge_b = _edge_points(points[seam.patch_b], seam.edge_b)
+        if seam.reverse_b:
+            edge_b = edge_b[::-1, :]
+        position_gaps = np.linalg.norm(edge_a - edge_b, axis=-1)
+        seam_scale = float(np.linalg.norm(np.ptp(
+            np.concatenate((edge_a, edge_b), axis=0), axis=0
+        )))
+        position_limit = position_tolerance_fraction * seam_scale
+        is_c0 = bool(np.max(position_gaps) <= position_limit)
         along_gap = np.linalg.norm(along_a - along_b, axis=-1)
         cross_gap = np.linalg.norm(cross_a - cross_b, axis=-1)
         along_relative = _relative_mismatch(along_a, along_b)
@@ -278,12 +301,17 @@ def aircraft_seam_continuity_metrics(
         along_angle = _angle_degrees(along_a, along_b)
         cross_angle = _angle_degrees(cross_a, cross_b)
         is_c1 = bool(
-            np.max(along_relative) <= tolerance
+            is_c0
+            and np.max(along_relative) <= tolerance
             and np.max(cross_relative) <= tolerance
         )
         report[seam.seam_id] = SeamContinuityMetrics(
             is_c1=is_c1,
+            is_c0=is_c0,
             sample_count=int(along_gap.size),
+            maximum_position_gap=float(np.max(position_gaps)),
+            rms_position_gap=float(np.sqrt(np.mean(position_gaps**2))),
+            position_tolerance=position_limit,
             maximum_along_tangent_gap=float(np.max(along_gap)),
             rms_along_tangent_gap=float(np.sqrt(np.mean(along_gap**2))),
             maximum_cross_tangent_gap=float(np.max(cross_gap)),
@@ -302,10 +330,14 @@ def assert_aircraft_seams_c1(
     seams: Mapping[str, PatchSeam],
     *,
     relative_tolerance: float = 5.0e-2,
+    position_relative_tolerance: float = 1.0e-8,
 ) -> dict[str, SeamContinuityMetrics]:
-    """Raise if any declared seam fails the parameterized C1 screening gate."""
+    """Raise if any declared seam fails C0 closure or the C1 screening gate."""
     report = aircraft_seam_continuity_metrics(
-        aircraft, seams, relative_tolerance=relative_tolerance
+        aircraft,
+        seams,
+        relative_tolerance=relative_tolerance,
+        position_relative_tolerance=position_relative_tolerance,
     )
     invalid = {
         seam_id: metrics
@@ -314,7 +346,9 @@ def assert_aircraft_seams_c1(
     }
     if invalid:
         details = "; ".join(
-            f"{seam_id}: along mismatch={metrics.maximum_along_relative_mismatch:.3e}, "
+            f"{seam_id}: C0 gap={metrics.maximum_position_gap:.3e} "
+            f"(tol={metrics.position_tolerance:.3e}), "
+            f"along mismatch={metrics.maximum_along_relative_mismatch:.3e}, "
             f"cross mismatch={metrics.maximum_cross_relative_mismatch:.3e}, "
             f"cross angle={metrics.maximum_cross_tangent_angle_deg:.2f} deg"
             for seam_id, metrics in invalid.items()
@@ -330,8 +364,9 @@ def morphed_aircraft_seam_continuity_metrics(
     alpha: Any,
     *,
     relative_tolerance: float = 5.0e-2,
+    position_relative_tolerance: float = 1.0e-8,
 ) -> dict[str, SeamContinuityMetrics]:
-    """Evaluate C1 continuity at a host-side intermediate morph fraction."""
+    """Evaluate C0/C1 continuity at a host-side intermediate morph fraction."""
     assert_compatible_aircraft_geometries(aircraft_a, aircraft_b)
     value = validate_morph_parameter(alpha)
     points = morph_aircraft_points(aircraft_a, aircraft_b, value, xp=np)
@@ -351,5 +386,8 @@ def morphed_aircraft_seam_continuity_metrics(
         )
     geometry = AircraftGeometry(patches, name=f"morph_alpha_{value:g}")
     return aircraft_seam_continuity_metrics(
-        geometry, seams, relative_tolerance=relative_tolerance
+        geometry,
+        seams,
+        relative_tolerance=relative_tolerance,
+        position_relative_tolerance=position_relative_tolerance,
     )
