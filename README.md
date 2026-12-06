@@ -75,15 +75,17 @@ Implemented on feature/cross-layout-morphing:
 - GitHub Actions CI with NumPy and JAX tests.
 - Dedicated native RCAIDE integration workflow that checks out the pinned upstream submodule, runs 737/BWB wing and fuselage node checks plus VLM field parity, and archives machine-readable reports.
 - Pinned native RCAIDE wing/fuselage node parity and 737/BWB wing VLM solver-input field/topology parity have passed at the current reference discretization.
-- Latest native integration run: both 737/BWB endpoint seams have zero gap and zero projection correction; the unconstrained seam penalty and within-patch self-intersection count are zero at all five sampled morph fractions; the 912-panel native VLM solve is finite at every sample.
+- Latest native integration run: C0 seam gaps and projection corrections are zero at both layouts; within-patch and cross-patch intersection counts are zero at all five morph samples after explicit symmetry-seam declaration.
+- C1 tangent projection drives the two physical centerbody/outer-wing seam derivative mismatches to numerical roundoff at all five samples; projected meshes retain positive panel areas and no detected self/cross intersections.
+- Native RCAIDE VLM completed both raw and C1-projected geometries at all five samples with 912 panels; the coefficient sensitivity is small in this four-patch untrimmed model (maximum absolute changes: CLift 1.83e-4, induced drag 3.03e-6, CM 6.13e-4).
 - Native integration scripts initialize RCAIDE wing planforms before parity checks; auxiliary CS metadata is reported separately because the pinned upstream helper uses a root-chord averaging expression that is not consumed by VLM.
 
 Still pending:
 
-- Calibrate C1 transverse scales against the physical 737/BWB parameterization and establish mesh-refined continuity tolerances.
+- Validate the estimated C1 transverse scales against physical full-thickness OML parameterizations and establish mesh-refined continuity tolerances.
 - Extend positional and derivative continuity checks to full-thickness OML geometry.
 - Expand native VLM validation beyond the current four-patch wing/centerbody case to include tails, an appropriate body-lift model, and matched-lift or trimmed conditions.
-- Review cross-patch reports, declare all legitimate patch adjacencies, and extend intersection checks to full-thickness OML surfaces.
+- Extend cross-patch intersection checks from the four VLM camber patches to full-thickness OML surfaces and all aircraft components.
 - Turn the current reference-pair reports into explicit regression gates for endpoint seam gaps, panel degeneracy, and within-patch self-intersections.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
 - Add full-thickness OML surface import and cross-patch intersection/watertightness checks.
