@@ -78,6 +78,7 @@ Implemented on feature/cross-layout-morphing:
 - Latest native integration run: C0 seam gaps and projection corrections are zero at both layouts; within-patch and cross-patch intersection counts are zero at all five morph samples after explicit symmetry-seam declaration.
 - C1 tangent projection drives the two physical centerbody/outer-wing seam derivative mismatches to numerical roundoff at all five samples; projected meshes retain positive panel areas and no detected self/cross intersections.
 - Native RCAIDE VLM completed both raw and C1-projected geometries at all five samples with 912 panels; the coefficient sensitivity is small in this four-patch untrimmed model (maximum absolute changes: CLift 1.83e-4, induced drag 3.03e-6, CM 6.13e-4).
+- Added a scalar proof-of-concept optimizer using JAX value-and-gradient through the native RCAIDE VLM and SciPy L-BFGS-B to maximize CL/CDi over alpha in [0, 1], for both linear and C1-constrained morphs.
 - Native integration scripts initialize RCAIDE wing planforms before parity checks; auxiliary CS metadata is reported separately because the pinned upstream helper uses a root-chord averaging expression that is not consumed by VLM.
 
 Still pending:
@@ -89,5 +90,6 @@ Still pending:
 - Turn the current reference-pair reports into explicit regression gates for endpoint seam gaps, panel degeneracy, and within-patch self-intersections.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
 - Add full-thickness OML surface import and cross-patch intersection/watertightness checks.
-- Complete matched-reference and trimmed aerodynamic coefficient validation, Mission integration, and optimizer integration.
+- Expand the scalar morph-fraction proof of concept into multi-variable planform/section optimization with total drag, trim, structural constraints and full aircraft geometry.
+- Integrate the optimized aircraft with RCAIDE Mission and propulsion analyses.
 - Evaluate the native VLM sensitivity of the new C1-projected candidate against the raw linear morph before deciding whether to use C1 projection in the optimization path.
