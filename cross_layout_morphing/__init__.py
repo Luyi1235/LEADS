@@ -64,9 +64,13 @@ from .geometry.quality import (
     surface_quality_metrics,
 )
 from .optimization import (
+    LiftTargetUnreachable,
+    MatchedLiftResult,
     VLMFlightCondition,
     evaluate_cross_layout_vlm,
     maximize_morph_lift_to_induced_drag,
+    search_matched_lift_candidates,
+    solve_matched_lift,
 )
 from .geometry.sections import (
     SectionedSurface,
@@ -138,6 +142,10 @@ __all__ = [
     "surface_self_intersection_metrics",
     "seam_continuity_penalty",
     "uniform_parameter_grid",
+    "LiftTargetUnreachable",
+    "MatchedLiftResult",
+    "search_matched_lift_candidates",
+    "solve_matched_lift",
     "VLMFlightCondition",
     "evaluate_cross_layout_vlm",
     "maximize_morph_lift_to_induced_drag",
