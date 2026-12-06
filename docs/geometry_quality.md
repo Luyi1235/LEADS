@@ -53,9 +53,11 @@ default scale of 1.0 is appropriate only when both local parameters use the
 same physical scale. Calibrate these scales from the parameterization rather
 than assuming that matching tangent directions alone establishes C1.
 
-The default 5% relative derivative mismatch is a screening threshold, not a
-universal geometric or aerodynamic acceptance criterion. Use mesh-refinement
-and scale-sensitivity studies before setting a research acceptance threshold.
+The C1 gate also requires C0 positional closure using a separate, much
+tighter position-relative tolerance (default 1e-8). The default 5% relative
+derivative mismatch is a screening threshold, not a universal geometric or
+aerodynamic acceptance criterion. Use mesh-refinement and scale-sensitivity
+studies before setting a research acceptance threshold.
 
 ## Cross-patch intersection checks
 
