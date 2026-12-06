@@ -62,3 +62,19 @@ The triangle-based screening API is documented in
 non-adjacent triangle pairs within each patch and between patches, while
 excluding contacts confined to shared mesh/seam topology. It is a camber-sheet
 screen, not a full-thickness OML or solid-collision certification.
+
+
+## Differentiable C1 objective term
+
+- aircraft_seam_tangent_residuals(points, geometry, seams) returns the
+  pointwise sum of inward transverse derivatives for seams marked
+  c1_required=True.
+- seam_tangent_penalty(...) returns a nondimensional mean-squared derivative
+  mismatch using the supplied characteristic length.
+- morphed_aircraft_seam_tangent_penalty(a, b, seams, alpha, ...) evaluates
+  the same objective on a linearly morphed geometry.
+
+These are array-only operations and support JAX differentiation when
+xp=jax.numpy is supplied. They do not move geometry or enforce C1 continuity;
+they provide an optimization penalty. Positional seam closure remains a
+separate constraint and should be included independently in an objective.
