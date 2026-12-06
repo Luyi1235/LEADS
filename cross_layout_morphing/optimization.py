@@ -2,9 +2,10 @@
 
 This module connects fixed-topology geometry, optional C0/C1 seam treatment,
 and the sectioned RCAIDE VLM lattice builder to a user-supplied differentiable
-aerodynamic objective. It does not wrap the native RCAIDE VLM solver as a
-JAX-differentiable function: the callback must itself be differentiable.
-Native RCAIDE analyses remain an independent validation layer.
+aerodynamic objective. The pinned RCAIDE subsonic VLM has a JAX geometry path
+and can be used through the NativeRCAIDEVLMObjective adapter. Native solver
+gradients must still be checked against finite differences for each supported
+configuration and remain limited to the solver's implemented physics.
 """
 
 from __future__ import annotations
@@ -74,9 +75,10 @@ class MorphOptimizationProblem:
 
     aerodynamic_objective receives (vlm_distribution, design_vector) and
     must return one scalar using the supplied array namespace. It may be a
-    differentiable VLM surrogate or a future differentiable solver. The
-    pinned native RCAIDE VLM solver is not currently JAX-traceable through
-    this interface and must be called separately for physical validation.
+    differentiable VLM surrogate or NativeRCAIDEVLMObjective. The pinned
+    native RCAIDE subsonic VLM supports JAX geometry differentiation through
+    its array-namespace path; use the native gradient-validation script and
+    finite-difference checks before relying on gradients for a new setup.
     """
 
     def __init__(
