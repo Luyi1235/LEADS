@@ -281,6 +281,39 @@ def main() -> int:
         constrained_intersections = aircraft_self_intersection_metrics(
             constrained_geometry
         )
+        c1_constrained_points = constrain_aircraft_seam_tangents(
+            constrained_points, aligned_737, alpha_seams
+        )
+        c1_constrained_geometry = geometry_with_points(
+            aligned_737,
+            c1_constrained_points,
+            f"c1_constrained_alpha_{alpha:g}",
+        )
+        c1_constrained_patch_metrics = aircraft_quality_metrics(
+            c1_constrained_geometry
+        )
+        c1_constrained_intersections = aircraft_self_intersection_metrics(
+            c1_constrained_geometry
+        )
+        c1_constrained_seam_metrics = aircraft_seam_metrics(
+            c1_constrained_geometry, alpha_seams
+        )
+        c1_constrained_c1_metrics = aircraft_seam_continuity_metrics(
+            c1_constrained_geometry, alpha_seams
+        )
+        c1_constrained_cross_patch_metrics = (
+            aircraft_cross_patch_intersection_metrics(
+                c1_constrained_geometry, seams=alpha_seams
+            )
+        )
+        maximum_tangent_correction = max(
+            float(np.max(np.linalg.norm(
+                np.asarray(c1_constrained_points[patch_id])
+                - np.asarray(constrained_points[patch_id]),
+                axis=-1,
+            )))
+            for patch_id in aligned_737.patch_ids
+        )
         morph_quality.append({
             "alpha": alpha,
             "unconstrained_seam_penalty": float(seam_penalty),
