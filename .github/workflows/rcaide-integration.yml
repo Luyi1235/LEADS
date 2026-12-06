@@ -106,7 +106,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          python scripts/validate_jax_cross_layout_vlm_gradient.py \\
+          python scripts/validate_jax_cross_layout_vlm_gradient.py \
             | tee validation-results/jax-cross-layout-vlm-gradient.json
 
       - name: Upload native validation reports
