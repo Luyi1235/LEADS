@@ -28,6 +28,7 @@ def main() -> int:
     parser.add_argument("--n-outer-wing", type=int, default=24)
     parser.add_argument("--n-curve", type=int, default=13)
     parser.add_argument("--uniform-spacing", action="store_true")
+    parser.add_argument("--scan-bwb-cutoffs", action="store_true")
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parents[1]
@@ -55,6 +56,7 @@ def main() -> int:
     from cross_layout_morphing.reference_cases import (
         build_737_bwb_reference_pair,
         build_737_bwb_seam_map,
+        list_bwb_cutoff_candidates,
     )
     from cross_layout_morphing.geometry.aircraft import AircraftGeometry, SurfacePatch
     from cross_layout_morphing.geometry.constraints import (
@@ -74,6 +76,7 @@ def main() -> int:
     from cross_layout_morphing.geometry.tangents import (
         aircraft_seam_tangent_metrics,
         morphed_aircraft_seam_tangent_penalty,
+        seam_tangent_penalty,
     )
     from cross_layout_morphing.geometry.intersections import aircraft_intersection_report
 
@@ -189,6 +192,100 @@ def main() -> int:
     if not np.isfinite(characteristic_length) or characteristic_length <= 0.0:
         raise ValueError("The reference pair has an invalid characteristic length.")
 
+    cutoff_candidate_scan = None
+    if args.scan_bwb_cutoffs:
+        cutoff_candidate_scan = []
+        for candidate in list_bwb_cutoff_candidates(
+            vehicle_bwb, wing_bwb_tag=metadata.wing_bwb_tag
+        ):
+            try:
+                if candidate.segment_tag == metadata.bwb_body_cutoff_segment_tag:
+                    candidate_geometry = aligned_bwb
+                    candidate_metadata = metadata
+                else:
+                    _, candidate_geometry, candidate_metadata = (
+                        build_737_bwb_reference_pair(
+                            vehicle_737,
+                            vehicle_bwb,
+                            bwb_body_cutoff_segment_tag=candidate.segment_tag,
+                            n_source_spanwise_panels=args.n_source_spanwise,
+                            n_source_chordwise_panels=args.n_source_chordwise,
+                            n_span_centerbody=args.n_centerbody,
+                            n_span_outer_wing=args.n_outer_wing,
+                            n_curve=args.n_curve,
+                            cosine_spacing=not args.uniform_spacing,
+                        )
+                    )
+                candidate_seams = build_737_bwb_seam_map(
+                    candidate_metadata, layout="BWB"
+                )
+                required_seams = {
+                    key: seam for key, seam in candidate_seams.items()
+                    if seam.c1_required
+                }
+                tangent_report = aircraft_seam_tangent_metrics(
+                    candidate_geometry, required_seams
+                )
+                seam_report = aircraft_seam_metrics(
+                    candidate_geometry, candidate_seams
+                )
+                intersection_report = aircraft_intersection_report(
+                    candidate_geometry, seams=candidate_seams
+                )
+                candidate_points = np.concatenate(
+                    [
+                        patch.surface.points.reshape(-1, 3)
+                        for patch in candidate_geometry.patches.values()
+                    ],
+                    axis=0,
+                )
+                candidate_scale = float(
+                    np.linalg.norm(np.ptp(candidate_points, axis=0))
+                )
+                candidate_penalty = float(seam_tangent_penalty(
+                    {
+                        patch_id: candidate_geometry.patches[patch_id].surface.points
+                        for patch_id in candidate_geometry.patch_ids
+                    },
+                    candidate_geometry,
+                    required_seams,
+                    length_scale=candidate_scale,
+                ))
+                cutoff_candidate_scan.append({
+                    "segment_tag": candidate.segment_tag,
+                    "eta": candidate.eta,
+                    "maximum_relative_tangent_mismatch": max(
+                        item.maximum_relative_mismatch
+                        for item in tangent_report.values()
+                    ),
+                    "maximum_tangent_angle_error_degrees": max(
+                        item.maximum_tangent_angle_error_degrees
+                        for item in tangent_report.values()
+                    ),
+                    "c1_compatible": all(
+                        item.is_c1_compatible for item in tangent_report.values()
+                    ),
+                    "nondimensional_c1_penalty": candidate_penalty,
+                    "maximum_seam_gap": max(
+                        item.maximum_gap for item in seam_report.values()
+                    ),
+                    "intersection_count": intersection_report.intersection_count,
+                    "degenerate_triangle_count": (
+                        intersection_report.degenerate_triangle_count
+                    ),
+                })
+            except Exception as exc:
+                cutoff_candidate_scan.append({
+                    "segment_tag": candidate.segment_tag,
+                    "eta": candidate.eta,
+                    "error": f"{type(exc).__name__}: {exc}",
+                })
+        cutoff_candidate_scan.sort(
+            key=lambda item: item.get(
+                "maximum_relative_tangent_mismatch", float("inf")
+            )
+        )
+
     morph_quality = []
     for alpha in (0.0, 0.25, 0.5, 0.75, 1.0):
         patch_metrics = morphed_aircraft_quality_metrics(
@@ -273,6 +370,7 @@ def main() -> int:
         "endpoint_seam_corrections": endpoint_corrections,
         "endpoint_seam_tangent_quality": endpoint_tangent_quality,
         "endpoint_intersection_quality": endpoint_intersection_quality,
+        "bwb_cutoff_candidate_scan": cutoff_candidate_scan,
         "morph_quality": morph_quality,
         "scope": (
             "Wing/centerbody VLM camber-surface morph. The separate 737 fuselage "
