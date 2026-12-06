@@ -60,6 +60,7 @@ def main() -> int:
     )
     from cross_layout_morphing.geometry.continuity import (
         aircraft_seam_continuity_metrics,
+        constrain_aircraft_seam_tangents,
         morphed_aircraft_seam_continuity_metrics,
     )
     from cross_layout_morphing.geometry.patch_intersections import (
@@ -323,6 +324,27 @@ def main() -> int:
                 f"{pair[0]}|{pair[1]}": asdict(metrics)
                 for pair, metrics in constrained_cross_patch_metrics.items()
             },
+            "c1_tangent_projection_maximum_point_correction": maximum_tangent_correction,
+            "c1_constrained_patch_quality": {
+                patch_id: asdict(metrics)
+                for patch_id, metrics in c1_constrained_patch_metrics.items()
+            },
+            "c1_constrained_self_intersections": {
+                patch_id: asdict(metrics)
+                for patch_id, metrics in c1_constrained_intersections.items()
+            },
+            "c1_constrained_seam_quality": {
+                seam_id: asdict(metrics)
+                for seam_id, metrics in c1_constrained_seam_metrics.items()
+            },
+            "c1_constrained_c1_continuity": {
+                seam_id: asdict(metrics)
+                for seam_id, metrics in c1_constrained_c1_metrics.items()
+            },
+            "c1_constrained_cross_patch_intersections": {
+                f"{pair[0]}|{pair[1]}": asdict(metrics)
+                for pair, metrics in c1_constrained_cross_patch_metrics.items()
+            },
         })
 
     print(json.dumps({
@@ -336,10 +358,11 @@ def main() -> int:
             "VLM lifting plane is excluded from the canonical morph patch set."
         ),
         "warning": (
-            "Patch-local and cross-patch camber-surface intersections are "
-            "reported, and C1 derivative mismatches are diagnostic only. "
-            "Full-thickness OML continuity and aerodynamic equivalence have "
-            "not been validated."
+            "C1 tangent projection is an exploratory geometry correction; "
+            "its displacement, patch quality, self-intersections, seam metrics "
+            "and cross-patch intersections are reported separately. It is not "
+            "automatically accepted as physically valid. Full-thickness OML "
+            "continuity and aerodynamic equivalence have not been validated."
         ),
     }, indent=2))
     return 0
