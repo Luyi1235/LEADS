@@ -8,6 +8,7 @@ on:
     paths:
       - ".github/workflows/rcaide-integration.yml"
       - "cross_layout_morphing/adapters/**"
+      - "cross_layout_morphing/geometry/**"
       - "cross_layout_morphing/reference_cases/**"
       - "scripts/validate_*"
       - "scripts/prepare_737_bwb_morph_pair.py"
