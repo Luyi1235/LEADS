@@ -20,11 +20,21 @@ feature/** branches and can also be started manually from the Actions page.
    737 simplified fuselage lifting-plane lattice against a separate call to
    the native RCAIDE fuseform generator.
 3. validate_sectioned_vlm_bridge.py --vehicle 737 and --vehicle bwb
-   compare sectioned-builder VLM fields and static topology against native
-   RCAIDE-generated vortex distributions.
+   initialize native wing planform data, then compare sectioned-builder VLM
+   fields and static topology against native RCAIDE-generated distributions.
+   Node and solver-input fields use strict tolerances; wing area uses a
+   separately reported 0.5% default tolerance because the project integrates
+   the sampled panel grid while RCAIDE uses the exact segmented planform.
 4. prepare_737_bwb_morph_pair.py records the provisional patch inventory,
    endpoint seam gaps, endpoint projection corrections, intermediate seam
    penalties, and patch-quality metrics.
+
+The native auxiliary CS field is reported diagnostically but is not a gating
+solver input: the pinned RCAIDE generator currently forms it with
+(cs_ws[:1] + cs_ws[1:]) / 2, pairing each strip with the root chord instead of
+adjacent stations. The project builder reports the adjacent-station strip
+chord. CS is not in RCAIDE VLM.LATTICE_FIELDS and is not read by VLM; the
+upstream source is left unchanged.
 
 Machine-readable reports and the Python environment snapshot are uploaded as
 the rcaide-native-validation workflow artifact, including when a validation

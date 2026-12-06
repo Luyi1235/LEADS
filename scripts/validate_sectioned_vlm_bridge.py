@@ -26,6 +26,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--uniform-spacing", action="store_true")
     parser.add_argument("--atol", type=float, default=1.0e-9)
     parser.add_argument("--rtol", type=float, default=1.0e-9)
+    parser.add_argument(
+        "--area-rtol", type=float, default=5.0e-3,
+        help="Relative tolerance for panel-integrated area versus exact native planform area.",
+    )
     return parser.parse_args()
 
 
@@ -47,6 +51,8 @@ def compare_field(native, imported, field, atol, rtol):
 
     report = {
         "field": field,
+        "absolute_tolerance": atol,
+        "relative_tolerance": rtol,
         "native_shape": list(native_original.shape),
         "imported_shape": list(imported_original.shape),
         "comparison_native_shape": list(native_array.shape),
@@ -82,6 +88,9 @@ def main() -> int:
     args = parse_args()
     if args.n_spanwise < 1 or args.n_chordwise < 1:
         raise SystemExit("Panel counts must be positive integers.")
+    for name, value in (("atol", args.atol), ("rtol", args.rtol), ("area-rtol", args.area_rtol)):
+        if not np.isfinite(value) or value < 0.0:
+            raise SystemExit(f"{name} must be finite and non-negative.")
 
     repository_root = Path(__file__).resolve().parents[1]
     upstream_root = repository_root / "upstream" / "RCAIDE_LEADS"
@@ -102,8 +111,11 @@ def main() -> int:
     vehicle_module = importlib.import_module(module_name)
     vehicle = vehicle_module.vehicle_setup()
     wing = vehicle.wings.main_wing
+    # Initialize derived planform area and segment origins before native VLM generation.
+    wing_planform(wing)
 
     from RCAIDE.Framework.Core import Data
+    from RCAIDE.Library.Methods.Geometry.Planform.wing_planform import wing_planform
     from RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.generate_vortex_distribution import (
         generate_aircraft_vortex_distribution,
     )
@@ -182,13 +194,28 @@ def main() -> int:
         "leading_edge_sweeps",
         "chord_widths",
         "Y_SW",
-        "CS",
         "DY",
     ]
     field_reports = [
-        compare_field(native, imported, field, args.atol, args.rtol)
+        compare_field(
+            native,
+            imported,
+            field,
+            args.atol,
+            args.area_rtol if field == "wing_areas" else args.rtol,
+        )
         for field in fields
     ]
+    # CS is auxiliary metadata, not consumed by RCAIDE VLM. The pinned
+    # upstream generator currently computes it with (cs_ws[:1] + cs_ws[1:])/2,
+    # pairing every strip with the root chord rather than adjacent stations.
+    cs_diagnostic = compare_field(native, imported, "CS", args.atol, args.rtol)
+    cs_diagnostic["required_for_vlm"] = False
+    cs_diagnostic["interpretation"] = (
+        "Upstream CS uses root-chord-to-station averaging; the project field "
+        "uses adjacent-station strip chord. CS is not in VLM.LATTICE_FIELDS "
+        "and is not read by VLM."
+    )
 
     topology_fields = (
         "n_sw",
@@ -228,6 +255,7 @@ def main() -> int:
         "native_panel_count": int(native.n_cp),
         "sectioned_panel_count": int(imported.n_cp),
         "field_reports": field_reports,
+        "diagnostic_reports": [cs_diagnostic],
         "topology_reports": topology_reports,
         "passed": passed,
     }, indent=2))

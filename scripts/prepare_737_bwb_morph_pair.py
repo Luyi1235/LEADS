@@ -47,6 +47,11 @@ def main() -> int:
         "VnV.Vehicles.BWB"
     ).vehicle_setup()
 
+    from RCAIDE.Library.Methods.Geometry.Planform.wing_planform import wing_planform
+    for source_vehicle in (vehicle_737, vehicle_bwb):
+        for source_wing in source_vehicle.wings:
+            wing_planform(source_wing)
+
     from cross_layout_morphing.reference_cases import build_737_bwb_reference_pair
     from cross_layout_morphing.geometry.aircraft import AircraftGeometry, SurfacePatch
     from cross_layout_morphing.geometry.constraints import (

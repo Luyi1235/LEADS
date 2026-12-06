@@ -49,7 +49,9 @@ def main() -> int:
     )
     vehicle_module = importlib.import_module(module_name)
     vehicle = vehicle_module.vehicle_setup()
+    from RCAIDE.Library.Methods.Geometry.Planform.wing_planform import wing_planform
     wing = vehicle.wings.main_wing
+    wing_planform(wing)
 
     from cross_layout_morphing.adapters import validate_rcaide_wing_vlm_nodes
 
