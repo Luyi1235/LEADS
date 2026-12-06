@@ -73,6 +73,9 @@ Implemented on feature/c1-seam-continuity:
 - A minimum-displacement, JAX-compatible discrete C1 seam projection with correction metrics, overlap guards, and post-projection intersection checks.
 - Non-adjacent self- and cross-patch triangle intersection screening with AABB broad phase, coplanar overlap detection, seam-topology contact filtering, and intermediate-morph evaluation.
 - GitHub Actions CI with NumPy and JAX tests.
+- Automated native BWB segment-cutoff scan with tangent mismatch, seam-gap, intersection, degenerate-triangle, C1-penalty, and centerbody camber-area ranking.
+- Native RCAIDE VLM morph sequences pass at five fractions for Cabin_Wall and the lower-mismatch fuselage_section_3 candidate, both with 912 panels.
+- For fuselage_section_3, the C1 projection's maximum interior correction is 7.57 mm; post-projection C1 residuals are at roundoff, no new intersections appear, and native VLM coefficients change by less than 0.02% in the tested sequence.
 - Dedicated native RCAIDE integration workflow that checks out the pinned upstream submodule, runs 737/BWB wing and fuselage node checks plus VLM field parity, and archives machine-readable reports.
 - Pinned native RCAIDE wing/fuselage node parity and 737/BWB wing VLM solver-input field/topology parity have passed at the current reference discretization.
 - Native integration scripts initialize RCAIDE wing planforms before parity checks; auxiliary CS metadata is reported separately because the pinned upstream helper uses a root-chord averaging expression that is not consumed by VLM.
@@ -81,7 +84,6 @@ Still pending:
 
 - Compare the native wing-only VLM morph coefficients against independently validated 737/BWB reference solutions and extend the analysis to full-aircraft trim.
 - Extend the validated camber-sheet intersection screen to full-thickness OML upper/lower skins, leading/trailing-edge closures, and fuselage-body surfaces.
-- Review the native BWB segment-cutoff candidate ranking and design a physically justified C1 transition treatment; current Cabin_Wall and Fuel_Wall cuts are not C1-compatible.
+- Confirm that fuselage_section_3 is the physically correct BWB centerbody boundary; its geometric C1 metrics are promising, but component semantics and reference-aircraft design intent still need engineering review.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
-- Import full-thickness OML upper/lower skins, leading/trailing-edge closures, and fuselage-body surfaces.
 - Complete aerodynamic coefficient validation, Mission integration, and optimizer integration.
