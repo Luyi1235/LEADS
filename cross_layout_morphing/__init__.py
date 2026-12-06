@@ -54,6 +54,10 @@ from .geometry.tangents import (
     assert_aircraft_seam_tangents_compatible,
     compare_patch_seam_tangents,
 )
+from .optimization import (
+    MorphOptimizationProblem,
+    MorphOptimizationResult,
+)
 from .geometry.sections import (
     SectionedSurface,
     assert_compatible_surfaces,
