@@ -217,6 +217,8 @@ def main() -> int:
             aircraft_a=aircraft_a,
             aircraft_b=aircraft_b,
             seams=seams,
+            metadata=metadata,
+            project_c1=args.project_c1,
         ),
         dtype=float,
     )
@@ -228,6 +230,8 @@ def main() -> int:
             aircraft_a=aircraft_a,
             aircraft_b=aircraft_b,
             seams=seams,
+            metadata=metadata,
+            project_c1=args.project_c1,
         ),
         dtype=float,
     )
