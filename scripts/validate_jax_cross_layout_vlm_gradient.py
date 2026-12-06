@@ -128,7 +128,7 @@ def main() -> int:
     del metadata
 
     alpha_reference = 0.5
-    finite_difference_step = 1.0e-4
+    finite_difference_step = 1.0e-5
     seams = build_737_bwb_patch_seams(
         aircraft_737, aircraft_bwb, alpha_reference
     )
@@ -139,8 +139,8 @@ def main() -> int:
         mach=0.30,
         velocity=0.30 * 340.0,
     )
-    cg_737 = jnp.asarray(_cg(vehicle_737))
-    cg_bwb = jnp.asarray(_cg(vehicle_bwb))
+    cg_737 = _cg(vehicle_737)
+    cg_bwb = _cg(vehicle_bwb)
 
     def outputs(alpha, variant, xp):
         if variant == "linear":
@@ -154,7 +154,10 @@ def main() -> int:
         else:
             raise ValueError(f"Unknown geometry variant: {variant}")
 
-        cg = (1.0 - alpha) * cg_737 + alpha * cg_bwb
+        cg = (
+            (1.0 - alpha) * xp.asarray(cg_737)
+            + alpha * xp.asarray(cg_bwb)
+        )
         geometry, vd = _geometry_and_distribution(
             Data, aircraft_737, point_arrays, cg, xp
         )
