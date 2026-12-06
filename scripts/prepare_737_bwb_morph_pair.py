@@ -58,6 +58,14 @@ def main() -> int:
         aircraft_self_intersection_metrics,
         morphed_aircraft_self_intersection_metrics,
     )
+    from cross_layout_morphing.geometry.continuity import (
+        aircraft_seam_continuity_metrics,
+        morphed_aircraft_seam_continuity_metrics,
+    )
+    from cross_layout_morphing.geometry.patch_intersections import (
+        aircraft_cross_patch_intersection_metrics,
+        morphed_aircraft_cross_patch_intersection_metrics,
+    )
     from cross_layout_morphing.geometry.constraints import (
         seam_constrained_morph_points,
         seam_constraint_correction_metrics,
@@ -98,15 +106,54 @@ def main() -> int:
             })
         return result
 
-    seams = {
-        f"centerbody_outer_wing_{side}": PatchSeam(
-            seam_id=f"centerbody_outer_wing_{side}",
-            patch_a=f"centerbody:{side}",
-            edge_a="span_end",
-            patch_b=f"outer_wing:{side}",
-            edge_b="span_start",
+    def transverse_scale(geometry, patch_id, edge):
+        surface = geometry.patches[patch_id].surface
+        if edge.startswith("span_"):
+            vectors = surface.points[-1, :, :] - surface.points[0, :, :]
+        else:
+            vectors = surface.points[:, -1, :] - surface.points[:, 0, :]
+        return float(np.mean(np.linalg.norm(vectors, axis=-1)))
+
+    def make_seams(alpha=None):
+        seams_at_alpha = {}
+        for side in ("positive", "negative"):
+            patch_a = f"centerbody:{side}"
+            patch_b = f"outer_wing:{side}"
+            scale_a_737 = transverse_scale(aligned_737, patch_a, "span_end")
+            scale_b_737 = transverse_scale(aligned_737, patch_b, "span_start")
+            scale_a_bwb = transverse_scale(aligned_bwb, patch_a, "span_end")
+            scale_b_bwb = transverse_scale(aligned_bwb, patch_b, "span_start")
+            if alpha is None:
+                scale_a = scale_a_737
+                scale_b = scale_b_737
+            else:
+                scale_a = (1.0 - alpha) * scale_a_737 + alpha * scale_a_bwb
+                scale_b = (1.0 - alpha) * scale_b_737 + alpha * scale_b_bwb
+            seam_id = f"centerbody_outer_wing_{side}"
+            seams_at_alpha[seam_id] = PatchSeam(
+                seam_id=seam_id,
+                patch_a=patch_a,
+                edge_a="span_end",
+                patch_b=patch_b,
+                edge_b="span_start",
+                transverse_scale_a=scale_a,
+                transverse_scale_b=scale_b,
+            )
+        return seams_at_alpha
+
+    seams_737 = make_seams()
+    seams_bwb = {
+        seam_id: PatchSeam(
+            seam_id=seam.seam_id,
+            patch_a=seam.patch_a,
+            edge_a=seam.edge_a,
+            patch_b=seam.patch_b,
+            edge_b=seam.edge_b,
+            reverse_b=seam.reverse_b,
+            transverse_scale_a=transverse_scale(aligned_bwb, seam.patch_a, seam.edge_a),
+            transverse_scale_b=transverse_scale(aligned_bwb, seam.patch_b, seam.edge_b),
         )
-        for side in ("positive", "negative")
+        for seam_id, seam in seams_737.items()
     }
 
     def geometry_with_points(reference, point_arrays, name):
@@ -130,13 +177,13 @@ def main() -> int:
         "737": {
             seam_id: asdict(metrics)
             for seam_id, metrics in seam_constraint_correction_metrics(
-                aligned_737, seams
+                aligned_737, seams_737
             ).items()
         },
         "BWB": {
             seam_id: asdict(metrics)
             for seam_id, metrics in seam_constraint_correction_metrics(
-                aligned_bwb, seams
+                aligned_bwb, seams_bwb
             ).items()
         },
     }
@@ -154,11 +201,12 @@ def main() -> int:
 
     morph_quality = []
     for alpha in (0.0, 0.25, 0.5, 0.75, 1.0):
+        alpha_seams = make_seams(alpha)
         patch_metrics = morphed_aircraft_quality_metrics(
             aligned_737, aligned_bwb, alpha
         )
         seam_metrics = morphed_aircraft_seam_metrics(
-            aligned_737, aligned_bwb, seams, alpha
+            aligned_737, aligned_bwb, alpha_seams, alpha
         )
         unconstrained_intersections = morphed_aircraft_self_intersection_metrics(
             aligned_737, aligned_bwb, alpha
@@ -166,18 +214,34 @@ def main() -> int:
         seam_penalty = morphed_aircraft_seam_penalty(
             aligned_737,
             aligned_bwb,
-            seams,
+            seams_737,
             alpha,
             length_scale=characteristic_length,
         )
         constrained_points = seam_constrained_morph_points(
-            aligned_737, aligned_bwb, seams, alpha
+            aligned_737, aligned_bwb, alpha_seams, alpha
         )
         constrained_geometry = geometry_with_points(
             aligned_737, constrained_points, f"constrained_alpha_{alpha:g}"
         )
         constrained_seam_metrics = aircraft_seam_metrics(
-            constrained_geometry, seams
+            constrained_geometry, alpha_seams
+        )
+        unconstrained_c1_metrics = morphed_aircraft_seam_continuity_metrics(
+            aligned_737, aligned_bwb, alpha_seams, alpha
+        )
+        constrained_c1_metrics = aircraft_seam_continuity_metrics(
+            constrained_geometry, alpha_seams
+        )
+        unconstrained_cross_patch_metrics = (
+            morphed_aircraft_cross_patch_intersection_metrics(
+                aligned_737, aligned_bwb, alpha, seams=alpha_seams
+            )
+        )
+        constrained_cross_patch_metrics = (
+            aircraft_cross_patch_intersection_metrics(
+                constrained_geometry, seams=alpha_seams
+            )
         )
         constrained_patch_metrics = aircraft_quality_metrics(
             constrained_geometry
@@ -212,6 +276,22 @@ def main() -> int:
                 patch_id: asdict(metrics)
                 for patch_id, metrics in constrained_intersections.items()
             },
+            "unconstrained_c1_continuity": {
+                seam_id: asdict(metrics)
+                for seam_id, metrics in unconstrained_c1_metrics.items()
+            },
+            "constrained_c1_continuity": {
+                seam_id: asdict(metrics)
+                for seam_id, metrics in constrained_c1_metrics.items()
+            },
+            "unconstrained_cross_patch_intersections": {
+                f"{pair[0]}|{pair[1]}": asdict(metrics)
+                for pair, metrics in unconstrained_cross_patch_metrics.items()
+            },
+            "constrained_cross_patch_intersections": {
+                f"{pair[0]}|{pair[1]}": asdict(metrics)
+                for pair, metrics in constrained_cross_patch_metrics.items()
+            },
         })
 
     print(json.dumps({
@@ -225,9 +305,10 @@ def main() -> int:
             "VLM lifting plane is excluded from the canonical morph patch set."
         ),
         "warning": (
-            "Non-adjacent self-intersections are checked within each patch, "
-            "but intersections between distinct patches, full-thickness OML "
-            "continuity, and aerodynamic equivalence have not been validated."
+            "Patch-local and cross-patch camber-surface intersections are "
+            "reported, and C1 derivative mismatches are diagnostic only. "
+            "Full-thickness OML continuity and aerodynamic equivalence have "
+            "not been validated."
         ),
     }, indent=2))
     return 0
