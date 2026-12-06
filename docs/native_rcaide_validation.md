@@ -41,6 +41,29 @@ Machine-readable reports and the Python environment snapshot are uploaded as
 the rcaide-native-validation workflow artifact, including when a validation
 step fails.
 
+## Latest observed validation run
+
+The native integration workflow run on 2026-12-06 (run #9, project commit
+f1152eef6b857d23e8c97ea59cdae29f303dc1e7) completed successfully against the
+pinned RCAIDE submodule.
+
+For the current 737/BWB canonical four-patch reference pair:
+
+- Both centerbody-to-outer-wing endpoint seams had zero maximum/RMS gap on
+  both layouts, with zero midpoint-projection correction.
+- The unconstrained seam penalty was zero at alpha = 0, 0.25, 0.5, 0.75,
+  and 1.0.
+- No non-adjacent panel self-intersections were reported within any of the
+  four patches at those five fractions, either before or after seam projection.
+- The native VLM solver completed all five fractions with 912 panels and
+  finite coefficients.
+
+This confirms positional seam closure for the selected VLM camber-surface
+correspondence and the absence of detected within-patch camber-surface
+self-intersections at the sampled fractions. It does not establish tangent
+continuity, cross-patch non-overlap away from the declared seam, full OML
+continuity, or trimmed whole-aircraft aerodynamic equivalence.
+
 ## Run on a workstation
 
 Clone with the pinned submodule and install the upstream package:
@@ -69,6 +92,6 @@ These checks validate native lattice node and field assembly parity for the
 tested reference discretizations. The self-intersection report is patch-local; it does not test intersections
 between distinct patches. These checks do not establish full aircraft
 aerodynamic coefficient parity, physical 737-to-BWB outer-mold-line continuity,
-watertightness, non-adjacent self-intersection freedom, trim feasibility,
+watertightness, cross-patch/OML self-intersection freedom, trim feasibility,
 mission performance, or optimizer convergence. Those require subsequent
 aerodynamic and geometry validation gates.
