@@ -45,3 +45,20 @@ def test_g1_direction_and_c1_scaling_are_reported_separately():
 def test_aircraft_report_validates_seam_mapping_key():
     with pytest.raises(ValueError,match="mapping key"):
         aircraft_seam_tangent_metrics(aircraft(),{"wrong":seam()})
+
+
+def test_nonuniform_mesh_uses_second_order_boundary_derivatives():
+    span_a = np.array([0.0, 0.2, 1.0])
+    span_b = np.array([0.0, 0.7, 1.0])
+    curve = np.array([0.0, 0.5, 1.0])
+    sa, ca = np.meshgrid(span_a, curve, indexing="ij")
+    sb, cb = np.meshgrid(span_b, curve, indexing="ij")
+    points_a = np.stack((sa ** 2, ca, np.zeros_like(sa)), axis=-1)
+    points_b = np.stack((1.0 + 2.0 * sb - sb ** 2, cb, np.zeros_like(sb)), axis=-1)
+    geometry = AircraftGeometry({
+        "a": SurfacePatch("a", "wing", SectionedSurface(span_a, curve, points_a)),
+        "b": SurfacePatch("b", "wing", SectionedSurface(span_b, curve, points_b)),
+    })
+    report = compare_patch_seam_tangents(geometry, seam())
+    assert report.is_c1_compatible
+    assert report.maximum_derivative_mismatch == pytest.approx(0.0, abs=1.0e-12)
