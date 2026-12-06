@@ -42,6 +42,9 @@ from .geometry.quality import (
     surface_quality_metrics,
 )
 from .geometry.tangents import (
+    aircraft_seam_tangent_residuals,
+    morphed_aircraft_seam_tangent_penalty,
+    seam_tangent_penalty,
     SeamTangentMetrics,
     aircraft_seam_tangent_metrics,
     assert_aircraft_seam_tangents_compatible,
@@ -77,6 +80,7 @@ __all__ = [
     "aircraft_seam_residuals",
     "aircraft_seam_metrics",
     "aircraft_seam_tangent_metrics",
+    "aircraft_seam_tangent_residuals",
     "assert_aircraft_quality",
     "assert_aircraft_seams_closed",
     "assert_aircraft_seam_tangents_compatible",
@@ -92,6 +96,7 @@ __all__ = [
     "morphed_aircraft_quality_metrics",
     "morphed_aircraft_intersection_report",
     "morphed_aircraft_seam_metrics",
+    "morphed_aircraft_seam_tangent_penalty",
     "morph_section_points",
     "morph_surfaces",
     "partition_sectioned_surface",
@@ -102,6 +107,7 @@ __all__ = [
     "seam_constraint_correction_metrics",
     "seam_constraint_penalty",
     "surface_quality_metrics",
+    "seam_tangent_penalty",
     "uniform_parameter_grid",
     "validate_morph_parameter",
 ]
