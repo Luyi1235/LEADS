@@ -229,3 +229,24 @@ def test_c1_tangent_projection_supports_jax_gradients():
     gradient = jax.grad(objective)(0.5)
     assert jnp.isfinite(value)
     assert jnp.isfinite(gradient)
+
+
+def test_tangent_projection_requires_an_interior_sample_row():
+    span = np.array([0.0, 1.0])
+    curve = np.linspace(0.0, 1.0, 5)
+    span_mesh, curve_mesh = np.meshgrid(span, curve, indexing="ij")
+    a_points = np.stack((span_mesh, curve_mesh, np.zeros_like(span_mesh)), axis=-1)
+    b_points = np.stack((1.0 + span_mesh, curve_mesh, np.zeros_like(span_mesh)), axis=-1)
+    geometry = AircraftGeometry(
+        {
+            "a": SurfacePatch("a", "body", SectionedSurface(span, curve, a_points)),
+            "b": SurfacePatch("b", "wing", SectionedSurface(span, curve, b_points)),
+        }
+    )
+    seams = {"ab": PatchSeam("ab", "a", "span_end", "b", "span_start")}
+    points = {
+        key: patch.surface.points
+        for key, patch in geometry.patches.items()
+    }
+    with pytest.raises(ValueError, match="at least three spanwise samples"):
+        constrain_aircraft_seam_tangents(points, geometry, seams)
