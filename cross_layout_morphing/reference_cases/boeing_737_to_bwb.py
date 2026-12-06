@@ -270,7 +270,7 @@ def build_737_bwb_seam_map(
     if not 0.0 < cutoff < 1.0:
         raise ValueError("The selected normalized seam cutoff must lie in (0, 1).")
 
-    return {
+    seams = {
         f"centerbody_outer_wing_{side}": PatchSeam(
             seam_id=f"centerbody_outer_wing_{side}",
             patch_a=f"centerbody:{side}",
@@ -282,4 +282,16 @@ def build_737_bwb_seam_map(
         )
         for side in ("positive", "negative")
     }
+    # The two half-centerbody camber sheets meet along the aircraft symmetry
+    # plane. This is a positional/topological join, not a required C1 join:
+    # the fuselage/wing-root region may contain a physical crease.
+    seams["centerbody_symmetry"] = PatchSeam(
+        seam_id="centerbody_symmetry",
+        patch_a="centerbody:positive",
+        edge_a="span_start",
+        patch_b="centerbody:negative",
+        edge_b="span_start",
+        c1_required=False,
+    )
+    return seams
 
