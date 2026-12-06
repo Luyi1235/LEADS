@@ -488,7 +488,8 @@ def _triangle_intersection(
             tolerance * edge_scale,
         )
         area = _polygon_area_2d(clipped)
-        if area > tolerance * tolerance:
+        area_tolerance = tolerance * edge_scale
+        if area > area_tolerance:
             points_3d = []
             for point_2d in clipped:
                 point_3d = np.zeros(3, dtype=float)
