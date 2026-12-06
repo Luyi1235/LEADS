@@ -405,6 +405,14 @@ def _interior_adjustment_nodes(
     edge: str,
 ) -> set[tuple[int, int]]:
     n_span, n_curve = shape[:2]
+    if edge.startswith("span_") and n_span < 3:
+        raise ValueError(
+            "C1 tangent projection requires at least three spanwise samples."
+        )
+    if edge.startswith("curve_") and n_curve < 3:
+        raise ValueError(
+            "C1 tangent projection requires at least three curve samples."
+        )
     if edge == "span_start":
         return {(1, j) for j in range(n_curve)}
     if edge == "span_end":
