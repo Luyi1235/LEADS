@@ -104,6 +104,7 @@ def main() -> int:
     parser.add_argument("--speed-of-sound", type=float, default=340.0)
     parser.add_argument("--morph-fractions", type=float, nargs="+",
                         default=[0.0, 0.25, 0.5, 0.75, 1.0])
+    parser.add_argument("--fairing-width", type=float, default=0.35)
     args = parser.parse_args()
 
     if args.n_spanwise_panels < 1 or args.n_chordwise_panels < 1:
@@ -135,7 +136,15 @@ def main() -> int:
     from RCAIDE.Library.Methods.Geometry.Planform.wing_planform import wing_planform
     from RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.VLM import VLM
     from cross_layout_morphing.geometry.aircraft import morph_aircraft_points
-    from cross_layout_morphing.geometry.continuity import c1_constrained_morph_points
+    from cross_layout_morphing.geometry.continuity import (
+        c1_constrained_morph_points, aircraft_seam_continuity_metrics,
+    )
+    from cross_layout_morphing.geometry.fairing import endpoint_preserving_faired_morph_points
+    from cross_layout_morphing.geometry.aircraft import AircraftGeometry, SurfacePatch
+    from cross_layout_morphing.geometry.sections import SectionedSurface
+    from cross_layout_morphing.geometry.quality import assert_aircraft_quality, assert_aircraft_seams_closed
+    from cross_layout_morphing.geometry.intersections import assert_no_aircraft_self_intersections
+    from cross_layout_morphing.geometry.patch_intersections import assert_no_cross_patch_intersections
     from cross_layout_morphing.reference_cases import (
         build_737_bwb_patch_seams,
         build_737_bwb_reference_pair,
@@ -186,11 +195,29 @@ def main() -> int:
             for patch_id in aircraft_737.patch_ids
         )
 
+        faired_points = endpoint_preserving_faired_morph_points(
+            aircraft_737, aircraft_bwb, seams, alpha_value, width=args.fairing_width
+        )
         variants = {}
         for variant, point_arrays in (
             ("linear", linear_points),
             ("c1_constrained", c1_points),
+            ("endpoint_preserving_fairing", faired_points),
         ):
+            candidate = AircraftGeometry({
+                key: SurfacePatch(
+                    patch_id=key, role=patch.role, parent_id=patch.parent_id,
+                    surface=SectionedSurface(
+                        patch.surface.span_eta, patch.surface.curve_eta, point_arrays[key]
+                    ),
+                )
+                for key, patch in aircraft_737.patches.items()
+            })
+            assert_aircraft_quality(candidate)
+            assert_aircraft_seams_closed(candidate, seams)
+            assert_no_aircraft_self_intersections(candidate)
+            assert_no_cross_patch_intersections(candidate, seams=seams)
+            continuity = aircraft_seam_continuity_metrics(candidate, seams)
             geometry, vd = _solver_geometry(
                 Data, aircraft_737, point_arrays,
                 vehicle_737, vehicle_bwb, alpha_value,
@@ -219,6 +246,19 @@ def main() -> int:
                 "panel_count": int(vd.n_cp),
                 "lifting_patch_count": int(vd.n_w),
                 "coefficients": coefficients,
+                "lift_area_m2": geometry.reference_area * coefficients["CLift"],
+                "induced_drag_area_m2": geometry.reference_area * coefficients["CDrag_induced"],
+                "geometry_diagnostics": {
+                    "maximum_displacement_m": max(
+                        float(np.max(np.linalg.norm(point_arrays[k]-linear_points[k], axis=-1)))
+                        for k in candidate.patch_ids
+                    ),
+                    "maximum_cross_relative_mismatch": max(
+                        m.maximum_cross_relative_mismatch for m in continuity.values()
+                    ),
+                    "c1_screen_passed": all(m.is_c1 for m in continuity.values()),
+                    "geometry_checks_passed": True,
+                },
             }
         reports.append({
             "morph_fraction": alpha_value,
@@ -228,6 +268,7 @@ def main() -> int:
 
     print(json.dumps({
         "solver": "pinned RCAIDE native VLM",
+        "fairing_width": args.fairing_width,
         "vehicle_pair": {
             "from": getattr(vehicle_737, "tag", "737"),
             "to": getattr(vehicle_bwb, "tag", "BWB"),
@@ -250,8 +291,8 @@ def main() -> int:
         "results": reports,
         "passed": len(reports) == len(fractions),
         "interpretation": (
-            "Both the raw linear morph and a C1 tangent-projected candidate are "
-            "solved at each requested fraction. Coefficient changes are a "
+            "Linear, local C1-projected and endpoint-preserving faired candidates "
+            "are solved at each requested fraction. Coefficient changes are a "
             "sensitivity comparison for this four-patch camber-surface model; "
             "they do not establish whole-aircraft aerodynamic equivalence, "
             "physical OML validity or a trimmed flight condition."
