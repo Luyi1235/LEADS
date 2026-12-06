@@ -131,6 +131,14 @@ jobs:
             --body-cutoff-tag fuselage_section_3 --project-c1 \
             | tee validation-results/morphed-vlm-737-bwb-fuselage-section-3-c1-projected.json
 
+      - name: Verify JAX gradients through native RCAIDE VLM
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_native_vlm_jax_gradient.py \
+            --body-cutoff-tag fuselage_section_3 \
+            | tee validation-results/native-vlm-jax-gradient.json
+
       - name: Upload native validation reports
         if: always()
         uses: actions/upload-artifact@v4
