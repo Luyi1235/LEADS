@@ -544,10 +544,10 @@ def project_aircraft_seam_tangents(
                 transverse_count = surface.points.shape[0]
             else:
                 transverse_count = surface.points.shape[1]
-            if transverse_count < 3:
+            if transverse_count < 4:
                 raise ValueError(
-                    f"Patch {patch_id!r} needs at least three stations normal "
-                    f"to seam {seam.seam_id!r}."
+                    f"Patch {patch_id!r} needs at least four stations normal "
+                    f"to seam {seam.seam_id!r} for a two-layer C1 projection."
                 )
             nodes = (
                 _edge_layer_node_indices(surface.points.shape, edge, 1)
