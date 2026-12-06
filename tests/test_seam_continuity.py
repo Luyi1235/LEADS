@@ -250,3 +250,53 @@ def test_tangent_projection_requires_an_interior_sample_row():
     }
     with pytest.raises(ValueError, match="at least three spanwise samples"):
         constrain_aircraft_seam_tangents(points, geometry, seams)
+
+
+def test_distributed_fairing_preserves_endpoints_and_closes_midpoint_derivative():
+    from cross_layout_morphing.geometry.fairing import endpoint_preserving_faired_morph_points
+
+    a, seams = make_pair()
+    b, _ = make_pair(z_slope=0.4)
+    for alpha, endpoint in ((0.0, a), (1.0, b)):
+        points = endpoint_preserving_faired_morph_points(a, b, seams, alpha, width=0.8)
+        for key in endpoint.patch_ids:
+            np.testing.assert_array_equal(points[key], endpoint.patches[key].surface.points)
+    midpoint = endpoint_preserving_faired_morph_points(a, b, seams, 0.5, width=0.8)
+    metrics = aircraft_seam_continuity_metrics(geometry_with_points(a, midpoint), seams)["ab"]
+    assert metrics.is_c0 and metrics.is_c1
+    assert metrics.maximum_cross_relative_mismatch < 1e-12
+    raw = 0.5 * (a.patches["b"].surface.points + b.patches["b"].surface.points)
+    moved = np.max(np.abs(midpoint["b"] - raw), axis=(1, 2))
+    assert np.count_nonzero(moved > 1e-12) >= 2
+    np.testing.assert_array_equal(midpoint["b"][0], raw[0])
+    np.testing.assert_array_equal(midpoint["b"][-1], raw[-1])
+
+
+def test_fairing_partial_strength_scales_residual_and_reversed_edge():
+    from cross_layout_morphing.geometry.fairing import fair_aircraft_seam_tangents
+
+    geometry, seams = make_pair(z_slope=0.4, reverse_curve=True)
+    points = {key: patch.surface.points for key, patch in geometry.patches.items()}
+    before = aircraft_seam_continuity_residuals(points, geometry, seams)["ab"]["cross"]
+    after = fair_aircraft_seam_tangents(points, geometry, seams, width=0.8, strength=0.25)
+    residual = aircraft_seam_continuity_residuals(after, geometry, seams)["ab"]["cross"]
+    np.testing.assert_allclose(residual, 0.75 * before, atol=1e-12)
+    with pytest.raises(ValueError, match="two interior samples"):
+        fair_aircraft_seam_tangents(points, geometry, seams, width=0.1)
+
+
+def test_fairing_jax_endpoint_derivatives():
+    from cross_layout_morphing.geometry.fairing import endpoint_preserving_faired_morph_points
+    jax = pytest.importorskip("jax")
+    jnp = pytest.importorskip("jax.numpy")
+    a, seams = make_pair()
+    b, _ = make_pair(z_slope=0.4)
+
+    def objective(alpha):
+        points = endpoint_preserving_faired_morph_points(a, b, seams, alpha, width=0.8, xp=jnp)
+        return jnp.sum(points["b"])
+
+    expected = float(np.sum(b.patches["b"].surface.points - a.patches["b"].surface.points))
+    for alpha in (0.0, 1.0):
+        np.testing.assert_allclose(float(jax.grad(objective)(alpha)), expected, rtol=1e-5)
+    assert np.isfinite(float(jax.jit(jax.grad(objective))(0.4)))
