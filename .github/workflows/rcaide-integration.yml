@@ -123,6 +123,14 @@ jobs:
           python scripts/validate_morphed_737_bwb_vlm.py --body-cutoff-tag fuselage_section_3 \
             | tee validation-results/morphed-vlm-737-bwb-fuselage-section-3.json
 
+      - name: Run native VLM on C1-projected fuselage-section cutoff
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_morphed_737_bwb_vlm.py \
+            --body-cutoff-tag fuselage_section_3 --project-c1 \
+            | tee validation-results/morphed-vlm-737-bwb-fuselage-section-3-c1-projected.json
+
       - name: Upload native validation reports
         if: always()
         uses: actions/upload-artifact@v4
