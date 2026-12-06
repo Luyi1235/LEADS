@@ -223,3 +223,42 @@ candidate. It is not yet proof of physical aerodynamic equivalence: the
 reference area and lifting-surface topology vary along the morph, and the
 analysis still excludes the fuselage body-lift plane, tails, trim, viscous
 drag, structural effects and full-thickness OML.
+
+
+## Native VLM gradient verification (including C1 projection)
+
+The pinned RCAIDE subsonic VLM is differentiable with respect to the sectioned
+morph geometry through its JAX array-namespace path. The dedicated integration
+script verifies gradients at alpha=0.5 against central finite differences
+with an 80-panel lattice and C0 seam closure.
+
+With C0 projection only, relative gradient errors were:
+
+| Coefficient | Relative JAX/finite-difference error |
+|---|---:|
+| CLift | 1.213e-6 |
+| CDrag_induced | 1.544e-6 |
+| CM | 2.590e-7 |
+
+The same test was repeated with the minimum-displacement C1 projection active
+and the transverse derivative scales evaluated dynamically as a function of
+the morph fraction. The relative errors remained:
+
+| Coefficient | Relative JAX/finite-difference error |
+|---|---:|
+| CLift | 1.214e-6 |
+| CDrag_induced | 1.542e-6 |
+| CM | 2.601e-7 |
+
+The scalar objective path through MorphOptimizationProblem and the reusable
+NativeRCAIDEVLMObjective adapter also matched central finite differences
+(1.214e-6 relative error for the CLift objective in the C1-projected case).
+This validates the following chain for the tested subsonic, fixed-topology
+wing/centerbody model:
+
+morph fraction -> C0/C1 seam treatment -> sectioned VLM distribution ->
+native RCAIDE VLM -> aerodynamic scalar -> JAX gradient.
+
+The test does not cover supersonic flow, rotor-wake coupling, the 737 fuselage
+body-lift plane, tails, trim, viscous/profile drag, or Mission integration.
+The native VLM's supersonic induced-velocity path remains NumPy-only.
