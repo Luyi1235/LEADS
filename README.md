@@ -68,6 +68,7 @@ Implemented on feature/cross-layout-morphing:
 - JAX-compatible seam residual vectors and a nondimensional mean-squared penalty for use in gradient-based objectives.
 - Sectioned multi-patch to RCAIDE VLM lattice assembly with fixed panel topology, case batching, and JAX-differentiable lattice fields.
 - Per-patch degeneracy checks at endpoint and intermediate morph states.
+- Host-side non-adjacent panel self-intersection checks for each patch, including intermediate morph fractions; these are camber-surface checks, not full OML certification.
 - GitHub Actions CI with NumPy and JAX tests.
 - Dedicated native RCAIDE integration workflow that checks out the pinned upstream submodule, runs 737/BWB wing and fuselage node checks plus VLM field parity, and archives machine-readable reports.
 - Pinned native RCAIDE wing/fuselage node parity and 737/BWB wing VLM solver-input field/topology parity have passed at the current reference discretization.
@@ -76,9 +77,9 @@ Implemented on feature/cross-layout-morphing:
 Still pending:
 
 - Re-run the corrected 737/BWB reference-pair seam gate and confirm endpoint closure without geometric projection.
-- Verify full morph-to-VLM aerodynamic coefficients with the native RCAIDE solver.
+- Expand native VLM validation beyond the current four-patch wing/centerbody case to include tails, an appropriate body-lift model, and matched-lift or trimmed conditions.
 - Validate non-adjacent self-intersection and full-thickness OML continuity; current seam closure applies only to VLM camber-line edges.
 - Run the updated 737/BWB preparation script in the pinned RCAIDE environment and review its seam-gap, nondimensional penalty, and endpoint-correction reports before accepting the projection.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
-- Add non-adjacent self-intersection checks and full OML surface import.
+- Add full-thickness OML surface import and cross-patch intersection/watertightness checks.
 - Complete aerodynamic coefficient validation, Mission integration, and optimizer integration.
