@@ -43,6 +43,9 @@ linearly morphed coordinates; it does not enforce closure.
   seam_continuity_penalty is differentiable when supplied with jax.numpy.
 - morphed_aircraft_seam_continuity_metrics evaluates the derivative match at a
   host-side intermediate morph fraction.
+- The same report includes oriented tangent-plane G1 diagnostics through
+  is_g1, maximum_tangent_plane_angle_deg, and
+  degenerate_tangent_sample_count. The default G1 screening angle is 2 degrees.
 
 The along-seam derivative is taken with respect to the common normalized seam
 parameter. The cross-seam derivative is oriented from patch A toward the seam
@@ -61,6 +64,11 @@ C1-required seam; it is not a global fairing method. It rejects overlapping
 interior correction rows so its result does not depend on seam ordering.
 Always re-run panel-quality, self-intersection, cross-patch, and aerodynamic
 checks after applying it.
+
+C1 compares the parameterized first-derivative vectors and is stricter than
+G1. G1 compares the tangent planes and is useful when the parameter speeds
+differ but the surface directions agree. Degenerate tangent bases are reported
+separately and cannot pass the G1 gate.
 
 The C1 gate also requires C0 positional closure using a separate, much
 tighter position-relative tolerance (default 1e-8). The default 5% relative
