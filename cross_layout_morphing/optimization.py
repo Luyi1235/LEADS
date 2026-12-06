@@ -129,8 +129,8 @@ class MorphOptimizationProblem:
         for seam_id, seam in seam_map.items():
             if not isinstance(seam, PatchSeam) or seam_id != seam.seam_id:
                 raise ValueError("seams must map each seam ID to its matching PatchSeam.")
-        if (enforce_c0 or project_c1) and not seam_map:
-            raise ValueError("Seam enforcement requires at least one declared seam.")
+        if project_c1 and not seam_map:
+            raise ValueError("C1 projection requires at least one declared seam.")
         if project_c1 and not any(seam.c1_required for seam in seam_map.values()):
             raise ValueError("project_c1 requires at least one C1-required seam.")
 
@@ -238,7 +238,7 @@ class MorphOptimizationProblem:
             final = project_aircraft_seam_tangents(
                 raw, self.aircraft_a, self.seams, xp=xp
             )
-        elif self.enforce_c0:
+        elif self.enforce_c0 and self.seams:
             final = constrain_aircraft_seams(
                 raw, self.aircraft_a, self.seams, xp=xp
             )
