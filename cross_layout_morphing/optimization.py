@@ -88,6 +88,7 @@ class MorphOptimizationProblem:
         aerodynamic_objective: ArrayObjective,
         *,
         seams: Mapping[str, PatchSeam] | None = None,
+        seam_scale_provider: Callable[[Any, Any], Mapping[str, tuple[Any, Any]]] | None = None,
         shape_modes: Mapping[str, Any] | None = None,
         initial_alpha: float = 0.5,
         alpha_bounds: tuple[float, float] = (0.0, 1.0),
@@ -135,6 +136,8 @@ class MorphOptimizationProblem:
             raise ValueError("C1 projection requires at least one declared seam.")
         if project_c1 and not any(seam.c1_required for seam in seam_map.values()):
             raise ValueError("project_c1 requires at least one C1-required seam.")
+        if seam_scale_provider is not None and not callable(seam_scale_provider):
+            raise TypeError("seam_scale_provider must be callable or None.")
 
         if shape_modes is None:
             basis = {
@@ -188,6 +191,7 @@ class MorphOptimizationProblem:
         self.aircraft_b = aircraft_b
         self.aerodynamic_objective = aerodynamic_objective
         self.seams = seam_map
+        self.seam_scale_provider = seam_scale_provider
         self.shape_modes = basis
         self.n_modes = n_modes
         self.n_cases = int(n_cases)
@@ -236,9 +240,14 @@ class MorphOptimizationProblem:
                 for patch_id in self.aircraft_a.patch_ids
             }
 
+        transverse_scales = (
+            self.seam_scale_provider(alpha, xp)
+            if self.seam_scale_provider is not None else None
+        )
         if self.project_c1:
             final = project_aircraft_seam_tangents(
-                raw, self.aircraft_a, self.seams, xp=xp
+                raw, self.aircraft_a, self.seams, xp=xp,
+                transverse_scales=transverse_scales,
             )
         elif self.enforce_c0 and self.seams:
             final = constrain_aircraft_seams(
@@ -271,6 +280,10 @@ class MorphOptimizationProblem:
             seam_id: seam for seam_id, seam in self.seams.items()
             if seam.c1_required
         }
+        transverse_scales = (
+            self.seam_scale_provider(vector[0], xp)
+            if self.seam_scale_provider is not None else None
+        )
         c1_penalty = (
             seam_tangent_penalty(
                 final_points, self.aircraft_a, required_c1,
