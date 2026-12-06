@@ -193,6 +193,16 @@ def main() -> int:
     if not np.isfinite(characteristic_length) or characteristic_length <= 0.0:
         raise ValueError("The reference pair has an invalid characteristic length.")
 
+    def camber_surface_area(surface):
+        points = surface.points
+        p00 = points[:-1, :-1, :]
+        p10 = points[1:, :-1, :]
+        p11 = points[1:, 1:, :]
+        p01 = points[:-1, 1:, :]
+        area_1 = np.linalg.norm(np.cross(p10 - p00, p11 - p00), axis=-1)
+        area_2 = np.linalg.norm(np.cross(p11 - p00, p01 - p00), axis=-1)
+        return float(0.5 * np.sum(area_1 + area_2))
+
     cutoff_candidate_scan = None
     if args.scan_bwb_cutoffs:
         cutoff_candidate_scan = []
@@ -252,6 +262,17 @@ def main() -> int:
                     required_seams,
                     length_scale=candidate_scale,
                 ))
+                centerbody_area = sum(
+                    camber_surface_area(candidate_geometry.patches[patch_id].surface)
+                    for patch_id in candidate_geometry.patch_ids
+                    if patch_id.startswith("centerbody:")
+                )
+                outer_wing_area = sum(
+                    camber_surface_area(candidate_geometry.patches[patch_id].surface)
+                    for patch_id in candidate_geometry.patch_ids
+                    if patch_id.startswith("outer_wing:")
+                )
+                total_camber_area = centerbody_area + outer_wing_area
                 cutoff_candidate_scan.append({
                     "segment_tag": candidate.segment_tag,
                     "eta": candidate.eta,
@@ -267,6 +288,14 @@ def main() -> int:
                         item.is_c1_compatible for item in tangent_report.values()
                     ),
                     "nondimensional_c1_penalty": candidate_penalty,
+                    "centerbody_camber_area_fraction": (
+                        centerbody_area / total_camber_area
+                        if total_camber_area > 0.0 else 0.0
+                    ),
+                    "outer_wing_camber_area_fraction": (
+                        outer_wing_area / total_camber_area
+                        if total_camber_area > 0.0 else 0.0
+                    ),
                     "maximum_seam_gap": max(
                         item.maximum_gap for item in seam_report.values()
                     ),
