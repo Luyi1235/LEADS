@@ -144,7 +144,7 @@ def _validated_seams(
             previous = touched_nodes.setdefault(patch_id, set())
             if previous.intersection(nodes):
                 raise ValueError(
-                    f"Seam {seam_id!r} shares boundary nodes with another "
+                    f"Seam {seam_id!r} has shared boundary nodes with another "
                     f"constraint on patch {patch_id!r}; combine the constraints "
                     "or resolve the shared corner explicitly."
                 )
