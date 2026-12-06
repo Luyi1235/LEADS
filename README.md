@@ -70,7 +70,7 @@ Implemented on feature/c1-seam-continuity:
 - Per-patch degeneracy checks at endpoint and intermediate morph states.
 - Cutoff-aware C1/G1 seam tangent diagnostics using second-order one-sided finite differences, including the native 737/BWB reference seam parameter scales.
 - JAX-differentiable, nondimensional C1 seam residuals and penalty terms for use in gradient-based geometry objectives.
-- A minimum-displacement, JAX-compatible discrete C1 seam projection with correction metrics, overlap guards, and post-projection intersection checks.
+- A minimum-displacement, JAX-compatible discrete C1 seam projection with correction metrics, overlap guards, post-projection intersection checks, and alpha-dependent transverse scales for moving 737/BWB cutoffs.
 - A bounded JAX/Adam optimization interface combining cross-layout morph fraction, optional low-order shape modes, VLM lattice fields, seam penalties/projections, and geometric regularization.
 - A native RCAIDE VLM objective bridge that keeps reference area/span/chord and center of gravity in the active array namespace, enabling subsonic geometry gradients through the pinned VLM solver.
 - Non-adjacent self- and cross-patch triangle intersection screening with AABB broad phase, coplanar overlap detection, seam-topology contact filtering, and intermediate-morph evaluation.
