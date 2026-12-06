@@ -433,6 +433,22 @@ def _replace_edge_layer(
     return output
 
 
+def _edge_boundary_node_indices(
+    shape: tuple[int, ...],
+    edge: str,
+) -> set[tuple[int, int]]:
+    n_span, n_curve = shape[:2]
+    if edge == "span_start":
+        return {(0, j) for j in range(n_curve)}
+    if edge == "span_end":
+        return {(n_span - 1, j) for j in range(n_curve)}
+    if edge == "curve_start":
+        return {(i, 0) for i in range(n_span)}
+    if edge == "curve_end":
+        return {(i, n_curve - 1) for i in range(n_span)}
+    raise ValueError("Invalid patch seam edge.")
+
+
 def _edge_layer_node_indices(
     shape: tuple[int, ...],
     edge: str,
@@ -503,6 +519,18 @@ def project_aircraft_seam_tangents(
     )
     validated = _validated_seams(geometry, seams)
 
+    declared_boundaries: dict[str, set[tuple[int, int]]] = {}
+    for seam in validated:
+        for patch_id, edge in (
+            (seam.patch_a, seam.edge_a),
+            (seam.patch_b, seam.edge_b),
+        ):
+            declared_boundaries.setdefault(patch_id, set()).update(
+                _edge_boundary_node_indices(
+                    geometry.patches[patch_id].surface.points.shape, edge
+                )
+            )
+
     touched_bands: dict[str, set[tuple[int, int]]] = {}
     for seam in validated:
         if not seam.c1_required:
@@ -519,12 +547,17 @@ def project_aircraft_seam_tangents(
             if transverse_count < 3:
                 raise ValueError(
                     f"Patch {patch_id!r} needs at least three stations normal "
-                    "to seam {seam.seam_id!r}."
+                    f"to seam {seam.seam_id!r}."
                 )
             nodes = (
                 _edge_layer_node_indices(surface.points.shape, edge, 1)
                 | _edge_layer_node_indices(surface.points.shape, edge, 2)
             )
+            if declared_boundaries.get(patch_id, set()).intersection(nodes):
+                raise ValueError(
+                    f"C1 seam {seam.seam_id!r} correction band intersects "
+                    f"another declared seam boundary on patch {patch_id!r}."
+                )
             previous = touched_bands.setdefault(patch_id, set())
             if previous.intersection(nodes):
                 raise ValueError(
