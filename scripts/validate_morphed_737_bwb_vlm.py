@@ -257,6 +257,14 @@ def main() -> int:
                         m.maximum_cross_relative_mismatch for m in continuity.values()
                     ),
                     "c1_screen_passed": all(m.is_c1 for m in continuity.values()),
+                    "g1_screen_passed": all(m.is_g1 for m in continuity.values()),
+                    "maximum_tangent_plane_angle_deg": max(
+                        (m.maximum_tangent_plane_angle_deg for m in continuity.values()
+                         if m.maximum_tangent_plane_angle_deg is not None), default=None
+                    ),
+                    "degenerate_tangent_samples": sum(
+                        m.degenerate_tangent_sample_count for m in continuity.values()
+                    ),
                     "geometry_checks_passed": True,
                 },
             }
