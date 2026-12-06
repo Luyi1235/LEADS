@@ -337,15 +337,16 @@ def aircraft_seam_tangent_residuals(
                 f"Seam {seam_id!r} must have matching normalized edge grids."
             )
 
-        scale_a, scale_b = (
+        scale_pair = (
             transverse_scales[seam_id]
             if transverse_scales is not None and seam_id in transverse_scales
             else (seam.transverse_scale_a, seam.transverse_scale_b)
         )
-        if not isinstance((scale_a, scale_b), tuple) or len((scale_a, scale_b)) != 2:
+        if not isinstance(scale_pair, (tuple, list)) or len(scale_pair) != 2:
             raise ValueError(
                 f"transverse_scales[{seam_id!r}] must be a (scale_a, scale_b) pair."
             )
+        scale_a, scale_b = scale_pair
         derivative_a = _array_inward_derivative(
             arrays[seam.patch_a],
             surface_a,
