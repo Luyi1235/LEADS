@@ -63,6 +63,11 @@ from .geometry.quality import (
     assert_surface_quality,
     surface_quality_metrics,
 )
+from .optimization import (
+    VLMFlightCondition,
+    evaluate_cross_layout_vlm,
+    maximize_morph_lift_to_induced_drag,
+)
 from .geometry.sections import (
     SectionedSurface,
     assert_compatible_surfaces,
@@ -133,5 +138,8 @@ __all__ = [
     "surface_self_intersection_metrics",
     "seam_continuity_penalty",
     "uniform_parameter_grid",
+    "VLMFlightCondition",
+    "evaluate_cross_layout_vlm",
+    "maximize_morph_lift_to_induced_drag",
     "validate_morph_parameter",
 ]
