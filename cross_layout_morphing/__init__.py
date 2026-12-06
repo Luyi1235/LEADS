@@ -21,6 +21,12 @@ from .geometry.correspondence import (
     PatchSource,
     build_corresponding_aircraft_pair,
 )
+from .geometry.intersections import (
+    AircraftIntersectionReport,
+    TriangleIntersection,
+    aircraft_intersection_report,
+    morphed_aircraft_intersection_report,
+)
 from .geometry.quality import (
     PatchSeam,
     SeamQualityMetrics,
@@ -55,16 +61,19 @@ from .geometry.sections import (
 
 __all__ = [
     "AircraftGeometry",
+    "AircraftIntersectionReport",
     "PatchCorrespondence",
     "PatchSeam",
     "PatchSource",
     "SectionedSurface",
     "SurfacePatch",
+    "TriangleIntersection",
     "SeamCorrectionMetrics",
     "SeamQualityMetrics",
     "SeamTangentMetrics",
     "SurfaceQualityMetrics",
     "aircraft_quality_metrics",
+    "aircraft_intersection_report",
     "aircraft_seam_residuals",
     "aircraft_seam_metrics",
     "aircraft_seam_tangent_metrics",
@@ -81,6 +90,7 @@ __all__ = [
     "morph_aircraft_points",
     "morphed_aircraft_seam_penalty",
     "morphed_aircraft_quality_metrics",
+    "morphed_aircraft_intersection_report",
     "morphed_aircraft_seam_metrics",
     "morph_section_points",
     "morph_surfaces",
