@@ -27,7 +27,8 @@ feature/** branches and can also be started manually from the Actions page.
    the sampled panel grid while RCAIDE uses the exact segmented planform.
 4. prepare_737_bwb_morph_pair.py records the provisional patch inventory,
    endpoint seam gaps, endpoint projection corrections, intermediate seam
-   penalties, and patch-quality metrics.
+   penalties, patch-quality metrics, and non-adjacent self-intersections within
+   each canonical patch before and after seam projection.
 
 The native auxiliary CS field is reported diagnostically but is not a gating
 solver input: the pinned RCAIDE generator currently forms it with
@@ -65,7 +66,8 @@ topology report; do not loosen tolerances merely to obtain a green result.
 ## What this does not establish
 
 These checks validate native lattice node and field assembly parity for the
-tested reference discretizations. They do not establish full aircraft
+tested reference discretizations. The self-intersection report is patch-local; it does not test intersections
+between distinct patches. These checks do not establish full aircraft
 aerodynamic coefficient parity, physical 737-to-BWB outer-mold-line continuity,
 watertightness, non-adjacent self-intersection freedom, trim feasibility,
 mission performance, or optimizer convergence. Those require subsequent
