@@ -57,6 +57,7 @@ does not by itself establish complete-aircraft aerodynamic equivalence.
     python -m pip install -e ".[test,jax]"
     python scripts/prepare_737_bwb_morph_pair.py
     python scripts/prepare_737_bwb_morph_pair.py --body-cutoff-tag Fuel_Wall
+python scripts/prepare_737_bwb_morph_pair.py --scan-bwb-cutoffs
 
 The script prints derived cutoffs, patch IDs, point-array shapes and
 coordinate bounds, endpoint seam gaps and correction magnitudes, plus
@@ -148,3 +149,10 @@ The native VLM morph run produced finite solutions at all five fractions
 using 912 panels and four wing/centerbody camber patches. It remains a
 limited lifting-surface demonstration: the fuselage body-lift plane, tails,
 trim, viscous drag, and full-aircraft OML are not included.
+
+
+The optional --scan-bwb-cutoffs mode enumerates every interior BWB wing segment
+boundary exposed by the reference vehicle and ranks candidate cuts by maximum
+relative C1 tangent mismatch. Each candidate is also checked for positional
+seam gap, triangle intersections, degenerate panels, and nondimensional C1
+penalty. This is a screening/ranking aid, not an automatic geometry selector.
