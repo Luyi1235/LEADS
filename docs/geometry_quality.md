@@ -56,6 +56,12 @@ and cross-patch intersection exemptions but are excluded from physical C1 join
 diagnostics. Calibrate the scales from the parameterization rather than
 assuming that matching tangent directions alone establishes C1.
 
+The tangent projection changes the first interior sample adjacent to each
+C1-required seam; it is not a global fairing method. It rejects overlapping
+interior correction rows so its result does not depend on seam ordering.
+Always re-run panel-quality, self-intersection, cross-patch, and aerodynamic
+checks after applying it.
+
 The C1 gate also requires C0 positional closure using a separate, much
 tighter position-relative tolerance (default 1e-8). The default 5% relative
 derivative mismatch is a screening threshold, not a universal geometric or
