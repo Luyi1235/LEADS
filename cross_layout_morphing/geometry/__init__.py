@@ -24,6 +24,7 @@ from .continuity import (
     c1_constrained_morph_points,
     constrain_aircraft_seam_tangents,
     morphed_aircraft_seam_continuity_metrics,
+    morphed_aircraft_seam_continuity_penalty,
     seam_continuity_penalty,
 )
 from .patch_intersections import (
@@ -117,6 +118,7 @@ __all__ = [
     "morphed_aircraft_seam_metrics",
     "morphed_aircraft_self_intersection_metrics",
     "morphed_aircraft_seam_continuity_metrics",
+    "morphed_aircraft_seam_continuity_penalty",
     "morphed_aircraft_cross_patch_intersection_metrics",
     "morph_section_points",
     "morph_surfaces",
