@@ -61,19 +61,40 @@ does not by itself establish complete-aircraft aerodynamic equivalence.
 The script prints derived cutoffs, patch IDs, point-array shapes and
 coordinate bounds, endpoint seam gaps and correction magnitudes, plus
 per-patch quality and seam metrics at alpha = 0, 0.25, 0.5, 0.75 and 1.0.
+It also reports endpoint C1/G1 tangent mismatch using cutoff-aware transverse
+scales, and triangle-level self/cross-patch intersection screening at both
+endpoints and each intermediate morph state.
 The source-edge seam gaps should be at numerical zero before any midpoint
-projection is applied. The script does not run the aerodynamic solver or
-write an optimized geometry.
+projection is applied. C1 reports are diagnostics; a failing result is not
+silently repaired. Intersection counts refer to triangulated VLM camber sheets
+and require geometric inspection. The script does not run the aerodynamic
+solver or write an optimized geometry.
 
 ## Important limitations
 
 A closed VLM camber-line seam is necessary but not sufficient for a physical
 aircraft morph. The selected regions still require checks for overlap,
-local orientation, surface normal consistency, self-intersection, panel
-quality, full-thickness OML continuity, and endpoint/intermediate aerodynamic
-coefficients.
+local orientation, surface normal consistency, full-thickness OML continuity,
+and endpoint/intermediate aerodynamic coefficients. The new intersection
+screen detects triangle crossings and coplanar overlap in the current camber
+patches, but it is not a solid collision or watertightness proof.
 
 The 737 fuselage lifting-plane model remains separate and must be included
 explicitly in any full-aircraft aerodynamic comparison where its body-lift
 contribution is required. The current wing-surface reference pair does not
 silently substitute that simplified plane for a physical centerbody skin.
+
+
+## Cutoff-aware seam tangent checks
+
+The reference seam helper uses the normalized source-span cutoff to scale
+inward derivatives. For an inboard interval [0, eta], the local span derivative
+is multiplied by 1/eta; for the outboard interval [eta, 1], it is multiplied
+by 1/(1-eta). This compares both patch derivatives in the same full-wing
+normalized span coordinate. The helper supports 737, BWB, and interpolated
+morph cutoffs.
+
+The derivative estimate uses a three-point one-sided stencil. This reduces
+resolution bias when centerbody and outer-wing patches have different station
+counts, but remains a discrete diagnostic of the VLM camber sheet. It does not
+enforce tangent continuity or establish full OML C1 continuity.
