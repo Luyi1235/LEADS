@@ -311,3 +311,88 @@ def test_vlm_builder_keeps_topology_metadata_numpy_for_rcaide_indexing():
     assert isinstance(distribution.chordwise_breaks, np.ndarray)
     assert isinstance(distribution.XA1, jax.Array)
     assert isinstance(distribution.wing_areas, jax.Array)
+
+
+
+def test_jitted_seam_constrained_vlm_objective_has_finite_gradient():
+    """Exercise the complete geometry -> seam projection -> VLM field path."""
+    from cross_layout_morphing.adapters.sectioned_vlm import (
+        sectioned_aircraft_to_vlm_distribution,
+    )
+    from cross_layout_morphing.geometry.constraints import (
+        seam_constrained_morph_points,
+    )
+    from cross_layout_morphing.geometry.quality import PatchSeam
+
+    span = np.linspace(0.0, 1.0, 4)
+    curve = np.linspace(0.0, 1.0, 5)
+    span_mesh, curve_mesh = np.meshgrid(span, curve, indexing="ij")
+
+    def make_aircraft(gap, sweep, twist):
+        left = np.stack(
+            (sweep * span_mesh + curve_mesh,
+             span_mesh,
+             twist * span_mesh * curve_mesh),
+            axis=-1,
+        )
+        right = np.stack(
+            (1.0 + sweep * span_mesh + curve_mesh + gap,
+             1.0 + span_mesh,
+             twist * span_mesh * curve_mesh),
+            axis=-1,
+        )
+        return AircraftGeometry(
+            {
+                "left": SurfacePatch(
+                    "left", "wing", SectionedSurface(span, curve, left)
+                ),
+                "right": SurfacePatch(
+                    "right", "wing", SectionedSurface(span, curve, right)
+                ),
+            }
+        )
+
+    aircraft_a = make_aircraft(0.04, 0.08, 0.01)
+    aircraft_b = make_aircraft(0.01, 0.16, 0.06)
+    seams = {
+        "center_joint": PatchSeam(
+            "center_joint", "left", "span_end", "right", "span_start"
+        )
+    }
+
+    def objective(alpha):
+        points = seam_constrained_morph_points(
+            aircraft_a, aircraft_b, seams, alpha, xp=jnp
+        )
+        lattice = sectioned_aircraft_to_vlm_distribution(
+            aircraft_a, points, xp=jnp
+        )
+        return (
+            jnp.sum(lattice.XC**2)
+            + 0.2 * jnp.sum(lattice.normals**2)
+            + 0.01 * jnp.sum(lattice.wing_areas)
+        )
+
+    alpha = 0.39
+    automatic = jax.jit(jax.grad(objective))(alpha)
+    step = 1.0e-3
+    finite_difference = (
+        objective(alpha + step) - objective(alpha - step)
+    ) / (2.0 * step)
+    assert np.isfinite(np.asarray(automatic))
+    np.testing.assert_allclose(
+        np.asarray(automatic),
+        np.asarray(finite_difference),
+        rtol=4.0e-3,
+        atol=4.0e-3,
+    )
+
+    points = seam_constrained_morph_points(
+        aircraft_a, aircraft_b, seams, alpha
+    )
+    np.testing.assert_allclose(
+        points["left"][-1],
+        points["right"][0],
+        rtol=0.0,
+        atol=1.0e-14,
+    )
