@@ -54,6 +54,10 @@ def main() -> int:
 
     from cross_layout_morphing.reference_cases import build_737_bwb_reference_pair
     from cross_layout_morphing.geometry.aircraft import AircraftGeometry, SurfacePatch
+    from cross_layout_morphing.geometry.intersections import (
+        aircraft_self_intersection_metrics,
+        morphed_aircraft_self_intersection_metrics,
+    )
     from cross_layout_morphing.geometry.constraints import (
         seam_constrained_morph_points,
         seam_constraint_correction_metrics,
@@ -156,6 +160,9 @@ def main() -> int:
         seam_metrics = morphed_aircraft_seam_metrics(
             aligned_737, aligned_bwb, seams, alpha
         )
+        unconstrained_intersections = morphed_aircraft_self_intersection_metrics(
+            aligned_737, aligned_bwb, alpha
+        )
         seam_penalty = morphed_aircraft_seam_penalty(
             aligned_737,
             aligned_bwb,
@@ -175,6 +182,9 @@ def main() -> int:
         constrained_patch_metrics = aircraft_quality_metrics(
             constrained_geometry
         )
+        constrained_intersections = aircraft_self_intersection_metrics(
+            constrained_geometry
+        )
         morph_quality.append({
             "alpha": alpha,
             "unconstrained_seam_penalty": float(seam_penalty),
@@ -186,6 +196,10 @@ def main() -> int:
                 seam_id: asdict(metrics)
                 for seam_id, metrics in seam_metrics.items()
             },
+            "unconstrained_self_intersections": {
+                patch_id: asdict(metrics)
+                for patch_id, metrics in unconstrained_intersections.items()
+            },
             "constrained_patch_quality": {
                 patch_id: asdict(metrics)
                 for patch_id, metrics in constrained_patch_metrics.items()
@@ -193,6 +207,10 @@ def main() -> int:
             "constrained_seam_quality": {
                 seam_id: asdict(metrics)
                 for seam_id, metrics in constrained_seam_metrics.items()
+            },
+            "constrained_self_intersections": {
+                patch_id: asdict(metrics)
+                for patch_id, metrics in constrained_intersections.items()
             },
         })
 
@@ -207,9 +225,9 @@ def main() -> int:
             "VLM lifting plane is excluded from the canonical morph patch set."
         ),
         "warning": (
-            "The selected VLM patch edges are checked by the reported seam "
-            "metrics, but overlap, non-adjacent self-intersection, full-thickness "
-            "OML continuity and aerodynamic equivalence have not been validated."
+            "Non-adjacent self-intersections are checked within each patch, "
+            "but intersections between distinct patches, full-thickness OML "
+            "continuity, and aerodynamic equivalence have not been validated."
         ),
     }, indent=2))
     return 0
