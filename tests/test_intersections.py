@@ -148,17 +148,22 @@ def test_degenerate_triangles_are_counted_and_skipped():
 
 
 def test_morphed_intersection_report_checks_intermediate_geometry():
-    endpoint_a = make_aircraft(horizontal=make_plane_xy())
+    horizontal = make_plane_xy()
     span, curve = np.meshgrid(
         np.linspace(0.0, 1.0, 2),
-        np.linspace(-0.5, 0.5, 2),
+        np.linspace(0.0, 1.0, 2),
         indexing="ij",
     )
-    crossing = np.stack(
-        (span, np.full_like(span, 0.5), curve),
+    vertical_a = np.stack(
+        (span, np.full_like(span, 0.5), 1.0 + curve),
         axis=-1,
     )
-    endpoint_b = make_aircraft(horizontal=make_plane_xy(), vertical=crossing)
+    vertical_b = np.stack(
+        (span, np.full_like(span, 0.5), -2.0 + curve),
+        axis=-1,
+    )
+    endpoint_a = make_aircraft(horizontal=horizontal, vertical=vertical_a)
+    endpoint_b = make_aircraft(horizontal=horizontal, vertical=vertical_b)
     report = morphed_aircraft_intersection_report(
         endpoint_a, endpoint_b, 0.5
     )
