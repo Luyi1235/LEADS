@@ -52,7 +52,10 @@ def main() -> int:
         for source_wing in source_vehicle.wings:
             wing_planform(source_wing)
 
-    from cross_layout_morphing.reference_cases import build_737_bwb_reference_pair
+    from cross_layout_morphing.reference_cases import (
+        build_737_bwb_reference_pair,
+        build_737_bwb_seam_map,
+    )
     from cross_layout_morphing.geometry.aircraft import AircraftGeometry, SurfacePatch
     from cross_layout_morphing.geometry.constraints import (
         seam_constrained_morph_points,
@@ -67,6 +70,9 @@ def main() -> int:
         morphed_aircraft_seam_metrics,
     )
     from cross_layout_morphing.geometry.sections import SectionedSurface
+    from cross_layout_morphing.geometry.aircraft import morph_aircraft_points
+    from cross_layout_morphing.geometry.tangents import aircraft_seam_tangent_metrics
+    from cross_layout_morphing.geometry.intersections import aircraft_intersection_report
 
     aligned_737, aligned_bwb, metadata = build_737_bwb_reference_pair(
         vehicle_737,
@@ -94,16 +100,10 @@ def main() -> int:
             })
         return result
 
-    seams = {
-        f"centerbody_outer_wing_{side}": PatchSeam(
-            seam_id=f"centerbody_outer_wing_{side}",
-            patch_a=f"centerbody:{side}",
-            edge_a="span_end",
-            patch_b=f"outer_wing:{side}",
-            edge_b="span_start",
-        )
-        for side in ("positive", "negative")
-    }
+    seams_737 = build_737_bwb_seam_map(metadata, layout="737")
+    seams_bwb = build_737_bwb_seam_map(metadata, layout="BWB")
+    # Positional seam operations are independent of the transverse scale.
+    seams = seams_737
 
     def geometry_with_points(reference, point_arrays, name):
         patches = {}
@@ -121,6 +121,42 @@ def main() -> int:
                 parent_id=source.parent_id,
             )
         return AircraftGeometry(patches, name=name)
+
+    def intersection_summary(report):
+        return {
+            "intersection_count": report.intersection_count,
+            "self_intersection_count": report.self_intersection_count,
+            "cross_patch_intersection_count": report.cross_patch_intersection_count,
+            "candidate_pair_count": report.candidate_pair_count,
+            "tested_pair_count": report.tested_pair_count,
+            "degenerate_triangle_count": report.degenerate_triangle_count,
+            "sample_intersections": [
+                asdict(item) for item in report.intersections[:10]
+            ],
+        }
+
+    endpoint_tangent_quality = {
+        "737": {
+            seam_id: asdict(metrics)
+            for seam_id, metrics in aircraft_seam_tangent_metrics(
+                aligned_737, seams_737
+            ).items()
+        },
+        "BWB": {
+            seam_id: asdict(metrics)
+            for seam_id, metrics in aircraft_seam_tangent_metrics(
+                aligned_bwb, seams_bwb
+            ).items()
+        },
+    }
+    endpoint_intersection_quality = {
+        "737": intersection_summary(
+            aircraft_intersection_report(aligned_737, seams=seams_737)
+        ),
+        "BWB": intersection_summary(
+            aircraft_intersection_report(aligned_bwb, seams=seams_bwb)
+        ),
+    }
 
     endpoint_corrections = {
         "737": {
@@ -163,6 +199,21 @@ def main() -> int:
             alpha,
             length_scale=characteristic_length,
         )
+        seams_alpha = build_737_bwb_seam_map(
+            metadata, layout="morph", alpha=alpha
+        )
+        unconstrained_points = morph_aircraft_points(
+            aligned_737, aligned_bwb, alpha
+        )
+        unconstrained_geometry = geometry_with_points(
+            aligned_737, unconstrained_points, f"unconstrained_alpha_{alpha:g}"
+        )
+        tangent_metrics = aircraft_seam_tangent_metrics(
+            unconstrained_geometry, seams_alpha
+        )
+        intersection_metrics = aircraft_intersection_report(
+            unconstrained_geometry, seams=seams_alpha
+        )
         constrained_points = seam_constrained_morph_points(
             aligned_737, aligned_bwb, seams, alpha
         )
@@ -186,6 +237,11 @@ def main() -> int:
                 seam_id: asdict(metrics)
                 for seam_id, metrics in seam_metrics.items()
             },
+            "seam_tangent_quality": {
+                seam_id: asdict(metrics)
+                for seam_id, metrics in tangent_metrics.items()
+            },
+            "intersection_quality": intersection_summary(intersection_metrics),
             "constrained_patch_quality": {
                 patch_id: asdict(metrics)
                 for patch_id, metrics in constrained_patch_metrics.items()
@@ -201,6 +257,8 @@ def main() -> int:
         "layout_737": inventory(aligned_737),
         "layout_bwb": inventory(aligned_bwb),
         "endpoint_seam_corrections": endpoint_corrections,
+        "endpoint_seam_tangent_quality": endpoint_tangent_quality,
+        "endpoint_intersection_quality": endpoint_intersection_quality,
         "morph_quality": morph_quality,
         "scope": (
             "Wing/centerbody VLM camber-surface morph. The separate 737 fuselage "
@@ -208,8 +266,9 @@ def main() -> int:
         ),
         "warning": (
             "The selected VLM patch edges are checked by the reported seam "
-            "metrics, but overlap, non-adjacent self-intersection, full-thickness "
-            "OML continuity and aerodynamic equivalence have not been validated."
+            "metrics. Triangle intersection screening is included in this report, "
+            "but full-thickness OML continuity, watertightness and aerodynamic "
+            "equivalence have not been validated."
         ),
     }, indent=2))
     return 0
