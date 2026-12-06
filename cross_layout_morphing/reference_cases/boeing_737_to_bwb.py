@@ -32,6 +32,22 @@ _TAG_TRANSLATION = str.maketrans(
 
 
 @dataclass(frozen=True)
+class BwbCutoffCandidate:
+    """One valid interior BWB wing-segment boundary candidate."""
+
+    segment_tag: str
+    eta: float
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.segment_tag, str) or not self.segment_tag.strip():
+            raise ValueError("segment_tag must be a non-empty string.")
+        value = float(self.eta)
+        if not np.isfinite(value) or not 0.0 < value < 1.0:
+            raise ValueError("eta must be finite and lie in (0, 1).")
+        object.__setattr__(self, "eta", value)
+
+
+@dataclass(frozen=True)
 class ReferencePairMetadata:
     """Derived cut locations and source component tags for the reference pair."""
 
@@ -295,3 +311,43 @@ def build_737_bwb_seam_map(
     )
     return seams
 
+
+
+def list_bwb_cutoff_candidates(
+    vehicle_bwb: Any,
+    *,
+    wing_bwb_tag: str = "main_wing",
+) -> tuple[BwbCutoffCandidate, ...]:
+    """List interior BWB segment boundaries suitable for a centerbody cut.
+
+    Candidates are returned in increasing normalized span order. Segments at
+    eta=0 or eta=1 are excluded because they cannot divide the wing into two
+    non-empty patches.
+    """
+    wing = _find_component(
+        vehicle_bwb.wings,
+        wing_bwb_tag,
+        "BWB wing",
+    )
+    candidates: list[BwbCutoffCandidate] = []
+    for segment in _iter_components(wing.segments):
+        tag = getattr(segment, "tag", None)
+        eta_value = getattr(segment, "percent_span_location", None)
+        if tag is None or eta_value is None:
+            continue
+        eta = float(eta_value)
+        if np.isfinite(eta) and 0.0 < eta < 1.0:
+            candidates.append(
+                BwbCutoffCandidate(
+                    segment_tag=_normalize_tag(str(tag)),
+                    eta=eta,
+                )
+            )
+    if not candidates:
+        raise ValueError(
+            f"BWB wing {wing_bwb_tag!r} has no interior segment cut candidates."
+        )
+    tags = [item.segment_tag for item in candidates]
+    if len(tags) != len(set(tags)):
+        raise ValueError("BWB wing contains duplicate normalized segment tags.")
+    return tuple(sorted(candidates, key=lambda item: item.eta))
