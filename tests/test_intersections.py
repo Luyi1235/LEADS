@@ -4,6 +4,7 @@ import pytest
 from cross_layout_morphing.geometry.aircraft import AircraftGeometry, SurfacePatch
 from cross_layout_morphing.geometry.intersections import (
     aircraft_intersection_report,
+    morphed_aircraft_intersection_report,
 )
 from cross_layout_morphing.geometry.quality import PatchSeam
 from cross_layout_morphing.geometry.sections import SectionedSurface
@@ -144,3 +145,21 @@ def test_degenerate_triangles_are_counted_and_skipped():
         make_aircraft(collapsed=points)
     )
     assert report.degenerate_triangle_count > 0
+
+
+def test_morphed_intersection_report_checks_intermediate_geometry():
+    endpoint_a = make_aircraft(horizontal=make_plane_xy())
+    span, curve = np.meshgrid(
+        np.linspace(0.0, 1.0, 2),
+        np.linspace(-0.5, 0.5, 2),
+        indexing="ij",
+    )
+    crossing = np.stack(
+        (span, np.full_like(span, 0.5), curve),
+        axis=-1,
+    )
+    endpoint_b = make_aircraft(horizontal=make_plane_xy(), vertical=crossing)
+    report = morphed_aircraft_intersection_report(
+        endpoint_a, endpoint_b, 0.5
+    )
+    assert report.cross_patch_intersection_count > 0
