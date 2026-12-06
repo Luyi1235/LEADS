@@ -498,6 +498,7 @@ def project_aircraft_seam_tangents(
     seams: Mapping[str, PatchSeam],
     *,
     xp: Any | None = None,
+    transverse_scales: Mapping[str, tuple[Any, Any]] | None = None,
 ) -> dict[str, Any]:
     """Project declared patch joins onto discrete C1 tangent compatibility.
 
@@ -514,6 +515,14 @@ def project_aircraft_seam_tangents(
     """
     if xp is None:
         xp = np
+    if transverse_scales is not None:
+        if not isinstance(transverse_scales, Mapping):
+            raise TypeError("transverse_scales must be a mapping or None.")
+        unknown_scales = set(transverse_scales) - set(seams)
+        if unknown_scales:
+            raise ValueError(
+                f"transverse_scales contains unknown seam IDs: {sorted(unknown_scales)}"
+            )
     output = constrain_aircraft_seams(
         points, geometry, seams, xp=xp
     )
@@ -589,18 +598,28 @@ def project_aircraft_seam_tangents(
             first_b = first_b[::-1, :]
             second_b = second_b[::-1, :]
 
-        derivative_a = seam.transverse_scale_a * (
+        scale_pair = (
+            transverse_scales[seam.seam_id]
+            if transverse_scales is not None and seam.seam_id in transverse_scales
+            else (seam.transverse_scale_a, seam.transverse_scale_b)
+        )
+        if not isinstance(scale_pair, (tuple, list)) or len(scale_pair) != 2:
+            raise ValueError(
+                f"transverse_scales[{seam.seam_id!r}] must be a (scale_a, scale_b) pair."
+            )
+        scale_a, scale_b = scale_pair
+        derivative_a = scale_a * (
             c0a * boundary_a + c1a * first_a + c2a * second_a
         )
-        derivative_b = seam.transverse_scale_b * (
+        derivative_b = scale_b * (
             c0b * boundary_b + c1b * first_b + c2b * second_b
         )
         residual = derivative_a + derivative_b
 
-        weight_a1 = seam.transverse_scale_a * c1a
-        weight_a2 = seam.transverse_scale_a * c2a
-        weight_b1 = seam.transverse_scale_b * c1b
-        weight_b2 = seam.transverse_scale_b * c2b
+        weight_a1 = scale_a * c1a
+        weight_a2 = scale_a * c2a
+        weight_b1 = scale_b * c1b
+        weight_b2 = scale_b * c2b
         denominator = (
             weight_a1 * weight_a1
             + weight_a2 * weight_a2
@@ -656,6 +675,7 @@ def seam_c1_constrained_morph_points(
     alpha: Any,
     *,
     xp: Any | None = None,
+    transverse_scales: Mapping[str, tuple[Any, Any]] | None = None,
 ) -> dict[str, Any]:
     """Morph aligned patches, then project positional and required C1 seams."""
     assert_compatible_aircraft_geometries(aircraft_a, aircraft_b)
@@ -667,6 +687,7 @@ def seam_c1_constrained_morph_points(
         aircraft_a,
         seams,
         xp=xp,
+        transverse_scales=transverse_scales,
     )
 
 
@@ -675,6 +696,8 @@ def seam_tangent_projection_metrics(
     projected_points: Mapping[str, Any],
     geometry: AircraftGeometry,
     seams: Mapping[str, PatchSeam],
+    *,
+    transverse_scales: Mapping[str, tuple[Any, Any]] | None = None,
 ) -> dict[str, SeamTangentProjectionMetrics]:
     """Measure C1 residual reduction and interior-node displacement.
 
@@ -683,10 +706,12 @@ def seam_tangent_projection_metrics(
     projection. Use seam_constraint_correction_metrics separately for C0.
     """
     before = aircraft_seam_tangent_residuals(
-        points, geometry, seams, xp=np
+        points, geometry, seams, xp=np,
+        transverse_scales=transverse_scales,
     )
     after = aircraft_seam_tangent_residuals(
-        projected_points, geometry, seams, xp=np
+        projected_points, geometry, seams, xp=np,
+        transverse_scales=transverse_scales,
     )
     report: dict[str, SeamTangentProjectionMetrics] = {}
     for seam_id in sorted(before):
