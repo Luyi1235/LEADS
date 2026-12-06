@@ -26,8 +26,8 @@ To enable the optional JAX derivative tests:
 - Vehicle-level patch inventory creation, stable IDs, role assignment and empty-input checks.
 - Rejection of unsupported symmetry flags and non-neutral control-surface deflections.
 - Degenerate edge and panel detection at surface and aircraft-patch levels.
-- Explicit seam declarations, endpoint correction estimates, node-matched seam projection, reversed edge orientation, shared-corner conflict rejection, and exact seam closure across intermediate morph parameters.
-- Optional JAX automatic derivative checks against analytic derivatives and central finite differences, including jitted multi-patch and seam-constrained objectives.
+- Explicit seam declarations, endpoint correction estimates, node-matched seam projection, reversed edge orientation, shared-corner conflict rejection, raw seam residuals, nondimensional mean-squared penalties, and exact seam closure across intermediate morph parameters.
+- Optional JAX automatic derivative checks against analytic derivatives and central finite differences, including jitted multi-patch, seam-constrained projection, and seam-penalty objectives.
 
 ## Native RCAIDE integration validation
 

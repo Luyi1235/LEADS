@@ -91,8 +91,9 @@ See geometry_quality.md for the metrics and limitations.
 - Patch correspondence is explicit and researcher-defined; it is not automatically inferred.
 - The current correspondence builder guarantees array topology, not physical equivalence.
 - The 737/BWB reference pair is provisional; no patch seam compatibility has been demonstrated.
-- Patch edges are not automatically stitched; an optional midpoint projection
-  is available only for explicitly declared, node-compatible seams.
+- Patch edges are not automatically stitched. Optional midpoint projection
+  and soft seam penalties are available only for explicitly declared,
+  node-compatible VLM boundaries.
 - The current interpolation is linear in Cartesian coordinates and can create invalid intermediate shapes.
 - There is no complete physical RCAIDE Vehicle importer/exporter yet.
 - The wing adapter imports VLM camber-line nodes; the fuselage adapter imports RCAIDE's simplified VLM lifting plane.

@@ -60,3 +60,35 @@ The projection guarantees coincidence only for the declared, node-matched
 VLM patch boundary polylines. It does not impose tangent continuity, trim
 source geometry, create a watertight full-thickness outer-mold-line surface,
 prevent non-adjacent self-intersection, or establish aerodynamic equivalence.
+
+
+## Differentiable soft penalty
+
+The midpoint projection is useful when a closed seam is required at every
+evaluation, but it modifies open endpoint geometries. For gradient-based
+optimization, a soft penalty can instead be added to the aerodynamic objective:
+
+    from cross_layout_morphing.geometry.constraints import (
+        morphed_aircraft_seam_penalty,
+    )
+
+    seam_loss = morphed_aircraft_seam_penalty(
+        aligned_737,
+        aligned_bwb,
+        seams,
+        alpha,
+        length_scale=characteristic_aircraft_length,
+        xp=jnp,
+    )
+    total_loss = aerodynamic_loss + seam_weight * seam_loss
+
+The penalty is the mean squared Euclidean gap per boundary node, divided by
+the square of the supplied characteristic length. It is dimensionless when
+length_scale uses the same units as the geometry. The seam_weight controls
+the tradeoff against the aerodynamic objective and must be selected through
+optimization studies; it is not inferred by the geometry package.
+
+aircraft_seam_residuals returns the oriented raw gap vectors for custom
+objectives. These residual and penalty functions are differentiable with JAX.
+Unlike midpoint projection, residual evaluation permits multiple seams to
+share patch corners because it does not modify any nodes.

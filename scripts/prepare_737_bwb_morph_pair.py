@@ -52,6 +52,7 @@ def main() -> int:
     from cross_layout_morphing.geometry.constraints import (
         seam_constrained_morph_points,
         seam_constraint_correction_metrics,
+        morphed_aircraft_seam_penalty,
     )
     from cross_layout_morphing.geometry.quality import (
         PatchSeam,
@@ -131,6 +132,17 @@ def main() -> int:
         },
     }
 
+    endpoint_points = np.concatenate([
+        patch.surface.points.reshape(-1, 3)
+        for geometry in (aligned_737, aligned_bwb)
+        for patch in geometry.patches.values()
+    ], axis=0)
+    characteristic_length = float(
+        np.linalg.norm(np.ptp(endpoint_points, axis=0))
+    )
+    if not np.isfinite(characteristic_length) or characteristic_length <= 0.0:
+        raise ValueError("The reference pair has an invalid characteristic length.")
+
     morph_quality = []
     for alpha in (0.0, 0.25, 0.5, 0.75, 1.0):
         patch_metrics = morphed_aircraft_quality_metrics(
@@ -138,6 +150,13 @@ def main() -> int:
         )
         seam_metrics = morphed_aircraft_seam_metrics(
             aligned_737, aligned_bwb, seams, alpha
+        )
+        seam_penalty = morphed_aircraft_seam_penalty(
+            aligned_737,
+            aligned_bwb,
+            seams,
+            alpha,
+            length_scale=characteristic_length,
         )
         constrained_points = seam_constrained_morph_points(
             aligned_737, aligned_bwb, seams, alpha
@@ -153,6 +172,7 @@ def main() -> int:
         )
         morph_quality.append({
             "alpha": alpha,
+            "unconstrained_seam_penalty": float(seam_penalty),
             "unconstrained_patch_quality": {
                 patch_id: asdict(metrics)
                 for patch_id, metrics in patch_metrics.items()

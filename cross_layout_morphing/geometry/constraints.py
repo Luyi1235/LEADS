@@ -98,6 +98,8 @@ def _edge_node_indices(shape: tuple[int, ...], edge: str) -> set[tuple[int, int]
 def _validated_seams(
     geometry: AircraftGeometry,
     seams: Mapping[str, PatchSeam],
+    *,
+    reject_shared_nodes: bool = True,
 ) -> list[PatchSeam]:
     if not isinstance(geometry, AircraftGeometry):
         raise TypeError("geometry must be an AircraftGeometry.")
@@ -141,14 +143,15 @@ def _validated_seams(
         ):
             surface = geometry.patches[patch_id].surface
             nodes = _edge_node_indices(surface.points.shape, edge)
-            previous = touched_nodes.setdefault(patch_id, set())
-            if previous.intersection(nodes):
-                raise ValueError(
-                    f"Seam {seam_id!r} has shared boundary nodes with another "
-                    f"constraint on patch {patch_id!r}; combine the constraints "
-                    "or resolve the shared corner explicitly."
-                )
-            previous.update(nodes)
+            if reject_shared_nodes:
+                previous = touched_nodes.setdefault(patch_id, set())
+                if previous.intersection(nodes):
+                    raise ValueError(
+                        f"Seam {seam_id!r} has shared boundary nodes with another "
+                        f"constraint on patch {patch_id!r}; combine the constraints "
+                        "or resolve the shared corner explicitly."
+                    )
+                previous.update(nodes)
         validated.append(seam)
     return validated
 
@@ -164,7 +167,9 @@ def seam_constraint_correction_metrics(
     pointwise gap. This host-side report makes endpoint geometry changes
     explicit before applying a seam-constrained morph.
     """
-    validated = _validated_seams(aircraft, seams)
+    validated = _validated_seams(
+        aircraft, seams, reject_shared_nodes=False
+    )
     report: dict[str, SeamCorrectionMetrics] = {}
     for seam in validated:
         points_a = _edge_points(
@@ -269,5 +274,108 @@ def seam_constrained_morph_points(
         morphed,
         aircraft_a,
         seams,
+        xp=xp,
+    )
+
+
+
+def aircraft_seam_residuals(
+    points: Mapping[str, Any],
+    geometry: AircraftGeometry,
+    seams: Mapping[str, PatchSeam],
+    *,
+    xp: Any | None = None,
+) -> dict[str, Any]:
+    """Return oriented pointwise seam-gap vectors without modifying geometry.
+
+    Residuals have shape (n_boundary_nodes, 3) and are defined as edge_a
+    minus edge_b after applying reverse_b. Unlike the projection operation,
+    multiple seam residuals may share patch corners; each declared seam
+    contributes independently to an optimization penalty.
+    """
+    if not isinstance(points, Mapping):
+        raise TypeError("points must map patch IDs to point arrays.")
+    if not isinstance(geometry, AircraftGeometry):
+        raise TypeError("geometry must be an AircraftGeometry.")
+    if set(points) != set(geometry.patch_ids):
+        raise ValueError("points must contain exactly one array for every geometry patch.")
+    if xp is None:
+        xp = np
+
+    validated = _validated_seams(
+        geometry, seams, reject_shared_nodes=False
+    )
+    arrays: dict[str, Any] = {}
+    for patch_id in geometry.patch_ids:
+        array = xp.asarray(points[patch_id])
+        expected_shape = geometry.patches[patch_id].surface.points.shape
+        if array.shape != expected_shape:
+            raise ValueError(
+                f"Point array for patch {patch_id!r} must have shape "
+                f"{expected_shape}; received {array.shape}."
+            )
+        arrays[patch_id] = array
+
+    residuals: dict[str, Any] = {}
+    for seam in validated:
+        edge_a = _edge_points(arrays[seam.patch_a], seam.edge_a)
+        edge_b = _edge_points(arrays[seam.patch_b], seam.edge_b)
+        if seam.reverse_b:
+            edge_b = edge_b[::-1, :]
+        residuals[seam.seam_id] = edge_a - edge_b
+    return residuals
+
+
+def seam_constraint_penalty(
+    points: Mapping[str, Any],
+    geometry: AircraftGeometry,
+    seams: Mapping[str, PatchSeam],
+    *,
+    length_scale: float = 1.0,
+    xp: Any | None = None,
+) -> Any:
+    """Return mean squared seam distance, nondimensionalized by length_scale.
+
+    The penalty is the sum of squared Euclidean boundary-node gaps divided by
+    the total number of boundary nodes and by length_scale**2. It is a scalar
+    array expression, so gradients propagate through the point arrays when
+    xp=jax.numpy is supplied. Choose length_scale in the same units as the
+    geometry (for example, a representative aircraft length).
+    """
+    scale = float(length_scale)
+    if not np.isfinite(scale) or scale <= 0.0:
+        raise ValueError("length_scale must be finite and strictly positive.")
+    if xp is None:
+        xp = np
+    residuals = aircraft_seam_residuals(
+        points, geometry, seams, xp=xp
+    )
+    numerator = sum(
+        xp.sum(residual * residual)
+        for residual in residuals.values()
+    )
+    node_count = sum(residual.shape[0] for residual in residuals.values())
+    return numerator / (node_count * scale * scale)
+
+
+def morphed_aircraft_seam_penalty(
+    aircraft_a: AircraftGeometry,
+    aircraft_b: AircraftGeometry,
+    seams: Mapping[str, PatchSeam],
+    alpha: Any,
+    *,
+    length_scale: float = 1.0,
+    xp: Any | None = None,
+) -> Any:
+    """Evaluate the differentiable seam penalty on a linearly morphed aircraft."""
+    assert_compatible_aircraft_geometries(aircraft_a, aircraft_b)
+    points = morph_aircraft_points(
+        aircraft_a, aircraft_b, alpha, xp=xp
+    )
+    return seam_constraint_penalty(
+        points,
+        aircraft_a,
+        seams,
+        length_scale=length_scale,
         xp=xp,
     )

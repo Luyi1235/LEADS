@@ -174,3 +174,65 @@ def test_jitted_seam_constrained_morph_gradient_matches_finite_difference():
         rtol=2.0e-3,
         atol=2.0e-3,
     )
+
+
+
+def test_jitted_seam_penalty_gradient_matches_finite_difference():
+    from cross_layout_morphing.geometry.constraints import (
+        morphed_aircraft_seam_penalty,
+    )
+    from cross_layout_morphing.geometry.quality import PatchSeam
+
+    span = np.linspace(0.0, 1.0, 3)
+    curve = np.linspace(0.0, 1.0, 4)
+    span_mesh, curve_mesh = np.meshgrid(span, curve, indexing="ij")
+
+    def make_aircraft(gap):
+        left = np.stack(
+            (span_mesh, curve_mesh, np.zeros_like(span_mesh)), axis=-1
+        )
+        right = np.stack(
+            (1.0 + span_mesh + gap, curve_mesh, np.zeros_like(span_mesh)),
+            axis=-1,
+        )
+        return AircraftGeometry(
+            {
+                "left": SurfacePatch(
+                    "left", "wing", SectionedSurface(span, curve, left)
+                ),
+                "right": SurfacePatch(
+                    "right", "wing", SectionedSurface(span, curve, right)
+                ),
+            }
+        )
+
+    aircraft_a = make_aircraft(0.2)
+    aircraft_b = make_aircraft(-0.1)
+    seams = {
+        "joint": PatchSeam(
+            "joint", "left", "span_end", "right", "span_start"
+        )
+    }
+
+    def objective(alpha):
+        return morphed_aircraft_seam_penalty(
+            aircraft_a,
+            aircraft_b,
+            seams,
+            alpha,
+            length_scale=2.0,
+            xp=jnp,
+        )
+
+    alpha = 0.43
+    automatic = jax.jit(jax.grad(objective))(alpha)
+    step = 1.0e-3
+    finite_difference = (
+        objective(alpha + step) - objective(alpha - step)
+    ) / (2.0 * step)
+    np.testing.assert_allclose(
+        np.asarray(automatic),
+        np.asarray(finite_difference),
+        rtol=2.0e-3,
+        atol=2.0e-3,
+    )

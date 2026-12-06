@@ -206,3 +206,79 @@ def test_projected_geometry_reports_closed_seam_after_morph():
     report = aircraft_seam_metrics(projected, seams)
     assert report["joint"].is_closed
     assert report["joint"].maximum_gap == pytest.approx(0.0, abs=1.0e-14)
+
+
+
+def test_seam_residuals_and_nondimensional_penalty_have_expected_values():
+    from cross_layout_morphing.geometry.constraints import (
+        aircraft_seam_residuals,
+        seam_constraint_penalty,
+    )
+
+    aircraft = make_aircraft(0.2)
+    points = {
+        patch_id: aircraft.patches[patch_id].surface.points
+        for patch_id in aircraft.patch_ids
+    }
+    residuals = aircraft_seam_residuals(points, aircraft, make_seams())
+    assert residuals["joint"].shape == (5, 3)
+    np.testing.assert_allclose(residuals["joint"][:, 0], -0.2)
+    np.testing.assert_allclose(residuals["joint"][:, 1:], 0.0)
+    assert seam_constraint_penalty(
+        points, aircraft, make_seams(), length_scale=1.0
+    ) == pytest.approx(0.04)
+    assert seam_constraint_penalty(
+        points, aircraft, make_seams(), length_scale=2.0
+    ) == pytest.approx(0.01)
+
+
+def test_morphed_seam_penalty_tracks_intermediate_gap():
+    from cross_layout_morphing.geometry.constraints import (
+        morphed_aircraft_seam_penalty,
+    )
+
+    penalty = morphed_aircraft_seam_penalty(
+        make_aircraft(0.2),
+        make_aircraft(-0.1),
+        make_seams(),
+        0.5,
+        length_scale=2.0,
+    )
+    assert penalty == pytest.approx(0.000625)
+
+
+def test_seam_penalty_rejects_nonpositive_or_nonfinite_length_scale():
+    from cross_layout_morphing.geometry.constraints import seam_constraint_penalty
+
+    aircraft = make_aircraft(0.2)
+    points = {
+        patch_id: aircraft.patches[patch_id].surface.points
+        for patch_id in aircraft.patch_ids
+    }
+    for value in (0.0, -1.0, np.nan, np.inf):
+        with pytest.raises(ValueError, match="length_scale"):
+            seam_constraint_penalty(
+                points, aircraft, make_seams(), length_scale=value
+            )
+
+
+def test_seam_residuals_allow_constraints_that_share_patch_corners():
+    from cross_layout_morphing.geometry.constraints import aircraft_seam_residuals
+
+    aircraft = make_aircraft(0.1)
+    third = SurfacePatch("third", "wing", aircraft.patches["right"].surface)
+    geometry = AircraftGeometry({**dict(aircraft.patches), "third": third})
+    seams = {
+        "first": PatchSeam(
+            "first", "left", "span_start", "right", "span_start"
+        ),
+        "second": PatchSeam(
+            "second", "left", "curve_start", "third", "curve_start"
+        ),
+    }
+    points = {
+        patch_id: geometry.patches[patch_id].surface.points
+        for patch_id in geometry.patch_ids
+    }
+    residuals = aircraft_seam_residuals(points, geometry, seams)
+    assert set(residuals) == {"first", "second"}

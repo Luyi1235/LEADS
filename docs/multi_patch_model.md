@@ -21,7 +21,7 @@ Example patch IDs include:
 - horizontal_tail
 - vertical_tail
 
-Patch IDs are sorted to provide deterministic iteration order. Parent relationships are checked for missing nodes and cycles. The parent relation describes organization only; it does not establish a watertight seam or a shared mesh boundary.
+Patch IDs are sorted to provide deterministic iteration order. Parent relationships are checked for missing nodes and cycles. The parent relation describes organization only; it does not establish a watertight seam or a shared mesh boundary. Explicit seam declarations can now be used either to measure gaps, project node-matched boundaries to a shared midpoint, or form a differentiable penalty in an optimization objective.
 
 ## Correspondence and morphing
 
