@@ -167,7 +167,13 @@ def aircraft_seam_continuity_residuals(
     if xp is None:
         xp = np
 
-    validated = _validated_seams(geometry, seams, reject_shared_nodes=False)
+    validated = [
+        seam
+        for seam in _validated_seams(geometry, seams, reject_shared_nodes=False)
+        if seam.c1_required
+    ]
+    if not validated:
+        raise ValueError("At least one seam must have c1_required=True.")
     arrays: dict[str, Any] = {}
     for patch_id in geometry.patch_ids:
         array = xp.asarray(points[patch_id])
@@ -278,7 +284,13 @@ def aircraft_seam_continuity_metrics(
         patch_id: aircraft.patches[patch_id].surface.points
         for patch_id in aircraft.patch_ids
     }
-    validated = _validated_seams(aircraft, seams, reject_shared_nodes=False)
+    validated = [
+        seam
+        for seam in _validated_seams(aircraft, seams, reject_shared_nodes=False)
+        if seam.c1_required
+    ]
+    if not validated:
+        raise ValueError("At least one seam must have c1_required=True.")
     report: dict[str, SeamContinuityMetrics] = {}
     for seam in validated:
         along_a, along_b, cross_a, cross_b = _seam_derivative_pairs(
