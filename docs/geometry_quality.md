@@ -35,6 +35,45 @@ The same seam declaration can be evaluated at alpha = 0, 0.25, 0.5, 0.75 and
 1.0 with morphed_aircraft_seam_metrics. This measures the seam in the actual
 linearly morphed coordinates; it does not enforce closure.
 
+## First-derivative seam continuity (C1)
+
+- aircraft_seam_continuity_metrics reports along-seam and cross-seam derivative
+  mismatches; assert_aircraft_seams_c1 provides a configurable screening gate.
+- aircraft_seam_continuity_residuals returns array-valued residuals, and
+  seam_continuity_penalty is differentiable when supplied with jax.numpy.
+- morphed_aircraft_seam_continuity_metrics evaluates the derivative match at a
+  host-side intermediate morph fraction.
+
+The along-seam derivative is taken with respect to the common normalized seam
+parameter. The cross-seam derivative is oriented from patch A toward the seam
+and then from the seam into patch B. PatchSeam.transverse_scale_a/b specify the
+physical length represented by one unit of each patch's normalized transverse
+parameter; derivatives are divided by these scales before comparison. The
+default scale of 1.0 is appropriate only when both local parameters use the
+same physical scale. Calibrate these scales from the parameterization rather
+than assuming that matching tangent directions alone establishes C1.
+
+The default 5% relative derivative mismatch is a screening threshold, not a
+universal geometric or aerodynamic acceptance criterion. Use mesh-refinement
+and scale-sensitivity studies before setting a research acceptance threshold.
+
+## Cross-patch intersection checks
+
+- cross_patch_intersection_metrics checks one unordered pair of distinct
+  patches.
+- aircraft_cross_patch_intersection_metrics checks every pair.
+- morphed_aircraft_cross_patch_intersection_metrics evaluates a morph fraction.
+- assert_no_cross_patch_intersections and
+  assert_no_morphed_aircraft_cross_patch_intersections provide validation gates.
+
+The triangle intersection classifier distinguishes point, segment, and
+coplanar-area contact. A contact is exempted only when it lies on a seam
+explicitly declared by PatchSeam. Coplanar area overlap is never exempted.
+Patch pairs without a seam declaration treat even a point/edge touch as an
+intersection. This makes seam declarations part of the geometric topology
+contract; missing legitimate adjacencies must be declared explicitly.
+
+
 ## Non-adjacent panel intersection checks
 
 Each structured quadrilateral is split into two triangles. A bounding-box
@@ -46,16 +85,16 @@ the number of reported pairs can be capped without changing the total count.
 
 The check is a host-side NumPy operation with quadratic worst-case panel-pair
 scaling. It is intended for validation meshes and must not be called inside a
-JAX trace. Aircraft-level helpers test each patch independently; they do not
-test intersections between different patches.
+JAX trace. Aircraft-level self-intersection helpers test each patch independently;
+cross-patch helpers test distinct patch pairs and exempt only explicitly
+declared seam contacts.
 
 ## Scope and limitations
 
 These checks are NumPy preprocessing utilities. They are not differentiable geometry constraints and should not be called from inside a JAX trace.
 
-The new intersection check detects non-adjacent panel intersections within
-each supplied SectionedSurface. It does not establish watertightness, stitch
-patch boundaries, detect intersections between distinct patches, or prove
-aerodynamic validity. In particular, the current RCAIDE adapters supply VLM
-camber/lifting-plane surfaces rather than full-thickness outer-mold-line (OML)
-skins, so this check is not an OML self-intersection certification.
+The intersection checks operate on the supplied triangulated SectionedSurface
+camber/lifting-plane meshes. They do not establish watertightness, stitch
+patch boundaries, certify full-thickness outer-mold-line (OML) skins, or prove
+aerodynamic validity. The C1 diagnostic is parameterization-dependent and
+must be interpreted with its transverse scales and discretization in mind.
