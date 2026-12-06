@@ -62,3 +62,41 @@ def test_nonuniform_mesh_uses_second_order_boundary_derivatives():
     report = compare_patch_seam_tangents(geometry, seam())
     assert report.is_c1_compatible
     assert report.maximum_derivative_mismatch == pytest.approx(0.0, abs=1.0e-12)
+
+
+def test_differentiable_c1_residual_and_nondimensional_penalty():
+    from cross_layout_morphing.geometry.tangents import (
+        aircraft_seam_tangent_residuals,
+        seam_tangent_penalty,
+    )
+
+    geometry = aircraft(dx_b=2.0)
+    residuals = aircraft_seam_tangent_residuals(
+        {key: patch.surface.points for key, patch in geometry.patches.items()},
+        geometry,
+        {"ab": seam()},
+    )
+    np.testing.assert_allclose(residuals["ab"][:, 0], 1.0, atol=1.0e-12)
+    np.testing.assert_allclose(residuals["ab"][:, 1:], 0.0, atol=1.0e-12)
+    penalty = seam_tangent_penalty(
+        {key: patch.surface.points for key, patch in geometry.patches.items()},
+        geometry,
+        {"ab": seam()},
+        length_scale=2.0,
+    )
+    assert penalty == pytest.approx(0.25)
+
+
+def test_non_required_symmetry_seam_is_excluded_from_c1_penalty():
+    from cross_layout_morphing.geometry.tangents import seam_tangent_penalty
+
+    geometry = aircraft(dx_b=2.0)
+    symmetry = PatchSeam(
+        "ab", "a", "span_end", "b", "span_start", c1_required=False
+    )
+    penalty = seam_tangent_penalty(
+        {key: patch.surface.points for key, patch in geometry.patches.items()},
+        geometry,
+        {"ab": symmetry},
+    )
+    assert penalty == pytest.approx(0.0)
