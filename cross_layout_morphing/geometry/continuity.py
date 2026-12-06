@@ -23,7 +23,12 @@ from .aircraft import (
     assert_compatible_aircraft_geometries,
     morph_aircraft_points,
 )
-from .constraints import _edge_parameter, _edge_points, _validated_seams
+from .constraints import (
+    _edge_parameter,
+    _edge_points,
+    _validated_seams,
+    constrain_aircraft_seams,
+)
 from .quality import PatchSeam
 from .sections import SectionedSurface, validate_morph_parameter
 
@@ -368,6 +373,209 @@ def assert_aircraft_seams_c1(
         raise ValueError(f"Aircraft geometry contains non-C1 patch seams: {details}.")
     return report
 
+
+
+def _boundary_nearest_derivative_weight(
+    grid: np.ndarray,
+    edge: str,
+) -> float:
+    """Coefficient of the first interior sample in the boundary derivative."""
+    count = int(grid.size)
+    if count < 2:
+        raise ValueError("A transverse parameter grid must contain at least two points.")
+    if count == 2:
+        delta = float(grid[1] - grid[0])
+        return 1.0 / delta if edge.endswith("_start") else -1.0 / delta
+
+    if edge.endswith("_start"):
+        indices = (0, 1, 2)
+        target = float(grid[0])
+    else:
+        indices = (count - 3, count - 2, count - 1)
+        target = float(grid[-1])
+    x0, x1, x2 = (float(grid[index]) for index in indices)
+    return (
+        (2.0 * target - x0 - x2)
+        / ((x1 - x0) * (x1 - x2))
+    )
+
+
+def _interior_adjustment_nodes(
+    shape: tuple[int, ...],
+    edge: str,
+) -> set[tuple[int, int]]:
+    n_span, n_curve = shape[:2]
+    if edge == "span_start":
+        return {(1, j) for j in range(n_curve)}
+    if edge == "span_end":
+        return {(n_span - 2, j) for j in range(n_curve)}
+    if edge == "curve_start":
+        return {(i, 1) for i in range(n_span)}
+    if edge == "curve_end":
+        return {(i, n_curve - 2) for i in range(n_span)}
+    raise ValueError("Invalid patch edge.")
+
+
+def _add_interior_correction(
+    points: Any,
+    edge: str,
+    correction: Any,
+    xp: Any,
+) -> Any:
+    """Add a boundary-normal correction to the nearest interior row/column."""
+    if hasattr(points, "at"):
+        if edge == "span_start":
+            return points.at[1, :, :].add(correction)
+        if edge == "span_end":
+            return points.at[-2, :, :].add(correction)
+        if edge == "curve_start":
+            return points.at[:, 1, :].add(correction)
+        if edge == "curve_end":
+            return points.at[:, -2, :].add(correction)
+    output = xp.array(points)
+    if edge == "span_start":
+        output[1, :, :] = output[1, :, :] + correction
+    elif edge == "span_end":
+        output[-2, :, :] = output[-2, :, :] + correction
+    elif edge == "curve_start":
+        output[:, 1, :] = output[:, 1, :] + correction
+    elif edge == "curve_end":
+        output[:, -2, :] = output[:, -2, :] + correction
+    else:
+        raise ValueError("Invalid patch edge.")
+    return output
+
+
+def constrain_aircraft_seam_tangents(
+    points: Mapping[str, Any],
+    geometry: AircraftGeometry,
+    seams: Mapping[str, PatchSeam],
+    *,
+    xp: Any | None = None,
+) -> dict[str, Any]:
+    """Project first transverse derivatives to match across C1-required seams.
+
+    The boundary nodes are not moved. For each seam sample, the two scaled
+    cross-seam derivatives are averaged, then the nearest interior row/column
+    on each patch is adjusted so the boundary finite-difference derivative
+    equals that common target. The operation uses fixed three-point stencils
+    and is differentiable with JAX.
+
+    Call after constrain_aircraft_seams so C0 position closure is already
+    satisfied. Topology-only seams marked c1_required=False are ignored.
+    """
+    if not isinstance(points, Mapping):
+        raise TypeError("points must map patch IDs to point arrays.")
+    if not isinstance(geometry, AircraftGeometry):
+        raise TypeError("geometry must be an AircraftGeometry.")
+    if set(points) != set(geometry.patch_ids):
+        raise ValueError("points must contain exactly one array for every geometry patch.")
+    if xp is None:
+        xp = np
+
+    c1_seams = {
+        seam_id: seam for seam_id, seam in seams.items()
+        if isinstance(seam, PatchSeam) and seam.c1_required
+    }
+    if not c1_seams:
+        raise ValueError("At least one seam must have c1_required=True.")
+    validated = _validated_seams(
+        geometry, c1_seams, reject_shared_nodes=True
+    )
+
+    output: dict[str, Any] = {}
+    for patch_id in geometry.patch_ids:
+        array = xp.asarray(points[patch_id])
+        if not np.issubdtype(array.dtype, np.floating):
+            array = array.astype(float)
+        expected_shape = geometry.patches[patch_id].surface.points.shape
+        if array.shape != expected_shape:
+            raise ValueError(
+                f"Point array for patch {patch_id!r} must have shape "
+                f"{expected_shape}; received {array.shape}."
+            )
+        output[patch_id] = array
+
+    # Two seam projections cannot independently prescribe the same interior
+    # node. Reject such corner interactions instead of making the result
+    # dependent on seam iteration order.
+    touched: dict[str, set[tuple[int, int]]] = {}
+    for seam in validated:
+        for patch_id, edge in (
+            (seam.patch_a, seam.edge_a),
+            (seam.patch_b, seam.edge_b),
+        ):
+            shape = geometry.patches[patch_id].surface.points.shape
+            nodes = _interior_adjustment_nodes(shape, edge)
+            previous = touched.setdefault(patch_id, set())
+            if previous.intersection(nodes):
+                raise ValueError(
+                    f"C1 seam {seam.seam_id!r} shares adjustable interior nodes "
+                    f"with another C1 seam on patch {patch_id!r}; combine or "
+                    "reparameterize the constraints."
+                )
+            previous.update(nodes)
+
+    for seam in validated:
+        along_a, along_b, cross_a, cross_b = _seam_derivative_pairs(
+            output, geometry, seam, xp
+        )
+        del along_a, along_b
+        target = 0.5 * (cross_a + cross_b)
+
+        sign_a = _edge_end_sign(seam.edge_a)
+        sign_b = _edge_start_sign(seam.edge_b)
+        raw_a = cross_a * seam.transverse_scale_a / sign_a
+        raw_b = cross_b * seam.transverse_scale_b / sign_b
+        desired_a = target * seam.transverse_scale_a / sign_a
+        desired_b = target * seam.transverse_scale_b / sign_b
+
+        surface_a = geometry.patches[seam.patch_a].surface
+        surface_b = geometry.patches[seam.patch_b].surface
+        grid_a = (
+            surface_a.span_eta if seam.edge_a.startswith("span_")
+            else surface_a.curve_eta
+        )
+        grid_b = (
+            surface_b.span_eta if seam.edge_b.startswith("span_")
+            else surface_b.curve_eta
+        )
+        weight_a = _boundary_nearest_derivative_weight(grid_a, seam.edge_a)
+        weight_b = _boundary_nearest_derivative_weight(grid_b, seam.edge_b)
+
+        correction_a = (desired_a - raw_a) / weight_a
+        correction_b = (desired_b - raw_b) / weight_b
+        if seam.reverse_b:
+            correction_b = correction_b[::-1, :]
+
+        output[seam.patch_a] = _add_interior_correction(
+            output[seam.patch_a], seam.edge_a, correction_a, xp
+        )
+        output[seam.patch_b] = _add_interior_correction(
+            output[seam.patch_b], seam.edge_b, correction_b, xp
+        )
+    return output
+
+
+def c1_constrained_morph_points(
+    aircraft_a: AircraftGeometry,
+    aircraft_b: AircraftGeometry,
+    seams: Mapping[str, PatchSeam],
+    alpha: Any,
+    *,
+    xp: Any | None = None,
+) -> dict[str, Any]:
+    """Morph two layouts, then project positional and first-derivative seams."""
+    assert_compatible_aircraft_geometries(aircraft_a, aircraft_b)
+    if xp is None:
+        xp = np
+    morphed = morph_aircraft_points(aircraft_a, aircraft_b, alpha, xp=xp)
+    c0_constrained = constrain_aircraft_seams(
+        morphed, aircraft_a, seams, xp=xp
+    )
+    return constrain_aircraft_seam_tangents(
+        c0_constrained, aircraft_a, seams, xp=xp
+    )
 
 def morphed_aircraft_seam_continuity_metrics(
     aircraft_a: AircraftGeometry,
