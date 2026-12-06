@@ -107,7 +107,7 @@ A BWB is not merely a conventional wing with a stretched root chord. Its central
 
 1. Run native node parity for the 737 and BWB wing lattices.
 2. Validate the fuselage adapter against the native 737 fuseform VLM output.
-3. Quantify patch-edge residuals and overlap for the provisional 737/BWB correspondence.
+3. Run the preparation script on the pinned RCAIDE models and review measured patch-edge residuals, endpoint corrections and overlap for the provisional 737/BWB correspondence.
 4. Decide whether the source surfaces need trimming or additional subpatches.
 5. Validate the seam projection against the real 737/BWB reference geometry,
    then add local orientation and non-adjacent self-intersection checks.

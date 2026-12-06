@@ -20,7 +20,7 @@ After RCAIDE is installed and a wing has been geometry-preprocessed:
         side="positive",
     )
 
-For an xz-symmetric wing, call the adapter again with side="negative" to obtain the mirrored patch. The negative-side transformation mirrors the complete global Y coordinate, including the wing's Y origin, matching RCAIDE's native VLM generator.
+For an xz-symmetric wing, call the adapter again with side="negative" to obtain the mirrored patch. RCAIDE mirrors the local spanwise Y coordinate about the aircraft XZ plane and then adds the component origin as a translation; the wing origin itself is not reflected. The adapter follows this convention, including for nonzero wing-origin Y values.
 
 ## Native node parity check
 
