@@ -64,6 +64,7 @@ Implemented on feature/cross-layout-morphing:
 - Vehicle-level VLM patch inventory importer for conventional and BWB reference vehicles.
 - Optional segment-tag-driven BWB VLM split into centerbody and outer-wing patches (for example, Cabin_Wall or Fuel_Wall).
 - Explicit PatchSeam declarations with maximum/RMS gap metrics and intermediate-alpha seam evaluation.
+- Equal-weight, JAX-compatible midpoint projection for explicitly declared, node-matched patch seams, including endpoint correction reports.
 - Per-patch degeneracy checks at endpoint and intermediate morph states.
 - GitHub Actions CI with NumPy and JAX tests.
 
@@ -72,6 +73,7 @@ Still pending:
 - Run native wing node-parity validation in an environment with RCAIDE installed.
 - Validate the fuselage adapter against the native 737 fuselage VLM output.
 - Run the 737/BWB preparation script in the pinned RCAIDE environment and review its seam-gap report.
-- Decide and implement the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
-- Add patch seam constraints, non-adjacent self-intersection checks, and full OML surface import.
+- Run the updated 737/BWB preparation script in the pinned RCAIDE environment and review the measured endpoint correction magnitudes before accepting the seam projection.
+- Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
+- Add non-adjacent self-intersection checks and full OML surface import.
 - Complete aerodynamic coefficient validation, Mission integration, and optimizer integration.

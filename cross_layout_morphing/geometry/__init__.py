@@ -7,6 +7,12 @@ from .aircraft import (
     morph_aircraft_points,
     resample_aircraft_geometry,
 )
+from .constraints import (
+    SeamCorrectionMetrics,
+    constrain_aircraft_seams,
+    seam_constrained_morph_points,
+    seam_constraint_correction_metrics,
+)
 from .correspondence import (
     PatchCorrespondence,
     PatchSource,
@@ -45,6 +51,7 @@ __all__ = [
     "PatchSource",
     "SectionedSurface",
     "SurfacePatch",
+    "SeamCorrectionMetrics",
     "SeamQualityMetrics",
     "SurfaceQualityMetrics",
     "aircraft_quality_metrics",
@@ -56,6 +63,7 @@ __all__ = [
     "assert_surface_quality",
     "build_corresponding_aircraft_pair",
     "compare_patch_seam",
+    "constrain_aircraft_seams",
     "morph_aircraft_points",
     "morphed_aircraft_quality_metrics",
     "morphed_aircraft_seam_metrics",
@@ -65,6 +73,8 @@ __all__ = [
     "resample_aircraft_geometry",
     "resample_sectioned_surface",
     "slice_sectioned_surface",
+    "seam_constrained_morph_points",
+    "seam_constraint_correction_metrics",
     "surface_quality_metrics",
     "uniform_parameter_grid",
     "validate_morph_parameter",

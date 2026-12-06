@@ -206,6 +206,32 @@ def test_reference_pair_reports_bwb_seam_closed_and_737_seam_open(monkeypatch):
     assert all(not metrics.is_closed for metrics in report_737.values())
     assert all(metrics.is_closed for metrics in report_bwb.values())
 
+    from cross_layout_morphing.geometry.constraints import (
+        seam_constrained_morph_points,
+        seam_constraint_correction_metrics,
+    )
+
+    correction_737 = seam_constraint_correction_metrics(aligned_737, seams)
+    correction_bwb = seam_constraint_correction_metrics(aligned_bwb, seams)
+    assert all(
+        metrics.maximum_point_correction > 0.0
+        for metrics in correction_737.values()
+    )
+    assert all(
+        metrics.maximum_point_correction == pytest.approx(0.0)
+        for metrics in correction_bwb.values()
+    )
+
+    constrained = seam_constrained_morph_points(
+        aligned_737, aligned_bwb, seams, 0.5
+    )
+    for side in ("positive", "negative"):
+        np.testing.assert_allclose(
+            constrained[f"centerbody:{side}"][-1],
+            constrained[f"outer_wing:{side}"][0],
+            atol=1.0e-14,
+        )
+
     report_mid = morphed_aircraft_seam_metrics(
         aligned_737, aligned_bwb, seams, 0.5
     )

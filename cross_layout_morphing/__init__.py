@@ -7,13 +7,26 @@ from .geometry.aircraft import (
     morph_aircraft_points,
     resample_aircraft_geometry,
 )
+from .geometry.constraints import (
+    SeamCorrectionMetrics,
+    constrain_aircraft_seams,
+    seam_constrained_morph_points,
+    seam_constraint_correction_metrics,
+)
 from .geometry.correspondence import (
     PatchCorrespondence,
     PatchSource,
     build_corresponding_aircraft_pair,
 )
 from .geometry.quality import (
+    PatchSeam,
+    SeamQualityMetrics,
     SurfaceQualityMetrics,
+    aircraft_seam_metrics,
+    assert_aircraft_seams_closed,
+    compare_patch_seam,
+    morphed_aircraft_quality_metrics,
+    morphed_aircraft_seam_metrics,
     aircraft_quality_metrics,
     assert_aircraft_quality,
     assert_surface_quality,
@@ -38,6 +51,7 @@ __all__ = [
     "PatchSource",
     "SectionedSurface",
     "SurfacePatch",
+    "SeamCorrectionMetrics",
     "SeamQualityMetrics",
     "SurfaceQualityMetrics",
     "aircraft_quality_metrics",
@@ -49,6 +63,7 @@ __all__ = [
     "assert_surface_quality",
     "build_corresponding_aircraft_pair",
     "compare_patch_seam",
+    "constrain_aircraft_seams",
     "morph_aircraft_points",
     "morphed_aircraft_quality_metrics",
     "morphed_aircraft_seam_metrics",
@@ -58,6 +73,8 @@ __all__ = [
     "resample_aircraft_geometry",
     "resample_sectioned_surface",
     "slice_sectioned_surface",
+    "seam_constrained_morph_points",
+    "seam_constraint_correction_metrics",
     "surface_quality_metrics",
     "uniform_parameter_grid",
     "validate_morph_parameter",

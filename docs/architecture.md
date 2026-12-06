@@ -91,7 +91,8 @@ See geometry_quality.md for the metrics and limitations.
 - Patch correspondence is explicit and researcher-defined; it is not automatically inferred.
 - The current correspondence builder guarantees array topology, not physical equivalence.
 - The 737/BWB reference pair is provisional; no patch seam compatibility has been demonstrated.
-- Patch edges are not automatically stitched or constrained to coincide.
+- Patch edges are not automatically stitched; an optional midpoint projection
+  is available only for explicitly declared, node-compatible seams.
 - The current interpolation is linear in Cartesian coordinates and can create invalid intermediate shapes.
 - There is no complete physical RCAIDE Vehicle importer/exporter yet.
 - The wing adapter imports VLM camber-line nodes; the fuselage adapter imports RCAIDE's simplified VLM lifting plane.
@@ -107,6 +108,7 @@ A BWB is not merely a conventional wing with a stretched root chord. Its central
 2. Validate the fuselage adapter against the native 737 fuseform VLM output.
 3. Quantify patch-edge residuals and overlap for the provisional 737/BWB correspondence.
 4. Decide whether the source surfaces need trimming or additional subpatches.
-5. Add patch seam, local orientation, and non-adjacent self-intersection checks.
+5. Validate the seam projection against the real 737/BWB reference geometry,
+   then add local orientation and non-adjacent self-intersection checks.
 6. Map common patch arrays into a fixed-size VLM lattice and verify endpoint aerodynamic coefficients.
 7. Add intermediate-layout aerodynamic derivatives, then Mission and optimizer integration.

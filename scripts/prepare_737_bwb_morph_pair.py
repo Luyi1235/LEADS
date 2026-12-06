@@ -48,11 +48,19 @@ def main() -> int:
     ).vehicle_setup()
 
     from cross_layout_morphing.reference_cases import build_737_bwb_reference_pair
+    from cross_layout_morphing.geometry.aircraft import AircraftGeometry, SurfacePatch
+    from cross_layout_morphing.geometry.constraints import (
+        seam_constrained_morph_points,
+        seam_constraint_correction_metrics,
+    )
     from cross_layout_morphing.geometry.quality import (
         PatchSeam,
+        aircraft_quality_metrics,
+        aircraft_seam_metrics,
         morphed_aircraft_quality_metrics,
         morphed_aircraft_seam_metrics,
     )
+    from cross_layout_morphing.geometry.sections import SectionedSurface
 
     aligned_737, aligned_bwb, metadata = build_737_bwb_reference_pair(
         vehicle_737,
@@ -91,6 +99,38 @@ def main() -> int:
         for side in ("positive", "negative")
     }
 
+    def geometry_with_points(reference, point_arrays, name):
+        patches = {}
+        for patch_id in reference.patch_ids:
+            source = reference.patches[patch_id]
+            patches[patch_id] = SurfacePatch(
+                patch_id=patch_id,
+                role=source.role,
+                surface=SectionedSurface(
+                    span_eta=source.surface.span_eta,
+                    curve_eta=source.surface.curve_eta,
+                    points=np.asarray(point_arrays[patch_id]),
+                    name=f"{patch_id}_{name}",
+                ),
+                parent_id=source.parent_id,
+            )
+        return AircraftGeometry(patches, name=name)
+
+    endpoint_corrections = {
+        "737": {
+            seam_id: asdict(metrics)
+            for seam_id, metrics in seam_constraint_correction_metrics(
+                aligned_737, seams
+            ).items()
+        },
+        "BWB": {
+            seam_id: asdict(metrics)
+            for seam_id, metrics in seam_constraint_correction_metrics(
+                aligned_bwb, seams
+            ).items()
+        },
+    }
+
     morph_quality = []
     for alpha in (0.0, 0.25, 0.5, 0.75, 1.0):
         patch_metrics = morphed_aircraft_quality_metrics(
@@ -99,15 +139,35 @@ def main() -> int:
         seam_metrics = morphed_aircraft_seam_metrics(
             aligned_737, aligned_bwb, seams, alpha
         )
+        constrained_points = seam_constrained_morph_points(
+            aligned_737, aligned_bwb, seams, alpha
+        )
+        constrained_geometry = geometry_with_points(
+            aligned_737, constrained_points, f"constrained_alpha_{alpha:g}"
+        )
+        constrained_seam_metrics = aircraft_seam_metrics(
+            constrained_geometry, seams
+        )
+        constrained_patch_metrics = aircraft_quality_metrics(
+            constrained_geometry
+        )
         morph_quality.append({
             "alpha": alpha,
-            "patch_quality": {
+            "unconstrained_patch_quality": {
                 patch_id: asdict(metrics)
                 for patch_id, metrics in patch_metrics.items()
             },
-            "seam_quality": {
+            "unconstrained_seam_quality": {
                 seam_id: asdict(metrics)
                 for seam_id, metrics in seam_metrics.items()
+            },
+            "constrained_patch_quality": {
+                patch_id: asdict(metrics)
+                for patch_id, metrics in constrained_patch_metrics.items()
+            },
+            "constrained_seam_quality": {
+                seam_id: asdict(metrics)
+                for seam_id, metrics in constrained_seam_metrics.items()
             },
         })
 
@@ -115,6 +175,7 @@ def main() -> int:
         "metadata": asdict(metadata),
         "layout_737": inventory(aligned_737),
         "layout_bwb": inventory(aligned_bwb),
+        "endpoint_seam_corrections": endpoint_corrections,
         "morph_quality": morph_quality,
         "warning": (
             "This is a provisional VLM patch correspondence. Patch-edge "

@@ -26,7 +26,8 @@ To enable the optional JAX derivative tests:
 - Vehicle-level patch inventory creation, stable IDs, role assignment and empty-input checks.
 - Rejection of unsupported symmetry flags and non-neutral control-surface deflections.
 - Degenerate edge and panel detection at surface and aircraft-patch levels.
-- Optional JAX automatic derivative checks against analytic derivatives and central finite differences, including a jitted multi-patch objective.
+- Explicit seam declarations, endpoint correction estimates, node-matched seam projection, reversed edge orientation, shared-corner conflict rejection, and exact seam closure across intermediate morph parameters.
+- Optional JAX automatic derivative checks against analytic derivatives and central finite differences, including jitted multi-patch and seam-constrained objectives.
 
 ## Native RCAIDE integration validation
 
@@ -47,7 +48,7 @@ Prepare the provisional 737/BWB canonical pair with:
     python scripts/prepare_737_bwb_morph_pair.py
     python scripts/prepare_737_bwb_morph_pair.py --body-cutoff-tag Fuel_Wall
 
-This step only assembles aligned point arrays. It does not validate seams, overlap, self-intersection, or aerodynamic equivalence.
+This step assembles aligned point arrays, reports unconstrained seam gaps and endpoint correction magnitudes, and compares unconstrained versus midpoint-projected seam closure and patch quality at alpha = 0, 0.25, 0.5, 0.75 and 1.0. The projection changes open endpoint boundaries; its correction report must be reviewed before interpreting the projected geometries as reference endpoints. This step still does not validate overlap, self-intersection, full physical-surface watertightness, or aerodynamic equivalence.
 
 ## Continuous integration
 
@@ -55,6 +56,6 @@ The GitHub Actions workflow installs the project with both test and JAX extras o
 
 ## Interpretation and remaining validation
 
-Passing the automated suite validates the numerical data model, common-grid operations, synthetic adapter transforms, geometry degeneracy checks, comparison/reporting logic, spanwise partitioning, explicit correspondence preparation and tested JAX derivatives.
+Passing the automated suite validates the numerical data model, common-grid operations, synthetic adapter transforms, geometry degeneracy checks, comparison/reporting logic, spanwise partitioning, explicit correspondence preparation, seam projection and tested JAX derivatives.
 
 The native integration script is the gate for exact agreement with the pinned RCAIDE wing-node generator. Neither lightweight tests nor node parity validates full-thickness surface quality, fuselage/BWB outer-mold-line geometry, patch seams, self-intersections, aerodynamic coefficients, Mission derivatives, or optimization convergence. Those require separate integration tests and reference cases.
