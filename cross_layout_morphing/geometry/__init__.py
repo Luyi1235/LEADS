@@ -21,6 +21,8 @@ from .continuity import (
     aircraft_seam_continuity_metrics,
     aircraft_seam_continuity_residuals,
     assert_aircraft_seams_c1,
+    c1_constrained_morph_points,
+    constrain_aircraft_seam_tangents,
     morphed_aircraft_seam_continuity_metrics,
     seam_continuity_penalty,
 )
@@ -92,6 +94,8 @@ __all__ = [
     "aircraft_self_intersection_metrics",
     "assert_no_aircraft_self_intersections",
     "assert_aircraft_seams_c1",
+    "c1_constrained_morph_points",
+    "constrain_aircraft_seam_tangents",
     "assert_no_cross_patch_intersections",
     "assert_no_morphed_aircraft_cross_patch_intersections",
     "assert_no_morphed_aircraft_self_intersections",
