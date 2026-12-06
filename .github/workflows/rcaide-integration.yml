@@ -139,6 +139,14 @@ jobs:
             --body-cutoff-tag fuselage_section_3 \
             | tee validation-results/native-vlm-jax-gradient.json
 
+      - name: Verify native RCAIDE VLM gradients through dynamic C1 projection
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_native_vlm_jax_gradient.py \
+            --body-cutoff-tag fuselage_section_3 --project-c1 \
+            | tee validation-results/native-vlm-jax-gradient-c1-projected.json
+
       - name: Upload native validation reports
         if: always()
         uses: actions/upload-artifact@v4
