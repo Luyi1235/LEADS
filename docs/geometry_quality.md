@@ -50,8 +50,11 @@ and then from the seam into patch B. PatchSeam.transverse_scale_a/b specify the
 physical length represented by one unit of each patch's normalized transverse
 parameter; derivatives are divided by these scales before comparison. The
 default scale of 1.0 is appropriate only when both local parameters use the
-same physical scale. Calibrate these scales from the parameterization rather
-than assuming that matching tangent directions alone establishes C1.
+same physical scale. Set PatchSeam.c1_required=False for topology-only
+contacts such as a symmetry plane: those seams remain available to C0 closure
+and cross-patch intersection exemptions but are excluded from physical C1 join
+diagnostics. Calibrate the scales from the parameterization rather than
+assuming that matching tangent directions alone establishes C1.
 
 The C1 gate also requires C0 positional closure using a separate, much
 tighter position-relative tolerance (default 1e-8). The default 5% relative
