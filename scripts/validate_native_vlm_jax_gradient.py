@@ -65,13 +65,28 @@ def _native_coefficients(
     aircraft_a,
     aircraft_b,
     seams,
+    metadata,
+    project_c1,
 ):
     from cross_layout_morphing.adapters import sectioned_aircraft_to_vlm_distribution
-    from cross_layout_morphing.geometry.constraints import seam_constrained_morph_points
-
-    points = seam_constrained_morph_points(
-        aircraft_a, aircraft_b, seams, alpha, xp=xp
+    from cross_layout_morphing.geometry.constraints import (
+        seam_c1_constrained_morph_points,
+        seam_constrained_morph_points,
     )
+    from cross_layout_morphing.reference_cases import build_737_bwb_seam_scales
+
+    if project_c1:
+        transverse_scales = build_737_bwb_seam_scales(
+            metadata, alpha, xp=xp
+        )
+        points = seam_c1_constrained_morph_points(
+            aircraft_a, aircraft_b, seams, alpha,
+            xp=xp, transverse_scales=transverse_scales,
+        )
+    else:
+        points = seam_constrained_morph_points(
+            aircraft_a, aircraft_b, seams, alpha, xp=xp
+        )
     vd = sectioned_aircraft_to_vlm_distribution(
         aircraft_a, points, n_cases=1, xp=xp
     )
@@ -89,6 +104,7 @@ def _native_coefficients(
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--body-cutoff-tag", default="fuselage_section_3")
+    parser.add_argument("--project-c1", action="store_true")
     parser.add_argument("--alpha", type=float, default=0.5)
     parser.add_argument("--step", type=float, default=1.0e-3)
     parser.add_argument("--alpha-deg", type=float, default=3.0)
@@ -186,6 +202,8 @@ def main() -> int:
             aircraft_a=aircraft_a,
             aircraft_b=aircraft_b,
             seams=seams,
+            metadata=metadata,
+            project_c1=args.project_c1,
         )
 
     compiled_jacobian = jax.jit(jax.jacfwd(coefficients))
@@ -249,7 +267,7 @@ def main() -> int:
             + (args.n_outer_wing - 1) * (args.n_curve - 1) * 2
         ),
         "c0_seam_projection": True,
-        "c1_projection": False,
+        "c1_projection": args.project_c1,
         "coefficients": metrics,
         "relative_error_tolerance": args.gradient_tolerance,
         "passed": passed,
