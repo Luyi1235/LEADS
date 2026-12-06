@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 import string
+
+import numpy as np
 from typing import Any
 
 from ..adapters.rcaide_vehicle import rcaide_vehicle_to_vlm_geometry
