@@ -9,14 +9,15 @@ from cross_layout_morphing.geometry.aircraft import AircraftGeometry, SurfacePat
 from cross_layout_morphing.geometry.sections import SectionedSurface, slice_sectioned_surface
 
 
-def make_surface(offset=0.0):
+def make_surface(offset=0.0, mirror_y=False):
     span = np.linspace(0.0, 1.0, 6)
     curve = np.linspace(0.0, 1.0, 7)
     span_mesh, curve_mesh = np.meshgrid(span, curve, indexing="ij")
+    y_mesh = -span_mesh if mirror_y else span_mesh
     points = np.stack(
         (
             span_mesh + curve_mesh + offset,
-            span_mesh,
+            y_mesh,
             curve_mesh,
         ),
         axis=-1,
@@ -31,13 +32,13 @@ def make_vehicle_geometry_737():
                 "fuselage:fuselage:positive", "fuselage_vlm_surface", make_surface()
             ),
             "fuselage:fuselage:negative": SurfacePatch(
-                "fuselage:fuselage:negative", "fuselage_vlm_surface", make_surface()
+                "fuselage:fuselage:negative", "fuselage_vlm_surface", make_surface(mirror_y=True)
             ),
             "wing:main_wing:positive": SurfacePatch(
                 "wing:main_wing:positive", "wing", make_surface(1.0)
             ),
             "wing:main_wing:negative": SurfacePatch(
-                "wing:main_wing:negative", "wing", make_surface(1.0)
+                "wing:main_wing:negative", "wing", make_surface(1.0, mirror_y=True)
             ),
         },
         name="737",
@@ -47,7 +48,7 @@ def make_vehicle_geometry_737():
 def make_vehicle_geometry_bwb():
     patches = {}
     for side in ("positive", "negative"):
-        full_surface = make_surface(2.0)
+        full_surface = make_surface(2.0, mirror_y=(side == "negative"))
         centerbody = slice_sectioned_surface(full_surface, 0.0, 0.224933)
         outer_wing = slice_sectioned_surface(full_surface, 0.224933, 1.0)
         center_id = f"bwb_centerbody:main_wing:{side}"
