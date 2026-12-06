@@ -52,7 +52,7 @@ If the repository was cloned without submodules:
 
 ## Current status
 
-Implemented on feature/cross-layout-morphing:
+Implemented on feature/nonadjacent-self-intersection (proposed for feature/cross-layout-morphing):
 
 - Fixed-grid SectionedSurface representation, common-grid resampling, spanwise slicing/partitioning, and NumPy/JAX pointwise morphing.
 - Multi-patch AircraftGeometry with stable patch IDs, roles, and parent metadata.
@@ -69,7 +69,7 @@ Implemented on feature/cross-layout-morphing:
 - Sectioned multi-patch to RCAIDE VLM lattice assembly with fixed panel topology, case batching, and JAX-differentiable lattice fields.
 - Per-patch degeneracy checks at endpoint and intermediate morph states.
 - Host-side non-adjacent panel self-intersection checks for each patch, including intermediate morph fractions; these are camber-surface checks, not full OML certification.
-- Differentiable C1 seam derivative residuals and a JAX-compatible penalty, with explicit transverse parameter scales and host-side continuity metrics.
+- Differentiable C1 seam derivative residuals and a JAX-compatible penalty, with explicit transverse parameter scales, C0 closure checks, and host-side C1/G1 continuity metrics.
 - A differentiable C1 tangent-projection candidate that preserves seam positions and adjusts adjacent interior rows/columns; the resulting geometry is rechecked independently.
 - Cross-patch triangle intersection checks that distinguish declared seam contact from point/segment/area intersections; the 737/BWB centerbody symmetry-plane root edge is declared explicitly.
 - GitHub Actions CI with NumPy and JAX tests.
@@ -81,11 +81,9 @@ Implemented on feature/cross-layout-morphing:
 - Native RCAIDE VLM completed raw, C1-projected, and faired geometry variants with finite coefficients. The C1 projection coefficient sensitivity is small in this four-patch model.
 - JAX derivatives through native VLM match central finite differences to relative errors below 6.4e-10 for both linear and C1-constrained morphs.
 - Scalar JAX/L-BFGS-B optimization converged for both geometry modes (alpha = 0.8472 linear; 0.8422 C1-constrained) when maximizing CL/CDi at fixed Mach 0.30 and 3-degree angle of attack.
-- Matched-lift/tip-twist search evaluated 11 candidates; all were feasible. The best sampled candidate was alpha = 0.75 with a 2-degree tip-twist design, achieving 0.95864 m2 induced-drag area at the target 70 m2 lift area, with 0.2664 m maximum geometry displacement and 2.11-degree maximum G1 tangent-plane angle.
-- Native integration scripts initialize RCAIDE wing planforms before parity checks; auxiliary CS metadata is reported separately because the pinned upstream helper uses a root-chord averaging expression that is not consumed by VLM.
-
+- Matched-lift/tip-twist search evaluated 11 candidates; all were feasible. The best sampled candidate was alpha = 0.75 with a 2-degree tip-twist design, achieving 0.95864 m2 induced-drag area at the target 70 m2 lift area, with 0.2664 m maximum geometry displacement and 2.11-degree maximum G1 tangent-plane angle. See [matched-lift optimization](docs/matched_lift_optimization.md).
 - Endpoint-preserving distributed seam fairing and oriented G1 tangent-plane screening; native three-variant VLM comparison completed at five morph fractions.
-- Matched-lift design search over layout fraction and symmetric outer-wing twist, with geometric feasibility checks, bracketed incidence matching, and a selected-candidate rebuild/re-solve. See [matched-lift optimization](docs/matched_lift_optimization.md). Native CI validation is tracked separately from unit tests.
+- Native integration scripts initialize RCAIDE wing planforms before parity checks; auxiliary CS metadata is reported separately because the pinned upstream helper uses a root-chord averaging expression that is not consumed by VLM.
 
 Still pending:
 
