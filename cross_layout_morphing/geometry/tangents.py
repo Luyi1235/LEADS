@@ -222,7 +222,7 @@ def _array_inward_derivative(
     points: Any,
     surface: Any,
     edge: str,
-    scale: float,
+    scale: Any,
     xp: Any,
 ) -> Any:
     """Array-namespace version of the same three-point boundary stencil."""
@@ -254,7 +254,7 @@ def _array_inward_derivative(
     c0 = -(2.0 * h1 + h2) / (h1 * (h1 + h2))
     c1 = (h1 + h2) / (h1 * h2)
     c2 = -h1 / (h2 * (h1 + h2))
-    return float(scale) * (c0 * p0 + c1 * p1 + c2 * p2)
+    return scale * (c0 * p0 + c1 * p1 + c2 * p2)
 
 
 def aircraft_seam_tangent_residuals(
@@ -263,6 +263,7 @@ def aircraft_seam_tangent_residuals(
     seams: Mapping[str, PatchSeam],
     *,
     xp: Any | None = None,
+    transverse_scales: Mapping[str, tuple[Any, Any]] | None = None,
 ) -> dict[str, Any]:
     """Return differentiable inward-derivative mismatch vectors per C1 seam.
 
@@ -283,6 +284,14 @@ def aircraft_seam_tangent_residuals(
         )
     if xp is None:
         xp = np
+    if transverse_scales is not None:
+        if not isinstance(transverse_scales, Mapping):
+            raise TypeError("transverse_scales must be a mapping or None.")
+        unknown_scales = set(transverse_scales) - set(seams)
+        if unknown_scales:
+            raise ValueError(
+                f"transverse_scales contains unknown seam IDs: {sorted(unknown_scales)}"
+            )
 
     arrays: dict[str, Any] = {}
     for patch_id in geometry.patch_ids:
@@ -328,18 +337,27 @@ def aircraft_seam_tangent_residuals(
                 f"Seam {seam_id!r} must have matching normalized edge grids."
             )
 
+        scale_a, scale_b = (
+            transverse_scales[seam_id]
+            if transverse_scales is not None and seam_id in transverse_scales
+            else (seam.transverse_scale_a, seam.transverse_scale_b)
+        )
+        if not isinstance((scale_a, scale_b), tuple) or len((scale_a, scale_b)) != 2:
+            raise ValueError(
+                f"transverse_scales[{seam_id!r}] must be a (scale_a, scale_b) pair."
+            )
         derivative_a = _array_inward_derivative(
             arrays[seam.patch_a],
             surface_a,
             seam.edge_a,
-            seam.transverse_scale_a,
+            scale_a,
             xp,
         )
         derivative_b = _array_inward_derivative(
             arrays[seam.patch_b],
             surface_b,
             seam.edge_b,
-            seam.transverse_scale_b,
+            scale_b,
             xp,
         )
         if seam.reverse_b:
@@ -355,6 +373,7 @@ def seam_tangent_penalty(
     *,
     length_scale: float = 1.0,
     xp: Any | None = None,
+    transverse_scales: Mapping[str, tuple[Any, Any]] | None = None,
 ) -> Any:
     """Return a dimensionless mean-squared C1 derivative mismatch penalty.
 
@@ -368,7 +387,8 @@ def seam_tangent_penalty(
     if xp is None:
         xp = np
     residuals = aircraft_seam_tangent_residuals(
-        points, geometry, seams, xp=xp
+        points, geometry, seams, xp=xp,
+        transverse_scales=transverse_scales,
     )
     if not residuals:
         return xp.asarray(0.0)
@@ -388,6 +408,7 @@ def morphed_aircraft_seam_tangent_penalty(
     *,
     length_scale: float = 1.0,
     xp: Any | None = None,
+    transverse_scales: Mapping[str, tuple[Any, Any]] | None = None,
 ) -> Any:
     """Evaluate the differentiable C1 penalty on a linear aircraft morph."""
     assert_compatible_aircraft_geometries(aircraft_a, aircraft_b)
