@@ -78,3 +78,23 @@ These are array-only operations and support JAX differentiation when
 xp=jax.numpy is supplied. They do not move geometry or enforce C1 continuity;
 they provide an optimization penalty. Positional seam closure remains a
 separate constraint and should be included independently in an objective.
+
+
+## Discrete C1 projection
+
+- project_aircraft_seam_tangents(points, geometry, seams) first closes all
+  declared positional seams, then adjusts the first and second interior
+  layers on both sides of each c1_required seam.
+- The adjustment is the minimum Euclidean-norm correction that makes the
+  three-point inward-derivative residual zero at each seam sample.
+- seam_c1_constrained_morph_points(a, b, seams, alpha, ...) combines fixed-
+  topology interpolation with positional and discrete C1 projection.
+- seam_tangent_projection_metrics(...) reports derivative mismatch reduction
+  and interior-node displacement. Positional correction is reported
+  separately by seam_constraint_correction_metrics.
+
+The projection is differentiable with JAX and rejects overlapping correction
+bands or bands that would move another declared seam boundary. It enforces
+the selected discrete stencil, not exact continuous C1 continuity. The
+interior-node displacement and post-projection intersection report must be
+reviewed before using projected geometry in aerodynamic optimization.
