@@ -1,8 +1,10 @@
 """Provisional reference correspondence for RCAIDE's 737 and BWB examples.
 
-The cut locations are derived from the vehicle component metadata, but the
-resulting patch pairing is a geometric/aerodynamic hypothesis. It is not a
-validated watertight or seam-compatible aircraft morph.
+The cut locations are derived from vehicle component metadata, and the
+resulting patch pairing remains a geometric/aerodynamic hypothesis. Declared
+camber-sheet seams have positional closure and triangle-intersection screens;
+C1 smoothness, full-thickness OML validity and aerodynamic equivalence are
+not established.
 """
 
 from __future__ import annotations
@@ -160,9 +162,9 @@ def build_737_bwb_reference_pair(
     lifting plane is excluded from this wing-surface morph correspondence.
 
     This first-pass mapping excludes horizontal/vertical tails from the
-    canonical morph set. It is intentionally provisional: patch-edge
-    continuity, overlap, self-intersection and aerodynamic equivalence have
-    not yet been established.
+    canonical morph set. Declared camber-sheet seams can be checked for
+    positional closure, C1 tangent compatibility and triangle intersections,
+    but full-thickness OML validity and aerodynamic equivalence remain open.
     """
     wing_737_tag = _normalize_tag(wing_737_tag)
     fuselage_737_tag = _normalize_tag(fuselage_737_tag)
