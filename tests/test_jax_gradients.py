@@ -236,3 +236,78 @@ def test_jitted_seam_penalty_gradient_matches_finite_difference():
         rtol=2.0e-3,
         atol=2.0e-3,
     )
+
+
+
+def test_jitted_morphed_vlm_lattice_fields_have_finite_differentiable_gradient():
+    from cross_layout_morphing.adapters.sectioned_vlm import (
+        sectioned_aircraft_to_vlm_distribution,
+    )
+
+    span = np.linspace(0.0, 1.0, 4)
+    curve = np.linspace(0.0, 1.0, 5)
+    span_mesh, curve_mesh = np.meshgrid(span, curve, indexing="ij")
+
+    def make_aircraft(chord, sweep, twist):
+        x = sweep * span_mesh + chord * curve_mesh
+        y = span_mesh
+        z = twist * curve_mesh * span_mesh
+        points = np.stack((x, y, z), axis=-1)
+        return AircraftGeometry(
+            {
+                "wing": SurfacePatch(
+                    "wing", "wing", SectionedSurface(span, curve, points)
+                )
+            }
+        )
+
+    aircraft_a = make_aircraft(1.0, 0.1, 0.02)
+    aircraft_b = make_aircraft(1.2, 0.2, 0.08)
+
+    def objective(alpha):
+        points = morph_aircraft_points(
+            aircraft_a, aircraft_b, alpha, xp=jnp
+        )
+        distribution = sectioned_aircraft_to_vlm_distribution(
+            aircraft_a, points, xp=jnp
+        )
+        return (
+            jnp.sum(distribution.XC**2)
+            + 0.1 * jnp.sum(distribution.normals**2)
+            + 0.01 * jnp.sum(distribution.wing_areas)
+        )
+
+    alpha = 0.37
+    automatic = jax.jit(jax.grad(objective))(alpha)
+    step = 1.0e-3
+    finite_difference = (
+        objective(alpha + step) - objective(alpha - step)
+    ) / (2.0 * step)
+    assert np.isfinite(np.asarray(automatic))
+    np.testing.assert_allclose(
+        np.asarray(automatic),
+        np.asarray(finite_difference),
+        rtol=3.0e-3,
+        atol=3.0e-3,
+    )
+
+
+
+def test_vlm_builder_keeps_topology_metadata_numpy_for_rcaide_indexing():
+    from cross_layout_morphing.adapters.sectioned_vlm import (
+        sectioned_aircraft_to_vlm_distribution,
+    )
+
+    aircraft = make_test_aircraft(0.0)
+    points = {
+        patch_id: jnp.asarray(aircraft.patches[patch_id].surface.points)
+        for patch_id in aircraft.patch_ids
+    }
+    distribution = sectioned_aircraft_to_vlm_distribution(
+        aircraft, points, xp=jnp
+    )
+    assert isinstance(distribution.n_sw, np.ndarray)
+    assert isinstance(distribution.leading_edge_indices, np.ndarray)
+    assert isinstance(distribution.chordwise_breaks, np.ndarray)
+    assert isinstance(distribution.XA1, jax.Array)
+    assert isinstance(distribution.wing_areas, jax.Array)

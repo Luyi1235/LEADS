@@ -50,6 +50,24 @@ The kernel uses an injected array namespace. NumPy is the default; callers can p
 
 morph_aircraft_points applies this operation independently to each matching patch and returns point arrays rather than SectionedSurface objects, avoiding NumPy conversion of JAX tracers.
 
+## Sectioned patch to RCAIDE VLM lattice bridge
+
+sectioned_aircraft_to_vlm_distribution assembles RCAIDE-style VLM panel,
+vortex, collocation, normal, strip and topology fields directly from aligned
+SectionedSurface patches. Both sides of a symmetric aircraft are explicit
+patches; no mirrored surface is silently generated. The panel topology and
+strip indexing remain fixed while the supplied point arrays may be NumPy or
+JAX values.
+
+The bridge returns a Data-like mapping suitable for the pinned RCAIDE VLM
+solver's VD argument. The solver still receives a native geometry object for
+reference area/chord/span, center of gravity and network metadata. Those
+reference quantities must be made consistent with the current morphed
+geometry by the caller. Native node/VD parity and full aerodynamic coefficient
+validation are still required before optimization use.
+
+See sectioned_vlm_bridge.md for the field contract and usage.
+
 ## RCAIDE VLM wing adapter
 
 The wing adapter imports one side of an RCAIDE wing's native VLM camber-line lattice. It uses RCAIDE's wing_lattice_layout for station airfoil coordinates and reproduces the native spanwise station, chord, leading-edge sweep, dihedral, twist, symmetry and origin transformations.
@@ -98,7 +116,7 @@ See geometry_quality.md for the metrics and limitations.
 - There is no complete physical RCAIDE Vehicle importer/exporter yet.
 - The wing adapter imports VLM camber-line nodes; the fuselage adapter imports RCAIDE's simplified VLM lifting plane.
 - No actual full-thickness fuselage or BWB centerbody outer-mold-line importer exists yet.
-- No aerodynamic coefficient validation has been completed.
+- The sectioned VLM lattice bridge has synthetic geometry and JAX-gradient coverage, but native RCAIDE VD parity and aerodynamic coefficient validation have not been completed.
 - No Mission or optimizer integration exists yet.
 
 A BWB is not merely a conventional wing with a stretched root chord. Its central lifting-body region must be represented with suitable body/wing surface patches and validated as an aerodynamic lifting surface.

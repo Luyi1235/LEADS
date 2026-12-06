@@ -24,6 +24,7 @@ To enable the optional JAX derivative tests:
 - Native-node parity comparison/reporting, including mismatch and invalid-input handling.
 - Extraction of both fuselage VLM sides from native-style node arrays and station parameterization.
 - Vehicle-level patch inventory creation, stable IDs, role assignment and empty-input checks.
+- Sectioned multi-patch VLM lattice assembly, RCAIDE field/strip indexing, panel normals, projected patch areas, case batching, and JAX gradients through morphed lattice fields.
 - Rejection of unsupported symmetry flags and non-neutral control-surface deflections.
 - Degenerate edge and panel detection at surface and aircraft-patch levels.
 - Explicit seam declarations, endpoint correction estimates, node-matched seam projection, reversed edge orientation, shared-corner conflict rejection, raw seam residuals, nondimensional mean-squared penalties, and exact seam closure across intermediate morph parameters.
@@ -58,4 +59,4 @@ The GitHub Actions workflow installs the project with both test and JAX extras o
 
 Passing the automated suite validates the numerical data model, common-grid operations, synthetic adapter transforms, geometry degeneracy checks, comparison/reporting logic, spanwise partitioning, explicit correspondence preparation, seam projection and tested JAX derivatives.
 
-The native integration script is the gate for exact agreement with the pinned RCAIDE wing-node generator. Neither lightweight tests nor node parity validates full-thickness surface quality, fuselage/BWB outer-mold-line geometry, patch seams, self-intersections, aerodynamic coefficients, Mission derivatives, or optimization convergence. Those require separate integration tests and reference cases.
+The native integration script is the gate for exact agreement with the pinned RCAIDE wing-node generator. Neither lightweight tests nor wing-node parity validates the new multi-patch VLM distribution against native RCAIDE VD fields, full-thickness surface quality, fuselage/BWB outer-mold-line geometry, patch seams, self-intersections, aerodynamic coefficients, Mission derivatives, or optimization convergence. The sectioned VLM bridge therefore remains a tested field assembler, not yet a validated end-to-end aerodynamic coupling. Those require separate integration tests and reference cases.
