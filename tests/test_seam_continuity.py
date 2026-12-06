@@ -6,6 +6,8 @@ from cross_layout_morphing.geometry.continuity import (
     aircraft_seam_continuity_metrics,
     aircraft_seam_continuity_residuals,
     assert_aircraft_seams_c1,
+    c1_constrained_morph_points,
+    constrain_aircraft_seam_tangents,
     morphed_aircraft_seam_continuity_metrics,
     seam_continuity_penalty,
 )
@@ -146,3 +148,84 @@ def test_c1_penalty_supports_jax_gradients():
     assert jnp.isfinite(value)
     assert jnp.isfinite(gradient)
     assert abs(float(gradient)) > 1.0e-8
+
+
+def geometry_with_points(reference, points):
+    patches = {}
+    for patch_id, patch in reference.patches.items():
+        patches[patch_id] = SurfacePatch(
+            patch_id=patch_id,
+            role=patch.role,
+            surface=SectionedSurface(
+                span_eta=patch.surface.span_eta,
+                curve_eta=patch.surface.curve_eta,
+                points=np.asarray(points[patch_id]),
+                name=f"{patch_id}_projected",
+            ),
+            parent_id=patch.parent_id,
+        )
+    return AircraftGeometry(patches, name="projected")
+
+
+def test_tangent_projection_enforces_c1_without_moving_seam_nodes():
+    geometry, seams = make_pair(z_slope=0.25)
+    original = {
+        key: patch.surface.points.copy()
+        for key, patch in geometry.patches.items()
+    }
+    before = aircraft_seam_continuity_metrics(geometry, seams)["ab"]
+    assert before.is_c0
+    assert not before.is_c1
+
+    projected = constrain_aircraft_seam_tangents(
+        original, geometry, seams
+    )
+    projected_geometry = geometry_with_points(geometry, projected)
+    after = aircraft_seam_continuity_metrics(
+        projected_geometry, seams
+    )["ab"]
+
+    assert after.is_c0
+    assert after.is_c1
+    assert after.maximum_cross_relative_mismatch < 1.0e-12
+    np.testing.assert_array_equal(
+        projected["a"][-1, :, :], original["a"][-1, :, :]
+    )
+    np.testing.assert_array_equal(
+        projected["b"][0, :, :], original["b"][0, :, :]
+    )
+    assert np.max(
+        np.linalg.norm(projected["b"] - original["b"], axis=-1)
+    ) > 0.0
+
+
+def test_c1_constrained_morph_projects_c0_and_cross_derivatives():
+    geometry_a, seams = make_pair()
+    geometry_b, _ = make_pair(z_slope=0.4)
+    projected = c1_constrained_morph_points(
+        geometry_a, geometry_b, seams, 0.5
+    )
+    projected_geometry = geometry_with_points(geometry_a, projected)
+    metrics = aircraft_seam_continuity_metrics(
+        projected_geometry, seams
+    )["ab"]
+    assert metrics.is_c0
+    assert metrics.is_c1
+
+
+def test_c1_tangent_projection_supports_jax_gradients():
+    jax = pytest.importorskip("jax")
+    jnp = pytest.importorskip("jax.numpy")
+    geometry_a, seams = make_pair()
+    geometry_b, _ = make_pair(z_slope=0.4)
+
+    def objective(alpha):
+        projected = c1_constrained_morph_points(
+            geometry_a, geometry_b, seams, alpha, xp=jnp
+        )
+        return jnp.sum(projected["b"] ** 2)
+
+    value = objective(0.5)
+    gradient = jax.grad(objective)(0.5)
+    assert jnp.isfinite(value)
+    assert jnp.isfinite(gradient)
