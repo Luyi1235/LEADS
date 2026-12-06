@@ -16,6 +16,15 @@ from .constraints import (
     seam_constraint_correction_metrics,
     seam_constraint_penalty,
 )
+from .intersections import (
+    SelfIntersectionMetrics,
+    aircraft_self_intersection_metrics,
+    assert_no_aircraft_self_intersections,
+    assert_no_morphed_aircraft_self_intersections,
+    assert_no_surface_self_intersections,
+    morphed_aircraft_self_intersection_metrics,
+    surface_self_intersection_metrics,
+)
 from .correspondence import (
     PatchCorrespondence,
     PatchSource,
@@ -57,7 +66,12 @@ __all__ = [
     "SeamCorrectionMetrics",
     "SeamQualityMetrics",
     "SurfaceQualityMetrics",
+    "SelfIntersectionMetrics",
     "aircraft_quality_metrics",
+    "aircraft_self_intersection_metrics",
+    "assert_no_aircraft_self_intersections",
+    "assert_no_morphed_aircraft_self_intersections",
+    "assert_no_surface_self_intersections",
     "aircraft_seam_residuals",
     "aircraft_seam_metrics",
     "assert_aircraft_quality",
@@ -72,6 +86,7 @@ __all__ = [
     "morphed_aircraft_seam_penalty",
     "morphed_aircraft_quality_metrics",
     "morphed_aircraft_seam_metrics",
+    "morphed_aircraft_self_intersection_metrics",
     "morph_section_points",
     "morph_surfaces",
     "partition_sectioned_surface",
@@ -82,6 +97,7 @@ __all__ = [
     "seam_constraint_correction_metrics",
     "seam_constraint_penalty",
     "surface_quality_metrics",
+    "surface_self_intersection_metrics",
     "uniform_parameter_grid",
     "validate_morph_parameter",
 ]
