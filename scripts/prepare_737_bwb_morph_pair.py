@@ -297,7 +297,7 @@ def main() -> int:
 
         assert_geometry_gates(
             f"linear morph alpha={alpha:g}",
-            unconstrained_patch_metrics,
+            patch_metrics,
             unconstrained_intersections,
             seam_metrics,
             unconstrained_cross_patch_metrics,
