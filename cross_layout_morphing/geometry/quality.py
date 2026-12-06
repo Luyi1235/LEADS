@@ -190,6 +190,7 @@ class PatchSeam:
     patch_b: str
     edge_b: str
     reverse_b: bool = False
+    c1_required: bool = True
     transverse_scale_a: float = 1.0
     transverse_scale_b: float = 1.0
 
@@ -208,6 +209,8 @@ class PatchSeam:
             )
         if not isinstance(self.reverse_b, bool):
             raise TypeError("reverse_b must be a boolean.")
+        if not isinstance(self.c1_required, bool):
+            raise TypeError("c1_required must be a boolean.")
         for field_name in ("transverse_scale_a", "transverse_scale_b"):
             value = float(getattr(self, field_name))
             if not np.isfinite(value) or value <= 0.0:
