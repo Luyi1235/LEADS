@@ -41,7 +41,8 @@ They do not detect non-adjacent self-intersections, establish watertightness, st
 ## Seam tangent continuity
 
 `compare_patch_seam_tangents` estimates the inward transverse derivative on
-each side of a declared seam using the first interior mesh row/column. With
+each side of a declared seam using a three-point, one-sided, nonuniform-grid
+finite-difference stencil (falling back to two points when necessary). With
 the `transverse_scale_a` and `transverse_scale_b` metadata, derivatives are
 expressed in the researcher's common transverse parameter scale. A C1 join
 requires the two inward derivatives to sum to zero. The report also gives
@@ -53,3 +54,11 @@ continuous C1 smoothness between nodes. Correct scale factors are essential:
 the defaults assume both patches use the same normalized transverse parameter
 scaling. Midpoint seam projection enforces positional closure only; it does
 not enforce tangent continuity.
+
+## Non-adjacent intersections
+
+The triangle-based screening API is documented in
+[multi_patch_intersections.md](multi_patch_intersections.md). It checks
+non-adjacent triangle pairs within each patch and between patches, while
+excluding contacts confined to shared mesh/seam topology. It is a camber-sheet
+screen, not a full-thickness OML or solid-collision certification.
