@@ -300,3 +300,21 @@ def test_fairing_jax_endpoint_derivatives():
     for alpha in (0.0, 1.0):
         np.testing.assert_allclose(float(jax.grad(objective)(alpha)), expected, rtol=1e-5)
     assert np.isfinite(float(jax.jit(jax.grad(objective))(0.4)))
+
+
+def test_g1_accepts_in_plane_reparameterization_but_c1_does_not():
+    geometry, seams = make_pair()
+    points = {key: patch.surface.points.copy() for key, patch in geometry.patches.items()}
+    span = geometry.patches["b"].surface.span_eta
+    points["b"][:, :, 1] += 0.8 * span[:, None]
+    metrics = aircraft_seam_continuity_metrics(geometry_with_points(geometry, points), seams)["ab"]
+    assert metrics.is_c0 and metrics.is_g1 and not metrics.is_c1
+    assert metrics.maximum_tangent_plane_angle_deg < 1e-10
+
+
+def test_g1_detects_a_real_out_of_plane_kink():
+    geometry, seams = make_pair(z_slope=0.4)
+    metrics = aircraft_seam_continuity_metrics(geometry, seams)["ab"]
+    assert metrics.is_c0 and not metrics.is_g1
+    assert metrics.maximum_tangent_plane_angle_deg > 2.0
+    assert metrics.degenerate_tangent_sample_count == 0
