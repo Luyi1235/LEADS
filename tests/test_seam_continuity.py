@@ -73,6 +73,7 @@ def test_c0_closed_but_kinked_seam_fails_c1_gate():
     metrics = aircraft_seam_continuity_metrics(geometry, seams)["ab"]
 
     assert np.max(np.linalg.norm(residuals["cross"], axis=-1)) > 0.0
+    assert metrics.is_c0
     assert not metrics.is_c1
     assert metrics.maximum_cross_tangent_angle_deg > 1.0
     with pytest.raises(ValueError, match="non-C1"):
