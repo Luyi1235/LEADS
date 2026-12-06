@@ -75,7 +75,7 @@ Implemented on feature/nonadjacent-self-intersection (proposed for feature/cross
 - GitHub Actions CI with NumPy and JAX tests.
 - Dedicated native RCAIDE integration workflow that checks out the pinned upstream submodule, runs 737/BWB wing and fuselage node checks plus VLM field parity, and archives machine-readable reports.
 - Pinned native RCAIDE wing/fuselage node parity and 737/BWB wing VLM solver-input field/topology parity have passed at the current reference discretization.
-- Latest native integration run #54 passed all 17 steps against the pinned RCAIDE submodule.
+- Latest native integration run #56 passed all 17 steps against the pinned RCAIDE submodule, including explicit geometry regression gates.
 - C0 seam gaps are zero; the explicit symmetry seam removes legitimate root-edge contacts from cross-patch collision reports. No within- or cross-patch camber-surface intersections were detected at five morph samples.
 - C1 tangent projection drives physical centerbody/outer-wing derivative mismatch to numerical roundoff at all five samples; projected meshes retain positive panel areas and no detected intersections.
 - Native RCAIDE VLM completed raw, C1-projected, and faired geometry variants with finite coefficients. The C1 projection coefficient sensitivity is small in this four-patch model.
