@@ -74,6 +74,10 @@ def main() -> int:
     )
     from cross_layout_morphing.geometry.sections import SectionedSurface
     from cross_layout_morphing.geometry.aircraft import morph_aircraft_points
+    from cross_layout_morphing.geometry.constraints import (
+        project_aircraft_seam_tangents,
+        seam_tangent_projection_metrics,
+    )
     from cross_layout_morphing.geometry.tangents import (
         aircraft_seam_tangent_metrics,
         morphed_aircraft_seam_tangent_penalty,
@@ -354,6 +358,28 @@ def main() -> int:
         intersection_metrics = aircraft_intersection_report(
             unconstrained_geometry, seams=seams_alpha
         )
+        projected_points = project_aircraft_seam_tangents(
+            unconstrained_points, aligned_737, seams_alpha
+        )
+        projected_geometry = geometry_with_points(
+            aligned_737, projected_points, f"c1_projected_alpha_{alpha:g}"
+        )
+        projection_metrics = seam_tangent_projection_metrics(
+            unconstrained_points,
+            projected_points,
+            aligned_737,
+            seams_alpha,
+        )
+        projected_tangent_metrics = aircraft_seam_tangent_metrics(
+            projected_geometry,
+            {key: seam for key, seam in seams_alpha.items() if seam.c1_required},
+        )
+        projected_seam_metrics = aircraft_seam_metrics(
+            projected_geometry, seams_alpha
+        )
+        projected_intersection_metrics = aircraft_intersection_report(
+            projected_geometry, seams=seams_alpha
+        )
         constrained_points = seam_constrained_morph_points(
             aligned_737, aligned_bwb, seams, alpha
         )
@@ -383,6 +409,21 @@ def main() -> int:
             },
             "unconstrained_seam_tangent_penalty": tangent_penalty,
             "intersection_quality": intersection_summary(intersection_metrics),
+            "c1_projection_quality": {
+                seam_id: asdict(metrics)
+                for seam_id, metrics in projection_metrics.items()
+            },
+            "projected_seam_tangent_quality": {
+                seam_id: asdict(metrics)
+                for seam_id, metrics in projected_tangent_metrics.items()
+            },
+            "projected_maximum_seam_gap": max(
+                metrics.maximum_gap
+                for metrics in projected_seam_metrics.values()
+            ),
+            "projected_intersection_quality": intersection_summary(
+                projected_intersection_metrics
+            ),
             "constrained_patch_quality": {
                 patch_id: asdict(metrics)
                 for patch_id, metrics in constrained_patch_metrics.items()
