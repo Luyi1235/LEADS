@@ -118,6 +118,13 @@ jobs:
           python scripts/optimize_737_bwb_morph_fraction.py \
             | tee validation-results/morph-fraction-optimization.json
 
+      - name: Search matched-lift layout and outer-wing twist
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_matched_lift_optimization.py --n-centerbody 8 --n-outer-wing 12 --n-curve 7 --fairing-width 0.45 \
+            | tee validation-results/matched-lift-optimization.json
+
       - name: Upload native validation reports
         if: always()
         uses: actions/upload-artifact@v4
