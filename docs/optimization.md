@@ -84,6 +84,7 @@ import jax.numpy as jnp
 
 from cross_layout_morphing import MorphOptimizationProblem
 from cross_layout_morphing.adapters import make_native_rcaide_vlm_objective
+from cross_layout_morphing.reference_cases import build_737_bwb_seam_scales
 
 native_aero_objective = make_native_rcaide_vlm_objective(
     patch_ids=aircraft_737.patch_ids,
@@ -101,6 +102,9 @@ problem = MorphOptimizationProblem(
     aircraft_bwb,
     native_aero_objective,
     seams=seams,
+    seam_scale_provider=lambda alpha, xp: build_737_bwb_seam_scales(
+        reference_pair_metadata, alpha, xp=xp
+    ),
     shape_modes=shape_modes,
     alpha_bounds=(0.0, 1.0),
     coefficient_bounds=(-0.25, 0.25),
