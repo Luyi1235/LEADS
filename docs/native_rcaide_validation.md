@@ -27,8 +27,9 @@ feature/** branches and can also be started manually from the Actions page.
    the sampled panel grid while RCAIDE uses the exact segmented planform.
 4. prepare_737_bwb_morph_pair.py records the provisional patch inventory,
    endpoint seam gaps, endpoint projection corrections, intermediate seam
-   penalties, patch-quality metrics, and non-adjacent self-intersections within
-   each canonical patch before and after seam projection.
+   penalties, patch-quality metrics, within-patch self-intersections, C1
+   derivative mismatches, and cross-patch intersections before and after seam
+   projection.
 
 The native auxiliary CS field is reported diagnostically but is not a gating
 solver input: the pinned RCAIDE generator currently forms it with
@@ -55,14 +56,17 @@ For the current 737/BWB canonical four-patch reference pair:
   and 1.0.
 - No non-adjacent panel self-intersections were reported within any of the
   four patches at those five fractions, either before or after seam projection.
+- C1 derivative mismatch and cross-patch intersection reports are now emitted
+  at each sample. They are diagnostics, not acceptance gates, until the
+  transverse parameter scales and all physical patch adjacencies are calibrated.
 - The native VLM solver completed all five fractions with 912 panels and
   finite coefficients.
 
 This confirms positional seam closure for the selected VLM camber-surface
 correspondence and the absence of detected within-patch camber-surface
-self-intersections at the sampled fractions. It does not establish tangent
-continuity, cross-patch non-overlap away from the declared seam, full OML
-continuity, or trimmed whole-aircraft aerodynamic equivalence.
+self-intersections at the sampled fractions. The newly emitted C1 and
+cross-patch reports require review; they do not yet establish full OML
+continuity or trimmed whole-aircraft aerodynamic equivalence.
 
 ## Run on a workstation
 
