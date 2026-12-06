@@ -288,6 +288,7 @@ class MorphOptimizationProblem:
             seam_tangent_penalty(
                 final_points, self.aircraft_a, required_c1,
                 length_scale=self.length_scale, xp=xp,
+                transverse_scales=transverse_scales,
             )
             if required_c1 else zero
         )
