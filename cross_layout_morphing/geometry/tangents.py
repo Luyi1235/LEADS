@@ -7,7 +7,11 @@ from typing import Any
 
 import numpy as np
 
-from .aircraft import AircraftGeometry
+from .aircraft import (
+    AircraftGeometry,
+    assert_compatible_aircraft_geometries,
+    morph_aircraft_points,
+)
 from .quality import PatchSeam, _validate_seam_tolerance
 
 
@@ -212,3 +216,188 @@ def assert_aircraft_seam_tangents_compatible(
         )
         raise ValueError(f"C1-incompatible patch seams: {details}.")
     return report
+
+
+def _array_inward_derivative(
+    points: Any,
+    surface: Any,
+    edge: str,
+    scale: float,
+    xp: Any,
+) -> Any:
+    """Array-namespace version of the same three-point boundary stencil."""
+    if edge in ("span_start", "span_end"):
+        values = points
+        parameter = surface.span_eta
+    elif edge in ("curve_start", "curve_end"):
+        values = xp.swapaxes(points, 0, 1)
+        parameter = surface.curve_eta
+    else:
+        raise ValueError(
+            "edge must be span_start, span_end, curve_start or curve_end."
+        )
+
+    if parameter.size < 3:
+        raise ValueError(
+            "C1 tangent residuals require at least three transverse stations."
+        )
+    at_start = edge in ("span_start", "curve_start")
+    if at_start:
+        p0, p1, p2 = values[0], values[1], values[2]
+        h1 = float(parameter[1] - parameter[0])
+        h2 = float(parameter[2] - parameter[1])
+    else:
+        p0, p1, p2 = values[-1], values[-2], values[-3]
+        h1 = float(parameter[-1] - parameter[-2])
+        h2 = float(parameter[-2] - parameter[-3])
+
+    c0 = -(2.0 * h1 + h2) / (h1 * (h1 + h2))
+    c1 = (h1 + h2) / (h1 * h2)
+    c2 = -h1 / (h2 * (h1 + h2))
+    return float(scale) * (c0 * p0 + c1 * p1 + c2 * p2)
+
+
+def aircraft_seam_tangent_residuals(
+    points: Mapping[str, Any],
+    geometry: AircraftGeometry,
+    seams: Mapping[str, PatchSeam],
+    *,
+    xp: Any | None = None,
+) -> dict[str, Any]:
+    """Return differentiable inward-derivative mismatch vectors per C1 seam.
+
+    Residuals are dA_inward + dB_inward after applying the seam's transverse
+    parameter scales and optional edge reversal. A C1-compatible seam has
+    zero residual. Only seams marked c1_required=True contribute; positional
+    seam closure is a separate constraint.
+    """
+    if not isinstance(points, Mapping):
+        raise TypeError("points must map patch IDs to point arrays.")
+    if not isinstance(geometry, AircraftGeometry):
+        raise TypeError("geometry must be an AircraftGeometry.")
+    if not isinstance(seams, Mapping):
+        raise TypeError("seams must be a mapping.")
+    if set(points) != set(geometry.patch_ids):
+        raise ValueError(
+            "points must contain exactly one array for every geometry patch."
+        )
+    if xp is None:
+        xp = np
+
+    arrays: dict[str, Any] = {}
+    for patch_id in geometry.patch_ids:
+        array = xp.asarray(points[patch_id])
+        expected_shape = geometry.patches[patch_id].surface.points.shape
+        if array.shape != expected_shape:
+            raise ValueError(
+                f"Point array for patch {patch_id!r} must have shape "
+                f"{expected_shape}; received {array.shape}."
+            )
+        arrays[patch_id] = array
+
+    residuals: dict[str, Any] = {}
+    for seam_id in sorted(seams):
+        seam = seams[seam_id]
+        if not isinstance(seam, PatchSeam):
+            raise TypeError(f"Seam {seam_id!r} must be a PatchSeam.")
+        if seam_id != seam.seam_id:
+            raise ValueError("Seam mapping key does not match seam ID.")
+        if not seam.c1_required:
+            continue
+        if seam.patch_a not in geometry.patches or seam.patch_b not in geometry.patches:
+            raise KeyError(f"Seam {seam_id!r} references a missing patch.")
+
+        surface_a = geometry.patches[seam.patch_a].surface
+        surface_b = geometry.patches[seam.patch_b].surface
+        parameter_a = (
+            surface_a.curve_eta
+            if seam.edge_a in ("span_start", "span_end")
+            else surface_a.span_eta
+        )
+        parameter_b = (
+            surface_b.curve_eta
+            if seam.edge_b in ("span_start", "span_end")
+            else surface_b.span_eta
+        )
+        if seam.reverse_b:
+            parameter_b = 1.0 - parameter_b[::-1]
+        if parameter_a.shape != parameter_b.shape or not np.allclose(
+            parameter_a, parameter_b, rtol=0.0, atol=1.0e-10
+        ):
+            raise ValueError(
+                f"Seam {seam_id!r} must have matching normalized edge grids."
+            )
+
+        derivative_a = _array_inward_derivative(
+            arrays[seam.patch_a],
+            surface_a,
+            seam.edge_a,
+            seam.transverse_scale_a,
+            xp,
+        )
+        derivative_b = _array_inward_derivative(
+            arrays[seam.patch_b],
+            surface_b,
+            seam.edge_b,
+            seam.transverse_scale_b,
+            xp,
+        )
+        if seam.reverse_b:
+            derivative_b = derivative_b[::-1, :]
+        residuals[seam_id] = derivative_a + derivative_b
+    return residuals
+
+
+def seam_tangent_penalty(
+    points: Mapping[str, Any],
+    geometry: AircraftGeometry,
+    seams: Mapping[str, PatchSeam],
+    *,
+    length_scale: float = 1.0,
+    xp: Any | None = None,
+) -> Any:
+    """Return a dimensionless mean-squared C1 derivative mismatch penalty.
+
+    The squared derivative residuals are averaged over all required seam
+    samples and divided by length_scale**2. This is an array-only expression
+    suitable for JAX objectives and gradients.
+    """
+    scale = float(length_scale)
+    if not np.isfinite(scale) or scale <= 0.0:
+        raise ValueError("length_scale must be finite and strictly positive.")
+    if xp is None:
+        xp = np
+    residuals = aircraft_seam_tangent_residuals(
+        points, geometry, seams, xp=xp
+    )
+    if not residuals:
+        return xp.asarray(0.0)
+    numerator = sum(
+        xp.sum(residual * residual)
+        for residual in residuals.values()
+    )
+    sample_count = sum(residual.shape[0] for residual in residuals.values())
+    return numerator / (sample_count * scale * scale)
+
+
+def morphed_aircraft_seam_tangent_penalty(
+    aircraft_a: AircraftGeometry,
+    aircraft_b: AircraftGeometry,
+    seams: Mapping[str, PatchSeam],
+    alpha: Any,
+    *,
+    length_scale: float = 1.0,
+    xp: Any | None = None,
+) -> Any:
+    """Evaluate the differentiable C1 penalty on a linear aircraft morph."""
+    assert_compatible_aircraft_geometries(aircraft_a, aircraft_b)
+    points = morph_aircraft_points(
+        aircraft_a, aircraft_b, alpha, xp=xp
+    )
+    return seam_tangent_penalty(
+        points,
+        aircraft_a,
+        seams,
+        length_scale=length_scale,
+        xp=xp,
+    )
