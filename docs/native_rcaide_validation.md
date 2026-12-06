@@ -34,6 +34,11 @@ feature/** branches and can also be started manually from the Actions page.
 5. validate_morphed_737_bwb_vlm.py runs the native VLM solver on both the raw
    linear morph and the C1 tangent-projected candidate at each requested
    fraction, reporting reference quantities and coefficients separately.
+6. validate_jax_cross_layout_vlm_gradient.py differentiates the native VLM
+   outputs through both geometry variants and compares JAX derivatives with
+   central finite differences.
+7. optimize_737_bwb_morph_fraction.py runs the scalar CL/CDi optimization with
+   JAX gradients and SciPy L-BFGS-B for the linear and C1-constrained variants.
 
 The centerbody positive/negative half-patches share a root edge on the
 aircraft symmetry plane. The reference-pair script declares this as an
