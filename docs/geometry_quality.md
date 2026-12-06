@@ -37,3 +37,19 @@ linearly morphed coordinates; it does not enforce closure.
 These checks are NumPy preprocessing utilities. They are not differentiable geometry constraints and should not be called from inside a JAX trace.
 
 They do not detect non-adjacent self-intersections, establish watertightness, stitch patch boundaries, or prove aerodynamic validity. Those require additional geometric and VLM-specific checks.
+
+## Seam tangent continuity
+
+`compare_patch_seam_tangents` estimates the inward transverse derivative on
+each side of a declared seam using the first interior mesh row/column. With
+the `transverse_scale_a` and `transverse_scale_b` metadata, derivatives are
+expressed in the researcher's common transverse parameter scale. A C1 join
+requires the two inward derivatives to sum to zero. The report also gives
+the tangent-angle error, which diagnoses G1 directional alignment separately
+from derivative-magnitude matching.
+
+This is a discrete first-derivative diagnostic at seam nodes, not a proof of
+continuous C1 smoothness between nodes. Correct scale factors are essential:
+the defaults assume both patches use the same normalized transverse parameter
+scaling. Midpoint seam projection enforces positional closure only; it does
+not enforce tangent continuity.
