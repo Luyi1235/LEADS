@@ -3,6 +3,7 @@
 Example:
     python scripts/prepare_737_bwb_morph_pair.py
     python scripts/prepare_737_bwb_morph_pair.py --body-cutoff-tag Fuel_Wall
+    python scripts/prepare_737_bwb_morph_pair.py --scan-bwb-cutoffs
 
 The output is a geometry/correspondence inventory, not a validated morph.
 """
