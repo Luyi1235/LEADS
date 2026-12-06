@@ -353,3 +353,40 @@ def test_bwb_cutoff_candidate_discovery_is_sorted_and_normalized():
         0.224933,
         0.2513,
     ])
+
+
+def test_737_bwb_dynamic_seam_scales_match_reference_cutoffs():
+    from cross_layout_morphing.reference_cases import (
+        build_737_bwb_seam_map,
+        build_737_bwb_seam_scales,
+    )
+
+    vehicle_737, vehicle_bwb, _, _, _ = make_reference_components()
+    geometries = {
+        "B737": make_vehicle_geometry_737(),
+        "BWB": make_vehicle_geometry_bwb(),
+    }
+    original_importer = reference_case.rcaide_vehicle_to_vlm_geometry
+    reference_case.rcaide_vehicle_to_vlm_geometry = (
+        lambda vehicle, *args, **kwargs: geometries[vehicle.tag]
+    )
+    try:
+        _, _, metadata = reference_case.build_737_bwb_reference_pair(
+            vehicle_737, vehicle_bwb
+        )
+    finally:
+        reference_case.rcaide_vehicle_to_vlm_geometry = original_importer
+
+    for alpha in (0.0, 0.25, 0.5, 0.75, 1.0):
+        dynamic = build_737_bwb_seam_scales(metadata, alpha)
+        static = build_737_bwb_seam_map(
+            metadata, layout="morph", alpha=alpha
+        )
+        for side in ("positive", "negative"):
+            seam_id = f"centerbody_outer_wing_{side}"
+            assert dynamic[seam_id][0] == pytest.approx(
+                static[seam_id].transverse_scale_a
+            )
+            assert dynamic[seam_id][1] == pytest.approx(
+                static[seam_id].transverse_scale_b
+            )
