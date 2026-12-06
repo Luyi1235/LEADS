@@ -55,6 +55,8 @@ def test_flat_adjacent_patches_are_c1_continuous():
     assert metrics.maximum_along_relative_mismatch < 1.0e-12
     assert metrics.maximum_cross_relative_mismatch < 1.0e-12
     assert metrics.maximum_cross_tangent_angle_deg < 1.0e-6
+    assert metrics.maximum_tangent_plane_angle_deg < 1.0e-6
+    assert metrics.degenerate_tangent_sample_count == 0
     assert_aircraft_seams_c1(geometry, seams)
 
 
@@ -79,6 +81,8 @@ def test_c0_closed_but_kinked_seam_fails_c1_gate():
     assert metrics.is_c0
     assert not metrics.is_c1
     assert metrics.maximum_cross_tangent_angle_deg > 1.0
+    assert metrics.maximum_tangent_plane_angle_deg > 1.0
+    assert metrics.degenerate_tangent_sample_count == 0
     with pytest.raises(ValueError, match="non-C1"):
         assert_aircraft_seams_c1(geometry, seams)
 
