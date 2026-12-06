@@ -62,13 +62,16 @@ Implemented on feature/cross-layout-morphing:
 - Native RCAIDE wing VLM node-parity validator for 737 and BWB reference wings.
 - Import of both sides of RCAIDE's simplified fuselage VLM lifting-plane lattice.
 - Vehicle-level VLM patch inventory importer for conventional and BWB reference vehicles.
-- Per-patch checks for collapsed grid edges and degenerate quadrilateral panels.
+- Optional segment-tag-driven BWB VLM split into centerbody and outer-wing patches (for example, Cabin_Wall or Fuel_Wall).
+- Explicit PatchSeam declarations with maximum/RMS gap metrics and intermediate-alpha seam evaluation.
+- Per-patch degeneracy checks at endpoint and intermediate morph states.
 - GitHub Actions CI with NumPy and JAX tests.
 
 Still pending:
 
 - Run native wing node-parity validation in an environment with RCAIDE installed.
 - Validate the fuselage adapter against the native 737 fuselage VLM output.
-- Validate the provisional 737/BWB cut locations and patch-edge compatibility.
-- Add patch seam constraints, self-intersection checks, and full OML surface import.
+- Run the 737/BWB preparation script in the pinned RCAIDE environment and review its seam-gap report.
+- Decide and implement the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
+- Add patch seam constraints, non-adjacent self-intersection checks, and full OML surface import.
 - Complete aerodynamic coefficient validation, Mission integration, and optimizer integration.
