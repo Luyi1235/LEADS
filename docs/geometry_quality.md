@@ -98,3 +98,20 @@ bands or bands that would move another declared seam boundary. It enforces
 the selected discrete stencil, not exact continuous C1 continuity. The
 interior-node displacement and post-projection intersection report must be
 reviewed before using projected geometry in aerodynamic optimization.
+
+
+## Dynamic transverse scales for JAX morphs
+
+The C1 residual, penalty, and projection APIs accept an optional
+`transverse_scales` mapping from seam ID to a pair of array-namespace values
+`(scale_a, scale_b)`. This overrides the static scales stored in PatchSeam
+and allows the derivative comparison to remain correct when a normalized
+cutoff moves with the morph parameter.
+
+For the 737-to-BWB reference pair,
+`build_737_bwb_seam_scales(metadata, alpha, xp=jax.numpy)` returns the two
+centerbody/outer-wing scale pairs using the differentiable cutoff
+`eta(alpha) = (1-alpha) eta_737 + alpha eta_BWB`. Pass the same mapping to
+`project_aircraft_seam_tangents` and `seam_tangent_penalty`, or provide it
+through MorphOptimizationProblem's `seam_scale_provider` callback. The
+symmetry-plane seam remains positional-only and has no C1 scale entry.
