@@ -61,15 +61,10 @@ def _native_coefficients(
     alpha,
     *,
     xp,
-    Data,
-    VLM,
+    native_objective,
     aircraft_a,
     aircraft_b,
     seams,
-    cg_a,
-    cg_b,
-    conditions,
-    settings,
 ):
     from cross_layout_morphing.adapters import sectioned_aircraft_to_vlm_distribution
     from cross_layout_morphing.geometry.constraints import seam_constrained_morph_points
@@ -80,41 +75,9 @@ def _native_coefficients(
     vd = sectioned_aircraft_to_vlm_distribution(
         aircraft_a, points, n_cases=1, xp=xp
     )
-
-    all_points = xp.concatenate(
-        [
-            xp.reshape(points[patch_id], (-1, 3))
-            for patch_id in aircraft_a.patch_ids
-        ],
-        axis=0,
+    results = native_objective.evaluate(
+        vd, xp.reshape(xp.asarray(alpha), (1,))
     )
-    reference_area = xp.sum(vd.wing_areas[0])
-    reference_span = xp.max(all_points[:, 1]) - xp.min(all_points[:, 1])
-    reference_chord = reference_area / reference_span
-    center_of_gravity = (
-        (1.0 - alpha) * xp.asarray(cg_a)
-        + alpha * xp.asarray(cg_b)
-    )
-
-    geometry = Data()
-    geometry.reference_area = reference_area
-    geometry.reference_span = reference_span
-    geometry.reference_chord = reference_chord
-    geometry.mass_properties = Data()
-    geometry.mass_properties.center_of_gravity = xp.reshape(
-        center_of_gravity, (1, 3)
-    )
-    geometry.wings = Data()
-    for index, patch_id in enumerate(aircraft_a.patch_ids):
-        wing = Data()
-        wing.tag = patch_id
-        wing.xz_plane_symmetric = False
-        wing.areas = Data()
-        wing.areas.reference = vd.wing_areas[0, index]
-        geometry.wings[patch_id] = wing
-    geometry.networks = []
-
-    results = VLM(conditions, settings, geometry, VD=vd)
     return xp.stack(
         (
             xp.reshape(results.CLift, (-1,))[0],
@@ -122,7 +85,6 @@ def _native_coefficients(
             xp.reshape(results.CM, (-1,))[0],
         )
     )
-
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -170,6 +132,7 @@ def main() -> int:
     from RCAIDE.Framework.Core import Data
     from RCAIDE.Library.Methods.Geometry.Planform.wing_planform import wing_planform
     from RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.VLM import VLM
+    from cross_layout_morphing.adapters import make_native_rcaide_vlm_objective
     from cross_layout_morphing.reference_cases import (
         build_737_bwb_reference_pair,
         build_737_bwb_seam_map,
@@ -204,20 +167,25 @@ def main() -> int:
     settings = _settings(Data)
     cg_a = _center_of_gravity(vehicle_737)
     cg_b = _center_of_gravity(vehicle_bwb)
+    native_objective = make_native_rcaide_vlm_objective(
+        patch_ids=aircraft_a.patch_ids,
+        center_of_gravity_a=cg_a,
+        center_of_gravity_b=cg_b,
+        conditions=conditions,
+        settings=settings,
+        scalarizer=lambda results, design: results.CLift[0, 0],
+        Data=Data,
+        vlm_solver=VLM,
+    )
 
     def coefficients(alpha):
         return _native_coefficients(
             alpha,
             xp=jnp,
-            Data=Data,
-            VLM=VLM,
+            native_objective=native_objective,
             aircraft_a=aircraft_a,
             aircraft_b=aircraft_b,
             seams=seams,
-            cg_a=cg_a,
-            cg_b=cg_b,
-            conditions=conditions,
-            settings=settings,
         )
 
     compiled_jacobian = jax.jit(jax.jacfwd(coefficients))
@@ -227,15 +195,10 @@ def main() -> int:
         _native_coefficients(
             args.alpha + args.step,
             xp=np,
-            Data=Data,
-            VLM=VLM,
+            native_objective=native_objective,
             aircraft_a=aircraft_a,
             aircraft_b=aircraft_b,
             seams=seams,
-            cg_a=cg_a,
-            cg_b=cg_b,
-            conditions=conditions,
-            settings=settings,
         ),
         dtype=float,
     )
@@ -243,15 +206,10 @@ def main() -> int:
         _native_coefficients(
             args.alpha - args.step,
             xp=np,
-            Data=Data,
-            VLM=VLM,
+            native_objective=native_objective,
             aircraft_a=aircraft_a,
             aircraft_b=aircraft_b,
             seams=seams,
-            cg_a=cg_a,
-            cg_b=cg_b,
-            conditions=conditions,
-            settings=settings,
         ),
         dtype=float,
     )
