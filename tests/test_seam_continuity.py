@@ -103,7 +103,7 @@ def test_transverse_scales_make_cross_derivatives_comparable():
 
 def test_c1_metric_is_evaluated_at_intermediate_morph_fraction():
     geometry_a, seams = make_pair()
-    geometry_b, _ = make_pair(z_slope=0.1)
+    geometry_b, _ = make_pair(z_slope=0.4)
     metrics = morphed_aircraft_seam_continuity_metrics(
         geometry_a, geometry_b, seams, 0.5
     )["ab"]
