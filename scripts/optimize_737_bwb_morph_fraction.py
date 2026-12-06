@@ -7,6 +7,7 @@ optimization.
 
 from __future__ import annotations
 
+from dataclasses import asdict
 import importlib
 import json
 import sys
@@ -98,7 +99,7 @@ def main() -> int:
             "speed_of_sound_m_s": flight_condition.speed_of_sound_m_s,
             "velocity_m_s": flight_condition.mach * flight_condition.speed_of_sound_m_s,
         },
-        "reference_pair": metadata,
+        "reference_pair": asdict(metadata),
         "results": results,
         "interpretation": (
             "This demonstrates a working gradient-driven optimization loop "
