@@ -6,7 +6,7 @@ import pytest
 
 import cross_layout_morphing.reference_cases.boeing_737_to_bwb as reference_case
 from cross_layout_morphing.geometry.aircraft import AircraftGeometry, SurfacePatch
-from cross_layout_morphing.geometry.sections import SectionedSurface
+from cross_layout_morphing.geometry.sections import SectionedSurface, slice_sectioned_surface
 
 
 def make_surface(offset=0.0):
@@ -45,17 +45,16 @@ def make_vehicle_geometry_737():
 
 
 def make_vehicle_geometry_bwb():
-    return AircraftGeometry(
-        {
-            "wing:main_wing:positive": SurfacePatch(
-                "wing:main_wing:positive", "blended_wing_body", make_surface(2.0)
-            ),
-            "wing:main_wing:negative": SurfacePatch(
-                "wing:main_wing:negative", "blended_wing_body", make_surface(2.0)
-            ),
-        },
-        name="BWB",
-    )
+    patches = {}
+    for side in ("positive", "negative"):
+        full_surface = make_surface(2.0)
+        centerbody = slice_sectioned_surface(full_surface, 0.0, 0.224933)
+        outer_wing = slice_sectioned_surface(full_surface, 0.224933, 1.0)
+        center_id = f"bwb_centerbody:main_wing:{side}"
+        outer_id = f"bwb_outer_wing:main_wing:{side}"
+        patches[center_id] = SurfacePatch(center_id, "centerbody", centerbody)
+        patches[outer_id] = SurfacePatch(outer_id, "wing", outer_wing)
+    return AircraftGeometry(patches, name="BWB")
 
 
 def make_reference_components():

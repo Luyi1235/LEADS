@@ -159,7 +159,9 @@ def test_vehicle_importer_rejects_unknown_bwb_cutoff_tag(monkeypatch):
     wing = BlendedWingBody()
     wing.tag = "main_wing"
     wing.xz_plane_symmetric = False
-    wing.segments = OrderedDict()
+    root = SimpleNamespace(tag="root", percent_span_location=0.0)
+    tip = SimpleNamespace(tag="tip", percent_span_location=1.0)
+    wing.segments = OrderedDict((("root", root), ("tip", tip)))
     vehicle = SimpleNamespace(tag="bwb_reference", wings=[wing], fuselages=[])
     monkeypatch.setattr(
         vehicle_adapter,
