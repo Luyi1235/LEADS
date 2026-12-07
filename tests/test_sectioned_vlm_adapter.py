@@ -148,3 +148,62 @@ def test_vlm_distribution_rejects_degenerate_numpy_panels():
         sectioned_aircraft_to_vlm_distribution(
             aircraft, {"surface": points}
         )
+
+
+def test_native_component_metadata_preserves_tail_vortex_lift_and_surface_groups():
+    patches = {}
+    for patch_id, role, component, side, symmetric, vortex_lift in (
+        ("ht:positive", "horizontal_tail", "ht", "positive", True, True),
+        ("ht:negative", "horizontal_tail", "ht", "negative", True, True),
+        ("vt:positive", "vertical_tail", "vt", "positive", False, False),
+        ("fuse:positive", "fuselage_vlm_surface", "fuse", "positive", True, False),
+        ("fuse:negative", "fuselage_vlm_surface", "fuse", "negative", True, False),
+    ):
+        surface = make_surface(role=role).surface
+        patches[patch_id] = SurfacePatch(
+            patch_id,
+            role,
+            surface,
+            component_id=component,
+            side=side,
+            symmetric=symmetric,
+            vortex_lift=vortex_lift,
+        )
+    aircraft = AircraftGeometry(patches)
+    order = (
+        "ht:positive",
+        "ht:negative",
+        "vt:positive",
+        "fuse:positive",
+        "fuse:negative",
+    )
+    distribution = sectioned_aircraft_to_vlm_distribution(
+        aircraft, patch_order=order
+    )
+    np.testing.assert_array_equal(
+        distribution.horizontal_tail[0], [1, 1, 0, 0, 0]
+    )
+    np.testing.assert_array_equal(
+        distribution.vortex_lift[0], [True, True, False, False, False]
+    )
+    np.testing.assert_array_equal(
+        distribution.symmetric_wings[0], [1, 0, 1]
+    )
+    np.testing.assert_array_equal(
+        distribution.vertical_wing[0], [0, 1, 0]
+    )
+    np.testing.assert_array_equal(
+        distribution.surface_ID[0],
+        np.array([1] * 6 + [-1] * 6 + [2] * 6 + [3] * 6 + [-3] * 6),
+    )
+    assert distribution.n_w == 5
+    assert distribution.n_f == 2
+    assert distribution.counter == 3
+
+
+def test_sectioned_vlm_rejects_incomplete_patch_order():
+    aircraft = make_aircraft()
+    with pytest.raises(ValueError, match="every patch ID exactly once"):
+        sectioned_aircraft_to_vlm_distribution(
+            aircraft, patch_order=("missing",)
+        )
