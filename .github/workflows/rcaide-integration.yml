@@ -115,6 +115,13 @@ jobs:
           python scripts/validate_activation_aware_vlm.py \
             | tee validation-results/activation-aware-vlm.json
 
+      - name: Validate alpha-dependent 737 elevator to BWB elevon morph through native VLM
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_737_bwb_control_surface_morph.py \
+            | tee validation-results/737-bwb-control-surface-morph.json
+
       - name: Validate deflected 737 horizontal-tail elevator geometry
         shell: bash
         run: |
