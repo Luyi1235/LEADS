@@ -87,6 +87,7 @@ Implemented on feature/c1-seam-continuity:
 - Identified and documented a pinned upstream fuseform area-accumulator defect: the negative-side fuselage lifting-plane area is doubled in native metadata. The project adapter retains the physically correct per-side area and the validation reports the discrepancy explicitly.
 - Native subsonic RCAIDE VLM geometry gradients passed central finite-difference checks at 80 panels, both with C0-only and dynamic-scale C1 projection active: relative errors about 1.2e-6 for CLift, 1.5e-6 for induced drag, and 2.6e-7 for CM.
 - The complete MorphOptimizationProblem -> native RCAIDE VLM scalar objective gradient also matches central finite differences at about 1.2e-6 relative error for the C1-projected morph.
+- A generic implicit JAX trim solver now solves small force/moment equilibrium systems and passes analytic-root and finite-difference gradient tests. It is a numerical foundation only; native RCAIDE elevator/elevon deflections are not yet coupled to it.
 - Native integration scripts initialize RCAIDE wing planforms before parity checks; auxiliary CS metadata is reported separately because the pinned upstream helper uses a root-chord averaging expression that is not consumed by VLM.
 
 Still pending:
@@ -96,6 +97,6 @@ Still pending:
 - Confirm that fuselage_section_3 is the physically correct BWB centerbody boundary; its geometric C1 metrics are promising, but component semantics and reference-aircraft design intent still need engineering review.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
 - Full-vehicle native VLM JAX gradients now pass central finite-difference checks for both 737 and BWB, including tails and the 737 simplified fuselage lifting plane. Relative coefficient-gradient errors are 1e-9 to 1e-11; the combined objective errors are 3.34e-8 (737) and 2.78e-9 (BWB).
-- Expose dynamic JAX control-surface deflection variables, validate elevator/rudder trim, and connect trim constraints to the whole-aircraft optimizer and Mission analysis.
+- Connect the implicit trim solver to dynamic JAX control-surface deflections, validate 737 elevator and BWB elevon trim separately, and then connect trim constraints to the whole-aircraft optimizer and Mission analysis.
 - Develop a topology-transition model for the 737 horizontal tail and single vertical tail versus the tailless BWB and its twin vertical tails. The current fixed-topology common-core morph intentionally does not collapse or duplicate these appendages.
 - Extend the optimization design space to physical planform/section parameters and integrate validated whole-aircraft aerodynamics, trim, and Mission analysis.
