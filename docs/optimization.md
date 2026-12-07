@@ -77,8 +77,8 @@ patch_order = rcaide_vehicle_vlm_patch_order(vehicle_737)
 def reference_geometry(design, xp, distribution):
     del distribution
     alpha = design[0]
-    area = (1.0 - alpha) * S_ref_737 + alpha * S_ref_target
-    span = (1.0 - alpha) * b_ref_737 + alpha * b_ref_target
+    area = (1.0 - alpha) * S_ref_737 + alpha * S_ref_shape_target
+    span = (1.0 - alpha) * b_ref_737 + alpha * b_ref_shape_target
     return area, span, area / span
 
 native_objective = make_native_rcaide_vlm_objective(
