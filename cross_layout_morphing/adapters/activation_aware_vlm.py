@@ -349,6 +349,7 @@ def make_activation_aware_native_rcaide_vlm_objective(
     vlm_solver: Callable[..., Any] | None = None,
     array_namespace: Callable[..., Any] | None = None,
     conditions_provider: Callable[[Any, Any, Any], Any] | None = None,
+    center_of_gravity_provider: Callable[[Any, Any], Any] | None = None,
 ) -> ActivationAwareNativeRCAIDEVLMObjective:
     """Create the activation-aware objective using the active RCAIDE installation."""
     if Data is None or vlm_solver is None or array_namespace is None:
@@ -369,6 +370,7 @@ def make_activation_aware_native_rcaide_vlm_objective(
         settings=settings, scalarizer=scalarizer, aircraft_geometry=aircraft_geometry,
         reference_geometry_provider=reference_geometry_provider,
         conditions_provider=conditions_provider,
+        center_of_gravity_provider=center_of_gravity_provider,
         patch_activation_provider=patch_activation_provider,
     )
 

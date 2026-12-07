@@ -13,6 +13,7 @@ from ..geometry.aircraft import AircraftGeometry
 ResultScalarizer = Callable[[Any, Any], Any]
 ReferenceGeometryProvider = Callable[[Any, Any, Any], tuple[Any, Any, Any]]
 ConditionsProvider = Callable[[Any, Any, Any], Any]
+CenterOfGravityProvider = Callable[[Any, Any], Any]
 
 
 
@@ -102,6 +103,7 @@ class NativeRCAIDEVLMObjective:
         aircraft_geometry: AircraftGeometry | None = None,
         reference_geometry_provider: ReferenceGeometryProvider | None = None,
         conditions_provider: ConditionsProvider | None = None,
+        center_of_gravity_provider: CenterOfGravityProvider | None = None,
     ) -> None:
         if not callable(Data) or not callable(vlm_solver):
             raise TypeError("Data and vlm_solver must be callable.")
@@ -128,6 +130,8 @@ class NativeRCAIDEVLMObjective:
             )
         if conditions_provider is not None and not callable(conditions_provider):
             raise TypeError("conditions_provider must be callable or None.")
+        if center_of_gravity_provider is not None and not callable(center_of_gravity_provider):
+            raise TypeError("center_of_gravity_provider must be callable or None.")
 
         cg_a = np.asarray(center_of_gravity_a, dtype=float)
         cg_b = np.asarray(center_of_gravity_b, dtype=float)
@@ -148,6 +152,7 @@ class NativeRCAIDEVLMObjective:
         self.aircraft_geometry = aircraft_geometry
         self.reference_geometry_provider = reference_geometry_provider
         self.conditions_provider = conditions_provider
+        self.center_of_gravity_provider = center_of_gravity_provider
 
     def _reference_geometry(self, distribution: Any, design: Any, xp: Any):
         if self.reference_geometry_provider is None:
@@ -263,10 +268,21 @@ class NativeRCAIDEVLMObjective:
         reference_area, reference_span, reference_chord = (
             self._reference_geometry(distribution, design, xp)
         )
-        center_of_gravity = (
-            (1.0 - alpha) * xp.asarray(self.center_of_gravity_a)
-            + alpha * xp.asarray(self.center_of_gravity_b)
-        )
+        if self.center_of_gravity_provider is None:
+            center_of_gravity = (
+                (1.0 - alpha) * xp.asarray(self.center_of_gravity_a)
+                + alpha * xp.asarray(self.center_of_gravity_b)
+            )
+        else:
+            center_of_gravity = xp.asarray(
+                self.center_of_gravity_provider(design, xp)
+            )
+            if center_of_gravity.shape != (3,):
+                raise ValueError(
+                    "center_of_gravity_provider must return one (x, y, z) vector."
+                )
+            if xp is np and not np.all(np.isfinite(center_of_gravity)):
+                raise ValueError("center_of_gravity_provider must return finite coordinates.")
 
         geometry = self.Data()
         geometry.reference_area = reference_area
@@ -321,6 +337,7 @@ def make_native_rcaide_vlm_objective(
     vlm_solver: Callable[..., Any] | None = None,
     array_namespace: Callable[..., Any] | None = None,
     conditions_provider: ConditionsProvider | None = None,
+    center_of_gravity_provider: CenterOfGravityProvider | None = None,
 ) -> NativeRCAIDEVLMObjective:
     """Create the native VLM objective after RCAIDE has been added to sys.path.
 
@@ -358,6 +375,7 @@ def make_native_rcaide_vlm_objective(
         aircraft_geometry=aircraft_geometry,
         reference_geometry_provider=reference_geometry_provider,
         conditions_provider=conditions_provider,
+        center_of_gravity_provider=center_of_gravity_provider,
     )
 
 

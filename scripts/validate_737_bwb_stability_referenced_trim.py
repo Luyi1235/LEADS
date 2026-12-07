@@ -147,7 +147,7 @@ def main():
         enforce_c0=False,
     )
 
-    def make_trim_problem(cg_b):
+    def make_trim_problem(cg_b, center_of_gravity_provider=None):
         native_objective = make_activation_aware_native_rcaide_vlm_objective(
             patch_activation_provider=activation_provider,
             patch_ids=patch_order,
@@ -159,6 +159,7 @@ def main():
             scalarizer=lambda result, design: result.CDrag_induced[0, 0],
             aircraft_geometry=transition.source,
             reference_geometry_provider=reference_provider,
+            center_of_gravity_provider=center_of_gravity_provider,
             Data=Data,
             vlm_solver=VLM,
         )
@@ -180,26 +181,67 @@ def main():
 
     source_trim_problem = make_trim_problem(cg_b_source)
     source_initial_controls = jnp.asarray([np.deg2rad(6.0), 0.0])
-    source_jacobian = jax.jacfwd(
-        lambda controls: source_trim_problem.residual(controls, jnp.asarray(1.0))
-    )(source_initial_controls)
-    cl_alpha = float(np.asarray(source_jacobian[0, 0]))
-    cm_alpha = float(np.asarray(source_jacobian[1, 0]))
-    neutral_point_x = estimate_neutral_point_x(
-        center_of_gravity_x=float(cg_b_source[0]),
-        reference_chord=ref_b[2],
-        lift_curve_slope=cl_alpha,
-        pitching_moment_slope=cm_alpha,
-    )
     static_margin_fraction = 0.05
-    cg_b_calibrated = np.array(cg_b_source, copy=True)
-    cg_b_calibrated[0] = center_of_gravity_x_for_static_margin(
-        neutral_point_x,
-        mean_aerodynamic_chord=ref_b[2],
-        static_margin_fraction=static_margin_fraction,
-    )
+    cg_schedule_fractions = np.asarray([0.0, 0.25, 0.5, 0.75, 1.0])
+    cg_schedule = []
+    stability_schedule = []
+    for fraction in cg_schedule_fractions:
+        source_jacobian = jax.jacfwd(
+            lambda controls: source_trim_problem.residual(
+                controls, jnp.asarray(fraction)
+            )
+        )(source_initial_controls)
+        local_reference_chord = (
+            (1.0 - fraction) * ref_a[2] + fraction * ref_b[2]
+        )
+        local_cg = (1.0 - fraction) * cg_a + fraction * cg_b_source
+        local_cl_alpha = float(np.asarray(source_jacobian[0, 0]))
+        local_cm_alpha = float(np.asarray(source_jacobian[1, 0]))
+        local_neutral_point = estimate_neutral_point_x(
+            center_of_gravity_x=float(local_cg[0]),
+            reference_chord=local_reference_chord,
+            lift_curve_slope=local_cl_alpha,
+            pitching_moment_slope=local_cm_alpha,
+        )
+        local_target_cg_x = center_of_gravity_x_for_static_margin(
+            local_neutral_point,
+            mean_aerodynamic_chord=local_reference_chord,
+            static_margin_fraction=static_margin_fraction,
+        )
+        cg_schedule.append(local_target_cg_x)
+        stability_schedule.append({
+            "layout_fraction": float(fraction),
+            "dCL_dalpha_per_radian": local_cl_alpha,
+            "dCM_dalpha_per_radian_about_source_CG": local_cm_alpha,
+            "neutral_point_x": local_neutral_point,
+            "source_CG_x": float(local_cg[0]),
+            "target_CG_x_for_5pct_MAC_margin": local_target_cg_x,
+        })
 
-    calibrated_trim_problem = make_trim_problem(cg_b_calibrated)
+    cg_schedule = np.asarray(cg_schedule, dtype=float)
+    cg_b_calibrated = np.array(cg_b_source, copy=True)
+    cg_b_calibrated[0] = cg_schedule[-1]
+    schedule_fractions_jax = jnp.asarray(cg_schedule_fractions)
+    schedule_cg_jax = jnp.asarray(cg_schedule)
+
+    def center_of_gravity_provider(design, xp):
+        fraction = xp.asarray(design)[0]
+        x_position = xp.interp(
+            fraction,
+            xp.asarray(schedule_fractions_jax),
+            xp.asarray(schedule_cg_jax),
+        )
+        y_position = (1.0 - fraction) * cg_a[1] + fraction * cg_b_source[1]
+        z_position = (1.0 - fraction) * cg_a[2] + fraction * cg_b_source[2]
+        return xp.stack((x_position, y_position, z_position))
+
+    calibrated_trim_problem = make_trim_problem(
+        cg_b_calibrated,
+        center_of_gravity_provider=center_of_gravity_provider,
+    )
+    neutral_point_x = stability_schedule[-1]["neutral_point_x"]
+    cl_alpha = stability_schedule[-1]["dCL_dalpha_per_radian"]
+    cm_alpha = stability_schedule[-1]["dCM_dalpha_per_radian_about_source_CG"]
     flight_bounds = (np.deg2rad(-2.0), np.deg2rad(14.0))
     control_bounds = (np.deg2rad(-25.0), np.deg2rad(25.0))
     lower = jnp.asarray([flight_bounds[0], control_bounds[0]])
@@ -242,34 +284,12 @@ def main():
             "converged": bool(np.asarray(root_result.converged)),
         }
         if not bool(np.asarray(root_result.converged)):
-            source_controls = jnp.asarray([np.deg2rad(6.0), 0.0])
-            source_local_jacobian = jax.jacfwd(
-                lambda values: source_trim_problem.residual(values, jnp.asarray(fraction))
-            )(source_controls)
-            local_reference_chord = (1.0 - fraction) * ref_a[2] + fraction * ref_b[2]
-            local_mac = local_reference_chord
-            local_cg = (1.0 - fraction) * cg_a + fraction * cg_b_source
-            local_neutral_point = estimate_neutral_point_x(
-                float(local_cg[0]),
-                local_reference_chord,
-                float(np.asarray(source_local_jacobian[0, 0])),
-                float(np.asarray(source_local_jacobian[1, 0])),
-            )
-            local_target_cg = center_of_gravity_x_for_static_margin(
-                local_neutral_point, local_mac, static_margin_fraction
-            )
-            calibrated_local_jacobian = jax.jacfwd(
-                lambda values: calibrated_trim_problem.residual(values, jnp.asarray(fraction))
-            )(controls)
             raise AssertionError(
-                f"Calibrated trim failed at layout fraction {fraction}: "
+                f"Stability-referenced trim failed at layout fraction {fraction}: "
                 f"controls_degrees={np.rad2deg(np.asarray(controls)).tolist()}, "
                 f"residual={np.asarray(root_result.residual).tolist()}, "
-                f"jacobian_at_bound={np.asarray(calibrated_local_jacobian).tolist()}, "
-                f"source_CG={cg_b_source.tolist()}, "
-                f"endpoint_calibrated_CG={cg_b_calibrated.tolist()}, "
-                f"local_neutral_point_x={local_neutral_point}, "
-                f"local_5pct_margin_CG_x={local_target_cg}"
+                f"CG_schedule={cg_schedule.tolist()}, "
+                f"neutral_point_schedule={stability_schedule}"
             )
 
     def trimmed_drag(layout_fraction):
@@ -332,6 +352,8 @@ def main():
             ),
             "calibrated_static_margin_fraction_MAC": static_margin_fraction,
             "calibrated_CG": cg_b_calibrated.tolist(),
+            "layout_dependent_CG_schedule": stability_schedule,
+            "scheduled_CG_x": cg_schedule.tolist(),
         },
         "calibrated_layout_trim": endpoint_reports,
         "gradient_layout_fraction": float(layout),

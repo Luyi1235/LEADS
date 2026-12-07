@@ -202,3 +202,47 @@ def test_native_trim_rejects_multiple_modes_and_invalid_target_configuration():
             weight_provider=lambda fraction, xp: 1000.0,
             dynamic_pressure=100.0,
         )
+
+
+def test_native_vlm_objective_supports_differentiable_center_of_gravity_provider():
+    from cross_layout_morphing.adapters.rcaide_vlm_objective import (
+        NativeRCAIDEVLMObjective,
+    )
+    from cross_layout_morphing.adapters.sectioned_vlm import VLMDistribution
+
+    def fake_solver(conditions, settings, geometry, VD=None):
+        cg_x = geometry.mass_properties.center_of_gravity[0, 0]
+        return types.SimpleNamespace(CM=jnp.reshape(cg_x, (1, 1)))
+
+    objective = NativeRCAIDEVLMObjective(
+        Data=FakeData,
+        vlm_solver=fake_solver,
+        array_namespace=lambda *values: jnp,
+        patch_ids=("wing",),
+        center_of_gravity_a=np.asarray([0.0, 0.0, 0.0]),
+        center_of_gravity_b=np.asarray([1.0, 0.0, 0.0]),
+        conditions=FakeData(),
+        settings=FakeData(),
+        scalarizer=lambda result, design: result.CM[0, 0],
+        center_of_gravity_provider=lambda design, xp: xp.asarray(
+            [design[0] ** 2, 0.0, 0.0]
+        ),
+    )
+    distribution = VLMDistribution(
+        n_w=1,
+        n_cp=2,
+        n_sw=np.asarray([[1]]),
+        n_cw=np.asarray([[2]]),
+        XC=jnp.zeros((1, 2)),
+        wing_areas=jnp.asarray([[1.0]]),
+    )
+
+    def moment_at_layout(fraction):
+        result = objective.evaluate(
+            distribution, jnp.asarray([fraction])
+        )
+        return result.CM[0, 0]
+
+    value = jnp.asarray(0.4)
+    np.testing.assert_allclose(float(moment_at_layout(value)), 0.16)
+    np.testing.assert_allclose(float(jax.grad(moment_at_layout)(value)), 0.8)
