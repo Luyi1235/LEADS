@@ -530,8 +530,11 @@ def test_optimizer_preserves_explicit_native_patch_order():
         enforce_c0=False,
     )
     assert problem.patch_order == order
+    expected_points = morph_aircraft_points(
+        aircraft_a, aircraft_b, 0.5, xp=jnp
+    )
     expected = sectioned_aircraft_to_vlm_distribution(
-        aircraft_a, patch_order=order, xp=jnp
+        aircraft_a, expected_points, patch_order=order, xp=jnp
     )
     actual = problem.objective_components(
         jnp.asarray([0.5]), xp=jnp
