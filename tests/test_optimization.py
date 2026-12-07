@@ -513,7 +513,7 @@ def test_optimizer_preserves_explicit_native_patch_order():
     problem = MorphOptimizationProblem(
         aircraft_a,
         aircraft_b,
-        lambda lattice, design: jnp.mean(lattice.XC) + 0.0 * design[0],
+        lambda lattice, design: lattice.XC[0, 0] + 0.0 * design[0],
         patch_order=order,
         enforce_c0=False,
     )
@@ -524,5 +524,8 @@ def test_optimizer_preserves_explicit_native_patch_order():
     actual = problem.objective_components(
         jnp.asarray([0.5]), xp=jnp
     )
-    assert np.isfinite(np.asarray(actual["aerodynamic"]))
-    assert np.isfinite(np.asarray(expected.XC).all())
+    np.testing.assert_allclose(
+        np.asarray(actual["aerodynamic"]),
+        np.asarray(expected.XC[0, 0]),
+    )
+    assert np.all(np.isfinite(np.asarray(expected.XC)))
