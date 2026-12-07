@@ -130,6 +130,52 @@ def panel_activation_from_patch_weights(distribution: Any, patch_ids: Sequence[s
     return output
 
 
+
+def strip_activation_from_panel_weights(
+    distribution: Any, panel_activation: Any, *, xp: Any | None = None
+) -> Any:
+    """Reduce uniform chordwise panel weights to one value per span strip.
+
+    RCAIDE's leading-edge suction correction is strip-based rather than
+    panel-based. The first (leading-edge) panel weight is used for each strip;
+    NumPy inputs are checked to ensure all chordwise panels in that strip
+    share one lifecycle weight, as they do for patch-level topology weights.
+    """
+    namespace = _namespace(panel_activation, xp)
+    weights = namespace.asarray(panel_activation)
+    n_sw = np.asarray(distribution.n_sw)[0]
+    n_cw = np.asarray(distribution.n_cw)[0]
+    if n_sw.shape != n_cw.shape or n_sw.ndim != 1:
+        raise ValueError("VLM n_sw/n_cw metadata must be matching one-dimensional arrays.")
+    n_panels = int(np.sum(n_sw * n_cw))
+    if weights.shape != (n_panels,):
+        raise ValueError(f"panel_activation must have shape ({n_panels},).")
+    if namespace is np:
+        _validate_numpy_activation(weights, n_panels)
+
+    strips = []
+    offset = 0
+    for span_count, chord_count in zip(n_sw, n_cw):
+        span_count, chord_count = int(span_count), int(chord_count)
+        block = namespace.reshape(
+            weights[offset:offset + span_count * chord_count],
+            (span_count, chord_count),
+        )
+        if namespace is np and not np.allclose(
+            block, block[:, :1], rtol=0.0, atol=1.0e-12
+        ):
+            raise ValueError(
+                "Leading-edge suction activation requires a uniform weight "
+                "across each chordwise strip."
+            )
+        strips.append(block[:, 0])
+        offset += span_count * chord_count
+    result = namespace.concatenate(strips, axis=0)
+    if result.shape != (int(np.sum(n_sw)),):
+        raise ValueError("Strip activation count does not match VLM strip metadata.")
+    return result
+
+
 def make_activation_aware_vlm_solver(native_vlm_solver: Callable[..., Any]):
     """Wrap RCAIDE VLM using a private function-global namespace, not monkey-patching."""
     if not callable(native_vlm_solver) or not isinstance(native_vlm_solver, FunctionType):
@@ -142,6 +188,24 @@ def make_activation_aware_vlm_solver(native_vlm_solver: Callable[..., Any]):
         activation = VD.get("panel_activation") if isinstance(VD, Mapping) else getattr(VD, "panel_activation", None)
         if activation is None:
             return native_vlm_solver(conditions, settings, geometry, VD=VD)
+
+        if not isinstance(VD, Mapping):
+            raise TypeError("Activation-aware VLM requires a mapping-like distribution.")
+        active_distribution = VLMDistribution(VD)
+        strip_activation = strip_activation_from_panel_weights(VD, activation)
+        flag = active_distribution.get("exposed_leading_edge_flag")
+        if flag is not None:
+            namespace = _namespace(activation, None)
+            flag_values = namespace.asarray(flag)
+            if flag_values.ndim == 1:
+                scale = strip_activation
+            elif flag_values.ndim == 2:
+                scale = strip_activation[None, :]
+            else:
+                raise ValueError("exposed_leading_edge_flag must be one- or two-dimensional.")
+            if flag_values.shape[-1] != strip_activation.shape[0]:
+                raise ValueError("Leading-edge flag count does not match panel strip activation.")
+            active_distribution["exposed_leading_edge_flag"] = flag_values * scale
 
         namespace_globals = dict(native_vlm_solver.__globals__)
         original_induced_velocity = namespace_globals["compute_wing_induced_velocity"]
@@ -170,7 +234,7 @@ def make_activation_aware_vlm_solver(native_vlm_solver: Callable[..., Any]):
             closure=native_vlm_solver.__closure__,
         )
         isolated_solver.__kwdefaults__ = native_vlm_solver.__kwdefaults__
-        return isolated_solver(conditions, settings, geometry, VD=VD)
+        return isolated_solver(conditions, settings, geometry, VD=active_distribution)
 
     return activation_aware_vlm
 
@@ -245,4 +309,5 @@ __all__ = [
     "activate_vlm_rhs", "activate_vlm_linear_system",
     "make_activation_aware_native_rcaide_vlm_objective",
     "make_activation_aware_vlm_solver", "panel_activation_from_patch_weights",
+    "strip_activation_from_panel_weights",
 ]

@@ -8,6 +8,7 @@ from .activation_aware_vlm import (
     make_activation_aware_native_rcaide_vlm_objective,
     make_activation_aware_vlm_solver,
     panel_activation_from_patch_weights,
+    strip_activation_from_panel_weights,
 )
 from .rcaide_fuselage import rcaide_fuselage_to_sectioned_surfaces
 from .rcaide_vehicle import (
@@ -40,6 +41,7 @@ __all__ = [
     "make_activation_aware_native_rcaide_vlm_objective",
     "make_activation_aware_vlm_solver",
     "panel_activation_from_patch_weights",
+    "strip_activation_from_panel_weights",
     "RCAIDE_VLM_LATTICE_FIELDS",
     "VLMDistribution",
     "VLMNodeParityReport",

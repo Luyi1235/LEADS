@@ -6,6 +6,7 @@ from cross_layout_morphing.adapters.activation_aware_vlm import (
     activate_vlm_influence_matrix, activate_vlm_linear_system,
     activate_vlm_rhs, make_activation_aware_vlm_solver,
     panel_activation_from_patch_weights,
+    strip_activation_from_panel_weights,
 )
 from cross_layout_morphing.adapters.sectioned_vlm import VLMDistribution
 
@@ -24,7 +25,8 @@ def fake_vlm(conditions, settings, geometry, VD=None):
         VD, np.array([[.3]]), compute_EW=True, delta=np.zeros((1, 2))
     )
     rhs = compute_RHS_matrix(VD).RHS
-    return np.linalg.solve(matrix[0], rhs[0])
+    gamma = np.linalg.solve(matrix[0], rhs[0])
+    return gamma, VD["exposed_leading_edge_flag"]
 
 
 def test_all_active_system_is_exact_native_system():
@@ -98,12 +100,39 @@ def test_rhs_activation_broadcasts_over_case_axis():
     np.testing.assert_allclose(weighted, rhs * np.array([1., .5, 0.])[None, :, None])
 
 
-def test_native_vlm_wrapper_uses_private_globals():
+def test_strip_activation_reduces_uniform_panel_weights_to_span_strips():
+    distribution = VLMDistribution(
+        n_w=2, n_cp=10, n_sw=np.array([[2, 3]]),
+        n_cw=np.array([[2, 2]]), XC=np.zeros((1, 10)),
+    )
+    weights = np.array([.2] * 4 + [.7] * 6)
+    strips = strip_activation_from_panel_weights(distribution, weights)
+    np.testing.assert_allclose(strips, [.2, .2, .7, .7, .7])
+
+
+def test_strip_activation_rejects_chordwise_inconsistency():
+    distribution = VLMDistribution(
+        n_w=1, n_cp=4, n_sw=np.array([[2]]),
+        n_cw=np.array([[2]]), XC=np.zeros((1, 4)),
+    )
+    with pytest.raises(ValueError, match="uniform weight"):
+        strip_activation_from_panel_weights(distribution, np.array([1., .5, 0., 0.]))
+
+
+def test_native_vlm_wrapper_uses_private_globals_and_fades_leading_edge_suction():
     original_matrix_builder = compute_wing_induced_velocity
     original_rhs_builder = compute_RHS_matrix
     solver = make_activation_aware_vlm_solver(fake_vlm)
-    gamma = solver(None, None, None, VD={"panel_activation": np.array([1., 0.])})
+    distribution = {
+        "panel_activation": np.array([1., 0.]),
+        "n_w": 1, "n_cp": 2, "n_sw": np.array([[1]]),
+        "n_cw": np.array([[2]]), "XC": np.zeros((1, 2)),
+        "exposed_leading_edge_flag": np.array([[1.]]),
+    }
+    gamma, leading_edge_flag = solver(None, None, None, VD=distribution)
     np.testing.assert_allclose(gamma, np.array([.25, 0.]))
+    np.testing.assert_array_equal(leading_edge_flag, np.array([[1.]]))
+    np.testing.assert_array_equal(distribution["exposed_leading_edge_flag"], np.array([[1.]]))
     assert compute_wing_induced_velocity is original_matrix_builder
     assert compute_RHS_matrix is original_rhs_builder
 

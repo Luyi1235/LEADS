@@ -72,6 +72,7 @@ def main():
         make_activation_aware_native_rcaide_vlm_objective,
         make_native_rcaide_vlm_objective,
         panel_activation_from_patch_weights,
+        strip_activation_from_panel_weights,
         rcaide_vehicle_vlm_patch_order,
         sectioned_aircraft_to_vlm_distribution,
     )
@@ -168,12 +169,20 @@ def main():
         max_inactive_gamma = float(np.max(np.abs(gamma[inactive]))) if np.any(inactive) else 0.0
         if max_inactive_gamma > 1.e-12:
             raise AssertionError(f"{layout}: inactive panels carry nonzero circulation.")
+        strip_activation = strip_activation_from_panel_weights(distribution, activation)
+        inactive_strips = np.asarray(strip_activation) == 0.0
+        leading_flags = np.asarray(result.VD.exposed_leading_edge_flag)
+        max_inactive_leading_flag = float(np.max(np.abs(leading_flags[:, inactive_strips]))) if np.any(inactive_strips) else 0.0
+        if max_inactive_leading_flag > 1.e-12:
+            raise AssertionError(f"{layout}: inactive strips retain leading-edge suction exposure.")
         endpoint_reports[layout] = {
             "native_coefficients_CL_CDi_CM": np.asarray(native_coeff).tolist(),
             "activation_aware_coefficients_CL_CDi_CM": np.asarray(coeff).tolist(),
             "absolute_error": error.tolist(),
             "inactive_panel_count": int(np.count_nonzero(inactive)),
             "max_inactive_circulation": max_inactive_gamma,
+            "inactive_strip_count": int(np.count_nonzero(inactive_strips)),
+            "max_inactive_leading_edge_flag": max_inactive_leading_flag,
         }
 
     samples = []

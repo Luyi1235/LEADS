@@ -24,8 +24,12 @@ of activation.
 The activation-aware solver creates a private function-global namespace around
 the pinned RCAIDE VLM callable. It redirects the native AIC and RHS builders
 only for that invocation; it does not edit or monkey-patch the installed
-RCAIDE module. Native VLM postprocessing receives physical circulation values,
-so its existing pressure, induced-drag and moment calculations remain in use.
+RCAIDE module. Native VLM postprocessing receives physical circulation values. The wrapper
+also scales RCAIDE's strip-based exposed-leading-edge flag with the lifecycle
+weight. This is necessary because the native leading-edge suction correction
+contains a freestream-only term even when a panel's circulation is zero;
+without the flag scaling, an inactive swept panel could retain spurious suction
+loads. The native pressure, induced-drag and moment calculations remain in use.
 
 The objective expands one lifecycle weight per patch into panel weights using
 the distribution's static n_sw * n_cw counts. The patch order supplied to the
