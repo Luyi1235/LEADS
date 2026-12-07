@@ -59,7 +59,11 @@ RCAIDE. n_cases must match the number of cases in conditions.
   fuselage_vlm_surface are supported. A generic role=fuselage denoting a
   complete fuselage skin is not supported; the adapter does not construct
   full circumferential body panels.
-- No control-surface deflection or implicit symmetry expansion is applied.
+- Static numeric control-surface deflections stored on the RCAIDE wing are
+  applied with RCAIDE's native span-coverage and hinge-rotation routines
+  before the SectionedSurface is created. This includes side-dependent
+  aileron/rudder/elevon sign conventions. Dynamic JAX control-deflection
+  design variables are not yet exposed by the optimizer.
 
 ## RCAIDE geometry object and reference quantities
 
