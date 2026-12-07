@@ -200,3 +200,19 @@ def test_resampling_preserves_native_component_metadata():
     assert patch.side == "negative"
     assert patch.symmetric is True
     assert patch.vortex_lift is True
+
+
+def test_morph_rejects_mismatched_vortex_lift_physics():
+    aircraft_a = make_aircraft()
+    patches = dict(aircraft_a.patches)
+    original = patches["left_wing"]
+    patches["left_wing"] = SurfacePatch(
+        "left_wing",
+        original.role,
+        original.surface,
+        parent_id=original.parent_id,
+        vortex_lift=True,
+    )
+    aircraft_b = AircraftGeometry(patches)
+    with pytest.raises(ValueError, match="mismatched vortex-lift settings"):
+        morph_aircraft_points(aircraft_a, aircraft_b, 0.5)
