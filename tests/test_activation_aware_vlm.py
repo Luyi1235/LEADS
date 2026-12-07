@@ -131,8 +131,8 @@ def test_native_vlm_wrapper_uses_private_globals_and_fades_leading_edge_suction(
     }
     gamma, leading_edge_flag = solver(None, None, None, VD=distribution)
     np.testing.assert_allclose(gamma, np.array([.25, 0.]))
-    np.testing.assert_array_equal(leading_edge_flag, np.array([[1.]]))
-    np.testing.assert_array_equal(distribution["exposed_leading_edge_flag"], np.array([[1.]]))
+    np.testing.assert_array_equal(leading_edge_flag, np.array([[1., 0.]]))
+    np.testing.assert_array_equal(distribution["exposed_leading_edge_flag"], np.array([[1., 1.]]))
     assert compute_wing_induced_velocity is original_matrix_builder
     assert compute_RHS_matrix is original_rhs_builder
 
