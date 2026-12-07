@@ -177,3 +177,43 @@ def test_vehicle_importer_rejects_unknown_bwb_cutoff_tag(monkeypatch):
             split_bwb_vlm_surfaces=True,
             bwb_body_cutoff_segment_tag="missing",
         )
+
+
+def test_vehicle_importer_distinguishes_horizontal_and_vertical_tails(monkeypatch):
+    HorizontalTail = type("Horizontal_Tail", (), {})
+    VerticalTail = type("Vertical_Tail", (), {})
+    horizontal = HorizontalTail()
+    horizontal.tag = "horizontal_stabilizer"
+    horizontal.xz_plane_symmetric = True
+    horizontal.vertical = False
+    horizontal.vortex_lift = True
+    vertical = VerticalTail()
+    vertical.tag = "vertical_stabilizer"
+    vertical.xz_plane_symmetric = False
+    vertical.vertical = True
+    vertical.vortex_lift = False
+    vehicle = SimpleNamespace(
+        tag="737_reference",
+        wings=[horizontal, vertical],
+        fuselages=[],
+    )
+    monkeypatch.setattr(
+        vehicle_adapter,
+        "rcaide_wing_to_sectioned_surface",
+        lambda *args, **kwargs: make_surface(),
+    )
+
+    geometry = vehicle_adapter.rcaide_vehicle_to_vlm_geometry(vehicle, 8, 4)
+    horizontal_patch = geometry.patches[
+        "wing:horizontal_stabilizer:positive"
+    ]
+    vertical_patch = geometry.patches[
+        "wing:vertical_stabilizer:positive"
+    ]
+    assert horizontal_patch.role == "horizontal_tail"
+    assert horizontal_patch.component_id == "wing:horizontal_stabilizer"
+    assert horizontal_patch.side == "positive"
+    assert horizontal_patch.symmetric is True
+    assert horizontal_patch.vortex_lift is True
+    assert vertical_patch.role == "vertical_tail"
+    assert vertical_patch.symmetric is False
