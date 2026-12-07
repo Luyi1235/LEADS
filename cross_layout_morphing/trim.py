@@ -90,16 +90,59 @@ def solve_trim(
             iteration, controls = state
             value = function(controls)
             jacobian = jax.jacfwd(function)(controls)
-            regularized = jacobian + damping * jnp.eye(
+            # Solve a damped least-squares system rather than the raw
+            # Newton system. This remains well-defined when the trim Jacobian
+            # is poorly conditioned near a control-authority boundary.
+            normal_matrix = jacobian.T @ jacobian + damping * jnp.eye(
                 controls.shape[0], dtype=controls.dtype
             )
-            step = jnp.linalg.solve(regularized, value)
+            step = jnp.linalg.solve(normal_matrix, jacobian.T @ value)
             step_norm = jnp.linalg.norm(step)
-            scale = jnp.minimum(
+            step = step * jnp.minimum(
                 1.0,
                 maximum_step_norm / jnp.maximum(step_norm, 1.0e-30),
             )
-            return iteration + 1, controls - scale * step
+
+            # Backtracking prevents a locally valid Newton direction from
+            # increasing the force/moment residual when the VLM response is
+            # nonlinear. Keep the best trial and stop once it decreases the
+            # squared residual norm.
+            old_cost = jnp.vdot(value, value).real
+            initial_line_state = (
+                jnp.asarray(0),
+                jnp.asarray(1.0, dtype=controls.dtype),
+                controls,
+                old_cost,
+            )
+
+            def line_condition(state):
+                count, scale, candidate, cost = state
+                del candidate
+                return jnp.logical_and(
+                    count < 16,
+                    cost >= old_cost,
+                )
+
+            def line_body(state):
+                count, scale, candidate, cost = state
+                del candidate, cost
+                trial = controls - scale * step
+                trial_value = function(trial)
+                trial_cost = jnp.vdot(trial_value, trial_value).real
+                improved = trial_cost < old_cost
+                return (
+                    count + 1,
+                    jnp.where(improved, scale, scale * 0.5),
+                    jnp.where(improved, trial, controls),
+                    jnp.where(improved, trial_cost, old_cost),
+                )
+
+            _, _, accepted_controls, _ = jax.lax.while_loop(
+                line_condition,
+                line_body,
+                initial_line_state,
+            )
+            return iteration + 1, accepted_controls
 
         _, root = jax.lax.while_loop(
             condition,

@@ -89,3 +89,28 @@ def test_trim_rejects_non_square_residual():
             lambda controls: jnp.asarray([controls[0]]),
             jnp.asarray([0.0, 0.0]),
         )
+
+
+def test_trim_backtracking_handles_nonlinear_response_from_poor_initial_guess():
+    def nonlinear_residual(controls):
+        alpha, elevator = controls
+        return jnp.asarray([
+            alpha**2 - 1.0,
+            elevator + 0.25 * alpha - 0.5,
+        ])
+
+    result = solve_trim(
+        nonlinear_residual,
+        jnp.asarray([0.1, 4.0]),
+        max_iterations=100,
+        tolerance=1.0e-10,
+        damping=1.0e-8,
+        maximum_step_norm=0.5,
+    )
+    assert bool(result.converged)
+    np.testing.assert_allclose(
+        np.asarray(result.controls),
+        np.asarray([1.0, 0.25]),
+        rtol=1.0e-8,
+        atol=1.0e-9,
+    )
