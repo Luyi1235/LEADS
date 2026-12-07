@@ -195,8 +195,6 @@ def sectioned_aircraft_to_vlm_distribution(
     n_sw_values: list[int] = []
     n_cw_values: list[int] = []
     horizontal_tail_values: list[int] = []
-    vertical_wing_values: list[int] = []
-    symmetric_wing_values: list[int] = []
     wing_area_values: list[Any] = []
     panels_per_strip_parts: list[np.ndarray] = []
     chordwise_panel_number_parts: list[np.ndarray] = []
@@ -210,7 +208,7 @@ def sectioned_aircraft_to_vlm_distribution(
 
     panel_offset = 0
     strip_offset = 0
-    for patch_index, patch_id in enumerate(patch_ids):
+    for patch_id in patch_ids:
         patch = aircraft.patches[patch_id]
         if patch.role == "fuselage":
             raise NotImplementedError(
@@ -235,8 +233,6 @@ def sectioned_aircraft_to_vlm_distribution(
         n_chordwise = n_curve - 1
         n_panels = n_spanwise * n_chordwise
         n_nodes = n_span * n_curve
-        surface_id = patch_index + 1
-
         leading = np.zeros(n_panels, dtype=bool)
         trailing = np.zeros(n_panels, dtype=bool)
         leading[::n_chordwise] = True
