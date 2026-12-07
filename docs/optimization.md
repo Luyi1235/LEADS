@@ -237,3 +237,20 @@ mode transitioning into a BWB main-wing elevon mode. The returned basis is
 interpolated in the same alpha coordinate as the aircraft geometry and remains
 differentiable under JAX. Static shape_modes and a dynamic provider are
 mutually exclusive.
+
+
+## 737 elevator to BWB elevon control mode
+
+The reference_cases control_surface_transition module can build a control-mode
+basis directly from the pinned RCAIDE geometry importer. It perturbs the 737
+horizontal-stabilizer elevator and BWB main-wing elevator by +/- a small angle,
+imports both endpoint vehicles, and central-differences the resulting canonical
+patch coordinates. The returned ControlSurfaceMorphBasis is callable as an
+alpha-dependent shape_mode_provider and supplies metres-per-radian basis
+arrays to MorphOptimizationProblem.
+
+This is a local linearization around the current control deflections. It is
+appropriate for small-angle gradient/trim development, not a replacement for
+RCAIDE's exact finite-angle hinge kinematics at large deflections. Rebuild the
+basis if the baseline control command, control-surface geometry or VLM grid
+changes.
