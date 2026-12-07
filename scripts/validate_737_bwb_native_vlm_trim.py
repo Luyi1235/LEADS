@@ -89,8 +89,12 @@ def main():
         source_wing_tag="horizontal_stabilizer",
         target_wing_tag="main_wing",
         control_surface_tag="elevator",
-        target_control_surface_tags=("flap",),
-        target_elevon_tags=("flap",),
+        # The combined elevator/flap/aileron mode retains more BWB
+        # pitch authority than any isolated control surface. Keep the
+        # operational bounds strict and report infeasibility rather than
+        # widening them to force a root.
+        target_control_surface_tags=("elevator", "flap", "aileron"),
+        target_elevon_tags=("flap", "aileron"),
         target_control_sign=-1.0,
         perturbation_degrees=1.0,
         n_spanwise_panels=n_spanwise,
@@ -223,10 +227,23 @@ def main():
         initial_jacobian = jax.jacfwd(
             lambda values: trim_problem.residual(values, jnp.asarray(fraction))
         )(initial_controls)
+        initial_residual_host = np.asarray(initial_residual, dtype=float)
+        initial_jacobian_host = np.asarray(initial_jacobian, dtype=float)
+        linearized_step = np.linalg.lstsq(
+            initial_jacobian_host, -initial_residual_host, rcond=None
+        )[0]
+        linearized_controls = np.asarray(initial_controls, dtype=float) + linearized_step
+        linearized_within_bounds = bool(
+            np.all(linearized_controls >= np.asarray(lower))
+            and np.all(linearized_controls <= np.asarray(upper))
+        )
         control_authority[str(fraction)] = {
-            "initial_residual": np.asarray(initial_residual).tolist(),
-            "trim_jacobian": np.asarray(initial_jacobian).tolist(),
-            "dCM_d_control_per_radian": float(np.asarray(initial_jacobian[1, 1])),
+            "initial_residual": initial_residual_host.tolist(),
+            "trim_jacobian": initial_jacobian_host.tolist(),
+            "dCM_d_control_per_radian": float(initial_jacobian_host[1, 1]),
+            "linearized_newton_step_degrees": np.rad2deg(linearized_step).tolist(),
+            "linearized_controls_degrees": np.rad2deg(linearized_controls).tolist(),
+            "linearized_controls_within_bounds": linearized_within_bounds,
         }
 
     endpoint_reports = {}
