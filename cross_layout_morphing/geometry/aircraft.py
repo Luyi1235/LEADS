@@ -193,6 +193,22 @@ def assert_compatible_aircraft_geometries(
             raise ValueError(
                 f"Patch {patch_id!r} has mismatched parent relationships."
             )
+        if patch_a.component_id != patch_b.component_id:
+            raise ValueError(
+                f"Patch {patch_id!r} has mismatched component identities."
+            )
+        if patch_a.side != patch_b.side:
+            raise ValueError(
+                f"Patch {patch_id!r} has mismatched component sides."
+            )
+        if patch_a.symmetric != patch_b.symmetric:
+            raise ValueError(
+                f"Patch {patch_id!r} has mismatched symmetry metadata."
+            )
+        if patch_a.vortex_lift != patch_b.vortex_lift:
+            raise ValueError(
+                f"Patch {patch_id!r} has mismatched vortex-lift settings."
+            )
         assert_compatible_surfaces(patch_a.surface, patch_b.surface)
 
 
