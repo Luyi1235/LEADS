@@ -88,6 +88,20 @@ jobs:
           python scripts/validate_sectioned_vlm_bridge.py --vehicle bwb \
             | tee validation-results/sectioned-vlm-parity-bwb.json
 
+      - name: Validate complete 737 vehicle VLM assembly (wing, tails, fuselage plane)
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_complete_vehicle_vlm.py --vehicle 737 \
+            | tee validation-results/complete-vehicle-vlm-737.json
+
+      - name: Validate complete BWB vehicle VLM assembly (blended wing and vertical tail)
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_complete_vehicle_vlm.py --vehicle bwb \
+            | tee validation-results/complete-vehicle-vlm-bwb.json
+
       - name: Review 737-to-BWB reference pair and seam corrections
         shell: bash
         run: |
