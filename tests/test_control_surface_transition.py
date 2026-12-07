@@ -15,10 +15,6 @@ def test_control_surface_basis_interpolates_endpoint_modes_and_jax_gradient():
     source[0, :, :, 2] = 0.1
     target[0, :, :, 2] = 0.3
     basis = ControlSurfaceMorphBasis(
-        source_modes={"horizontal_tail:positive": source},
-        target_modes={"horizontal_tail:positive": source,
-                      "main:positive": target},
-    ) if False else ControlSurfaceMorphBasis(
         source_modes={"wing": source},
         target_modes={"wing": target},
     )
