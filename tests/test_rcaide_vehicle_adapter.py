@@ -217,3 +217,26 @@ def test_vehicle_importer_distinguishes_horizontal_and_vertical_tails(monkeypatc
     assert horizontal_patch.vortex_lift is True
     assert vertical_patch.role == "vertical_tail"
     assert vertical_patch.symmetric is False
+
+
+def test_native_patch_order_keeps_wing_sides_before_fuselage_sides():
+    symmetric_wing = SimpleNamespace(
+        tag="main_wing",
+        xz_plane_symmetric=True,
+    )
+    single_side_tail = SimpleNamespace(
+        tag="vertical_stabilizer",
+        xz_plane_symmetric=False,
+    )
+    fuselage = SimpleNamespace(tag="fuselage")
+    vehicle = SimpleNamespace(
+        wings=[symmetric_wing, single_side_tail],
+        fuselages=[fuselage],
+    )
+    assert vehicle_adapter.rcaide_vehicle_vlm_patch_order(vehicle) == (
+        "wing:main_wing:positive",
+        "wing:main_wing:negative",
+        "wing:vertical_stabilizer:positive",
+        "fuselage:fuselage:positive",
+        "fuselage:fuselage:negative",
+    )
