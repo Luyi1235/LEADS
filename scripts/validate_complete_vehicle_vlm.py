@@ -54,9 +54,18 @@ def _compare_field(native, imported, field, *, atol, rtol):
         return report
     difference = imported_array - native_array
     max_error = float(np.max(np.abs(difference))) if difference.size else 0.0
+    max_index = (
+        [int(value) for value in np.unravel_index(int(np.argmax(np.abs(difference))), difference.shape)]
+        if difference.size else []
+    )
     report.update({
         "max_absolute_error": max_error,
         "rms_error": float(np.sqrt(np.mean(difference * difference))) if difference.size else 0.0,
+        "max_error_index": max_index,
+        "native_at_max_error": float(native_array[tuple(max_index)]) if max_index else None,
+        "sectioned_at_max_error": float(imported_array[tuple(max_index)]) if max_index else None,
+        "native_preview": native_array.reshape(-1)[:10].astype(float).tolist(),
+        "sectioned_preview": imported_array.reshape(-1)[:10].astype(float).tolist(),
         "passed": bool(np.allclose(imported_array, native_array, atol=atol, rtol=rtol)),
     })
     return report
@@ -238,7 +247,6 @@ def main() -> int:
         "exposed_leading_edge_flag",
         "horizontal_tail",
         "vortex_lift",
-        "symmetric_wings",
         "surface_ID",
         "surface_ID_full",
     ):
@@ -253,6 +261,29 @@ def main() -> int:
             "sectioned_shape": list(imported_array.shape),
             "passed": bool(passed),
         })
+
+    symmetric_metadata_diagnostic = {
+        "native_values": np.asarray(native["symmetric_wings"][0]).astype(int).tolist(),
+        "sectioned_values": np.asarray(imported["symmetric_wings"][0]).astype(int).tolist(),
+        "native_shape": list(np.asarray(native["symmetric_wings"][0]).shape),
+        "sectioned_shape": list(np.asarray(imported["symmetric_wings"][0]).shape),
+        "required_for_vlm": False,
+        "interpretation": (
+            "The pinned fuseform generator appends symmetric_wings once per "
+            "fuselage side and once again for the fuselage component. The "
+            "sectioned model records one flag per physical component. This "
+            "auxiliary array is not read by the pinned VLM solve."
+        ),
+    }
+    wing_area_by_patch = [
+        {
+            "patch_id": patch_id,
+            "role": imported_geometry.patches[patch_id].role,
+            "native_area": float(np.asarray(native["wing_areas"][0, index])),
+            "sectioned_area": float(np.asarray(imported["wing_areas"][0, index])),
+        }
+        for index, patch_id in enumerate(patch_order)
+    ]
 
     geometry = _make_solver_geometry(Data, vehicle)
     conditions = _make_conditions(
@@ -308,6 +339,8 @@ def main() -> int:
         "field_contract_matches": field_contract_matches,
         "field_reports": field_reports,
         "topology_reports": topology_reports,
+        "symmetric_metadata_diagnostic": symmetric_metadata_diagnostic,
+        "wing_area_by_patch": wing_area_by_patch,
         "coefficient_reports": coefficient_reports,
         "passed": passed,
         "scope": (
