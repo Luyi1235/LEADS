@@ -191,9 +191,22 @@ def main():
             physical_controls, jnp.asarray(layout_fraction), xp=jnp
         )
         if not bool(np.asarray(root_result.converged)):
+            initial_controls = bounded_controls(initial_raw)
+            initial_residual = trim_problem.residual(
+                initial_controls, jnp.asarray(layout_fraction)
+            )
+            initial_jacobian = jax.jacfwd(
+                lambda values: trim_problem.residual(
+                    values, jnp.asarray(layout_fraction)
+                )
+            )(initial_controls)
             raise AssertionError(
                 f"Trim failed at layout fraction {layout_fraction}: "
-                f"residual={np.asarray(root_result.residual)}"
+                f"raw_controls={np.asarray(root_result.controls)}, "
+                f"physical_controls={np.asarray(controls)}, "
+                f"residual={np.asarray(root_result.residual)}, "
+                f"initial_residual={np.asarray(initial_residual)}, "
+                f"initial_jacobian={np.asarray(initial_jacobian)}"
             )
         return root_result, physical_controls, evaluation
 
