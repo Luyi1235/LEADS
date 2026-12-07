@@ -60,7 +60,7 @@ def make_trim_objective_scalarizer(
         cl_error = xp.asarray(results.CLift)[0, 0] - float(target_lift_coefficient)
         cm_error = xp.asarray(results.CM)[0, 0] - float(target_pitching_moment_coefficient)
         cdi = xp.asarray(results.CDrag_induced)[0, 0]
-        effort = xp.sum(xp.asarray(design)[list(indices)] ** 2) if indices else xp.asarray(0.0)
+        effort = xp.sum(xp.take(xp.asarray(design), xp.asarray(indices, dtype=int)) ** 2) if indices else xp.asarray(0.0)
         return (
             float(lift_weight) * cl_error**2
             + float(pitching_moment_weight) * cm_error**2
