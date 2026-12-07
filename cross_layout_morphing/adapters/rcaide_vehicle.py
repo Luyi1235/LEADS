@@ -26,6 +26,28 @@ def _component_tag(component: Any, component_kind: str) -> str:
     return tag
 
 
+def rcaide_vehicle_vlm_patch_order(vehicle: Any) -> tuple[str, ...]:
+    """Return patch IDs in RCAIDE's native wing-then-fuselage assembly order."""
+    order: list[str] = []
+    for wing in getattr(vehicle, "wings", ()):
+        tag = _component_tag(wing, "wing")
+        sides = ("positive", "negative") if bool(
+            getattr(wing, "xz_plane_symmetric", False)
+        ) else ("positive",)
+        order.extend(f"wing:{tag}:{side}" for side in sides)
+    for fuselage in getattr(vehicle, "fuselages", ()):
+        tag = _component_tag(fuselage, "fuselage")
+        order.extend(
+            f"fuselage:{tag}:{side}"
+            for side in ("positive", "negative")
+        )
+    if not order:
+        raise ValueError("The RCAIDE vehicle contains no VLM lifting surfaces.")
+    if len(set(order)) != len(order):
+        raise ValueError("The RCAIDE vehicle contains duplicate VLM component tags.")
+    return tuple(order)
+
+
 def rcaide_vehicle_to_vlm_geometry(
     vehicle: Any,
     n_spanwise_panels: int,
@@ -37,9 +59,11 @@ def rcaide_vehicle_to_vlm_geometry(
 ) -> AircraftGeometry:
     """Import all wing and fuselage VLM surfaces from an RCAIDE Vehicle.
 
-    Wing patches are identified by component tag and side. Blended_Wing_Body
-    components receive the distinct role "blended_wing_body"; conventional
-    wings receive role "wing". Fuselage patches use role "fuselage_vlm_surface"
+    Wing patches are identified by component tag and side. Horizontal and
+    vertical tails receive distinct roles so the VLM adapter can preserve
+    native tail flags. Blended_Wing_Body components receive the distinct role
+    "blended_wing_body"; conventional wings receive role "wing". Fuselage
+    patches use role "fuselage_vlm_surface"
     to make their simplified lifting-plane representation explicit.
 
     This function creates a source-layout inventory. When
@@ -70,9 +94,20 @@ def rcaide_vehicle_to_vlm_geometry(
     for wing in getattr(vehicle, "wings", ()):
         tag = _component_tag(wing, "wing")
         wing_type = type(wing).__name__
-        role = "blended_wing_body" if wing_type == "Blended_Wing_Body" else "wing"
+        if wing_type == "Horizontal_Tail":
+            role = "horizontal_tail"
+        elif wing_type == "Vertical_Tail":
+            role = "vertical_tail"
+        elif wing_type == "Blended_Wing_Body":
+            role = "blended_wing_body"
+        elif bool(getattr(wing, "vertical", False)):
+            role = "vertical_wing"
+        else:
+            role = "wing"
+        symmetric = bool(getattr(wing, "xz_plane_symmetric", False))
+        vortex_lift = bool(getattr(wing, "vortex_lift", False))
         sides = ["positive"]
-        if bool(getattr(wing, "xz_plane_symmetric", False)):
+        if symmetric:
             sides.append("negative")
 
         for side in sides:
@@ -102,12 +137,20 @@ def rcaide_vehicle_to_vlm_geometry(
                         patch_id=split_patch_id,
                         role="centerbody" if region == "centerbody" else "wing",
                         surface=region_surface,
+                        component_id=f"bwb_{region}:{tag}",
+                        side=side,
+                        symmetric=symmetric,
+                        vortex_lift=vortex_lift,
                     )
             else:
                 patches[patch_id] = SurfacePatch(
                     patch_id=patch_id,
                     role=role,
                     surface=surface,
+                    component_id=f"wing:{tag}",
+                    side=side,
+                    symmetric=symmetric,
+                    vortex_lift=vortex_lift,
                 )
 
     for fuselage in getattr(vehicle, "fuselages", ()):
@@ -126,6 +169,10 @@ def rcaide_vehicle_to_vlm_geometry(
                 patch_id=patch_id,
                 role="fuselage_vlm_surface",
                 surface=surfaces[side],
+                component_id=f"fuselage:{tag}",
+                side=side,
+                symmetric=True,
+                vortex_lift=False,
             )
 
     if split_bwb_vlm_surfaces and split_bwb_count == 0:

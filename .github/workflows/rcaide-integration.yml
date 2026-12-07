@@ -8,6 +8,7 @@ on:
     paths:
       - ".github/workflows/rcaide-integration.yml"
       - "cross_layout_morphing/adapters/**"
+      - "cross_layout_morphing/geometry/**"
       - "cross_layout_morphing/reference_cases/**"
       - "scripts/validate_*"
       - "scripts/prepare_737_bwb_morph_pair.py"
@@ -87,12 +88,72 @@ jobs:
           python scripts/validate_sectioned_vlm_bridge.py --vehicle bwb \
             | tee validation-results/sectioned-vlm-parity-bwb.json
 
+      - name: Validate complete 737 vehicle VLM assembly (wing, tails, fuselage plane)
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_complete_vehicle_vlm.py --vehicle 737 \
+            | tee validation-results/complete-vehicle-vlm-737.json
+
+      - name: Validate complete BWB vehicle VLM assembly (blended wing and vertical tail)
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_complete_vehicle_vlm.py --vehicle bwb \
+            | tee validation-results/complete-vehicle-vlm-bwb.json
+
+      - name: Validate deflected 737 horizontal-tail elevator geometry
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_complete_vehicle_vlm.py --vehicle 737 \
+            --deflection-wing horizontal_stabilizer \
+            --deflection-control-surface elevator --deflection-deg 5 \
+            | tee validation-results/complete-vehicle-vlm-737-elevator-5deg.json
+
+      - name: Validate deflected BWB main-wing elevator geometry
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_complete_vehicle_vlm.py --vehicle bwb \
+            --deflection-wing main_wing \
+            --deflection-control-surface elevator --deflection-deg 5 \
+            | tee validation-results/complete-vehicle-vlm-bwb-elevator-5deg.json
+
+      - name: Verify full 737 native VLM JAX gradients
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_complete_vehicle_vlm_jax_gradient.py --vehicle 737 \
+            | tee validation-results/complete-vehicle-vlm-jax-gradient-737.json
+
+      - name: Verify full BWB native VLM JAX gradients
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_complete_vehicle_vlm_jax_gradient.py --vehicle bwb \
+            | tee validation-results/complete-vehicle-vlm-jax-gradient-bwb.json
+
       - name: Review 737-to-BWB reference pair and seam corrections
         shell: bash
         run: |
           set -o pipefail
-          python scripts/prepare_737_bwb_morph_pair.py \
+          python scripts/prepare_737_bwb_morph_pair.py --scan-bwb-cutoffs \
             | tee validation-results/737-bwb-reference-pair.json
+
+      - name: Compare alternate BWB Fuel_Wall cutoff geometry
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/prepare_737_bwb_morph_pair.py --body-cutoff-tag Fuel_Wall \
+            | tee validation-results/737-bwb-reference-pair-fuel-wall.json
+
+      - name: Evaluate lowest-mismatch BWB fuselage-section cutoff
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/prepare_737_bwb_morph_pair.py --body-cutoff-tag fuselage_section_3 \
+            | tee validation-results/737-bwb-reference-pair-fuselage-section-3.json
 
       - name: Run native VLM across 737-to-BWB morph sequence
         shell: bash
@@ -100,6 +161,37 @@ jobs:
           set -o pipefail
           python scripts/validate_morphed_737_bwb_vlm.py \
             | tee validation-results/morphed-vlm-737-bwb.json
+
+      - name: Run native VLM on lower-mismatch fuselage-section cutoff
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_morphed_737_bwb_vlm.py --body-cutoff-tag fuselage_section_3 \
+            | tee validation-results/morphed-vlm-737-bwb-fuselage-section-3.json
+
+      - name: Run native VLM on C1-projected fuselage-section cutoff
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_morphed_737_bwb_vlm.py \
+            --body-cutoff-tag fuselage_section_3 --project-c1 \
+            | tee validation-results/morphed-vlm-737-bwb-fuselage-section-3-c1-projected.json
+
+      - name: Verify JAX gradients through native RCAIDE VLM
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_native_vlm_jax_gradient.py \
+            --body-cutoff-tag fuselage_section_3 \
+            | tee validation-results/native-vlm-jax-gradient.json
+
+      - name: Verify native RCAIDE VLM gradients through dynamic C1 projection
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_native_vlm_jax_gradient.py \
+            --body-cutoff-tag fuselage_section_3 --project-c1 \
+            | tee validation-results/native-vlm-jax-gradient-c1-projected.json
 
       - name: Upload native validation reports
         if: always()

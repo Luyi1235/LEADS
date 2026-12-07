@@ -28,19 +28,23 @@ def _spanwise_station_coordinates(
     return np.linspace(0.0, span, n_spanwise_panels + 1)
 
 
-def _control_surfaces_are_neutral(wing: Any) -> bool:
-    control_surfaces = getattr(wing, "control_surfaces", ())
-    values = (
-        control_surfaces.values()
-        if hasattr(control_surfaces, "values")
-        else control_surfaces
-    )
-    for control_surface in values:
-        for attribute in ("deflection", "secondary_deflection"):
-            value = np.asarray(getattr(control_surface, attribute, 0.0), dtype=float)
-            if np.any(np.abs(value) > 1.0e-12):
-                return False
-    return True
+def _native_control_surface_helpers():
+    """Load RCAIDE's own control-surface span and hinge-rotation routines."""
+    try:
+        from RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.generate_wing_vortex_distribution import (
+            apply_control_surface_deflections,
+            span_coverage,
+        )
+    except ImportError as error:
+        raise ImportError(
+            "RCAIDE is required to apply native control-surface geometry."
+        ) from error
+    return apply_control_surface_deflections, span_coverage
+
+
+def _station_control_surfaces(station):
+    value = getattr(station, "control_surfaces", ())
+    return () if value is None else value
 
 
 def _wing_layout_to_sectioned_surface(
@@ -66,12 +70,6 @@ def _wing_layout_to_sectioned_surface(
         raise NotImplementedError(
             "This adapter currently supports xz-plane symmetry only."
         )
-    if not _control_surfaces_are_neutral(wing):
-        raise NotImplementedError(
-            "Import the clean VLM camber surface with neutral control surfaces; "
-            "deflected control-surface geometry is not yet supported."
-        )
-
     projected_span = float(wing.spans.projected)
     span = projected_span / 2.0 if xz_symmetric else projected_span
     if not np.isfinite(span) or span <= 0.0:
@@ -97,6 +95,14 @@ def _wing_layout_to_sectioned_surface(
         raise ValueError("Each VLM station must contain at least two camber-line points.")
 
     points = np.empty((len(stations), n_curve, 3), dtype=float)
+    has_control_surfaces = any(
+        len(_station_control_surfaces(station)) > 0
+        for station in stations
+    )
+    if has_control_surfaces:
+        apply_control_surface_deflections, span_coverage = (
+            _native_control_surface_helpers()
+        )
 
     for i_station, (station, delta_y) in enumerate(
         zip(stations, station_coordinates)
@@ -158,8 +164,50 @@ def _wing_layout_to_sectioned_surface(
         if not np.all(np.isfinite(airfoil_x)) or not np.all(np.isfinite(airfoil_z)):
             raise ValueError("VLM airfoil coordinates must be finite.")
 
-        x_before_twist = delta_x + airfoil_x * local_chord
-        z_before_twist = delta_z + airfoil_z * local_chord
+        airfoil_x_dim = airfoil_x * local_chord
+        airfoil_z_dim = airfoil_z * local_chord
+        deflections = []
+        for moved in _station_control_surfaces(station):
+            control_surface = wing.control_surfaces[moved.tag]
+            coverage = span_coverage(
+                control_surface.span_fraction_start,
+                control_surface.span_fraction_end,
+                station.span_fraction_start,
+                station.span_fraction_end,
+            )
+            control_type = type(control_surface).__name__
+            if control_type == "Aileron":
+                angle = control_surface.deflection * side_sign
+            elif control_type == "Rudder":
+                angle = control_surface.deflection * (
+                    side_sign if xz_symmetric else 1.0
+                )
+            elif control_type in ("Flaperon", "Elevon", "Ruddervator"):
+                angle = (
+                    control_surface.deflection
+                    + getattr(control_surface, "secondary_deflection", 0.0)
+                    * side_sign
+                )
+            else:
+                angle = control_surface.deflection
+            deflections.append((
+                angle * coverage,
+                control_surface.chord_fraction,
+                moved.leading_edge,
+                moved.fixed_points,
+            ))
+        if deflections:
+            airfoil_x_deflected, airfoil_z_deflected = (
+                apply_control_surface_deflections(
+                    airfoil_x_dim, airfoil_z_dim, deflections
+                )
+            )
+        else:
+            airfoil_x_deflected = airfoil_x_dim
+            airfoil_z_deflected = airfoil_z_dim
+
+        x_before_twist = delta_x + airfoil_x_deflected
+        z_before_twist = delta_z + airfoil_z_deflected
         x_local = (
             delta_x
             + np.cos(local_twist) * (x_before_twist - delta_x)
@@ -172,15 +220,15 @@ def _wing_layout_to_sectioned_surface(
         )
 
         if vertical:
-            # RCAIDE applies symmetry to the local wing coordinates before
-            # adding the component origin (see VD.Y = y_w*xz_sym_sign +
-            # wing_origin_y). The span coordinate is the global Z direction.
-            y_global = side_sign * z_local + wing_origin[1]
+            # RCAIDE mirrors both the local section height and the component
+            # origin for an xz-symmetric vertical surface. The span coordinate
+            # remains the global Z direction.
+            y_global = side_sign * (z_local + wing_origin[1])
             z_global = float(delta_y) + wing_origin[2]
         else:
-            # Mirror only the local span coordinate; the aircraft/component
-            # origin is a translation and must not itself be reflected.
-            y_global = side_sign * float(delta_y) + wing_origin[1]
+            # RCAIDE mirrors the local span coordinate and component-origin
+            # offset together for the negative xz-symmetric side.
+            y_global = side_sign * (float(delta_y) + wing_origin[1])
             z_global = z_local + wing_origin[2]
 
         points[i_station, :, 0] = x_local + wing_origin[0]
@@ -210,12 +258,15 @@ def rcaide_wing_to_sectioned_surface(
     """Import one side of an RCAIDE wing as a VLM camber-line surface.
 
     If layout is omitted, RCAIDE's native wing_lattice_layout is imported and
-    used to establish the station airfoil coordinates. The resulting
-    SectionedSurface uses the same spanwise and chordwise node counts as the
-    requested VLM lattice.
+    used to establish the station airfoil coordinates. Native control-surface
+    deflections stored on the wing are applied to each station using RCAIDE's
+    own span-coverage and hinge-rotation routines. The resulting SectionedSurface
+    uses the same spanwise and chordwise node counts as the requested VLM lattice.
 
-    Only the clean, undeflected camber-line lattice is supported. This is not
-    a full-thickness wing skin or a fuselage/BWB body-surface importer.
+    This is a static geometry import: control-surface deflections must be
+    ordinary numeric values when the layout is built. Dynamic JAX control
+    deflection design variables are handled by a separate geometry-mode path.
+    This is not a full-thickness wing skin or a fuselage/BWB body-surface importer.
     """
     if isinstance(n_spanwise_panels, bool) or int(n_spanwise_panels) != n_spanwise_panels:
         raise ValueError("n_spanwise_panels must be a positive integer.")

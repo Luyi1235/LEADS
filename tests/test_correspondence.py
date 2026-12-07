@@ -225,3 +225,47 @@ def test_corresponding_pair_supports_jax_differentiation():
 
     gradient = jax.jit(jax.grad(objective))(0.37)
     assert np.isfinite(np.asarray(gradient))
+
+
+def test_correspondence_requires_explicit_vortex_lift_choice_when_sources_differ():
+    source_a = AircraftGeometry({
+        "a": SurfacePatch(
+            "a", "wing", make_surface(), vortex_lift=False
+        )
+    })
+    source_b = AircraftGeometry({
+        "b": SurfacePatch(
+            "b", "wing", make_surface(1.0), vortex_lift=True
+        )
+    })
+    correspondence = {
+        "canonical": PatchCorrespondence(
+            "canonical",
+            "wing",
+            PatchSource("a"),
+            PatchSource("b"),
+            n_span=5,
+            n_curve=5,
+        )
+    }
+    with pytest.raises(ValueError, match="different vortex_lift settings"):
+        build_corresponding_aircraft_pair(
+            source_a, source_b, correspondence
+        )
+
+    explicit = {
+        "canonical": PatchCorrespondence(
+            "canonical",
+            "wing",
+            PatchSource("a"),
+            PatchSource("b"),
+            n_span=5,
+            n_curve=5,
+            vortex_lift=True,
+        )
+    }
+    aligned_a, aligned_b = build_corresponding_aircraft_pair(
+        source_a, source_b, explicit
+    )
+    assert aligned_a.patches["canonical"].vortex_lift is True
+    assert aligned_b.patches["canonical"].vortex_lift is True

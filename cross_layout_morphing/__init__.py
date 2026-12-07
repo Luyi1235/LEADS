@@ -8,6 +8,10 @@ from .geometry.aircraft import (
     resample_aircraft_geometry,
 )
 from .geometry.constraints import (
+    SeamTangentProjectionMetrics,
+    project_aircraft_seam_tangents,
+    seam_c1_constrained_morph_points,
+    seam_tangent_projection_metrics,
     SeamCorrectionMetrics,
     aircraft_seam_residuals,
     constrain_aircraft_seams,
@@ -20,6 +24,12 @@ from .geometry.correspondence import (
     PatchCorrespondence,
     PatchSource,
     build_corresponding_aircraft_pair,
+)
+from .geometry.intersections import (
+    AircraftIntersectionReport,
+    TriangleIntersection,
+    aircraft_intersection_report,
+    morphed_aircraft_intersection_report,
 )
 from .geometry.quality import (
     PatchSeam,
@@ -35,6 +45,20 @@ from .geometry.quality import (
     assert_surface_quality,
     surface_quality_metrics,
 )
+from .geometry.tangents import (
+    aircraft_seam_tangent_residuals,
+    morphed_aircraft_seam_tangent_penalty,
+    seam_tangent_penalty,
+    SeamTangentMetrics,
+    aircraft_seam_tangent_metrics,
+    assert_aircraft_seam_tangents_compatible,
+    compare_patch_seam_tangents,
+)
+from .optimization import (
+    MorphOptimizationProblem,
+    MorphOptimizationResult,
+)
+from .trim import TrimResult, solve_trim
 from .geometry.sections import (
     SectionedSurface,
     assert_compatible_surfaces,
@@ -49,29 +73,42 @@ from .geometry.sections import (
 
 __all__ = [
     "AircraftGeometry",
+    "AircraftIntersectionReport",
     "PatchCorrespondence",
     "PatchSeam",
     "PatchSource",
     "SectionedSurface",
     "SurfacePatch",
+    "TriangleIntersection",
+    "TrimResult",
     "SeamCorrectionMetrics",
+    "SeamTangentProjectionMetrics",
     "SeamQualityMetrics",
+    "SeamTangentMetrics",
     "SurfaceQualityMetrics",
     "aircraft_quality_metrics",
+    "aircraft_intersection_report",
     "aircraft_seam_residuals",
     "aircraft_seam_metrics",
+    "aircraft_seam_tangent_metrics",
+    "aircraft_seam_tangent_residuals",
     "assert_aircraft_quality",
     "assert_aircraft_seams_closed",
+    "assert_aircraft_seam_tangents_compatible",
     "assert_compatible_aircraft_geometries",
     "assert_compatible_surfaces",
     "assert_surface_quality",
     "build_corresponding_aircraft_pair",
     "compare_patch_seam",
+    "compare_patch_seam_tangents",
     "constrain_aircraft_seams",
+    "project_aircraft_seam_tangents",
     "morph_aircraft_points",
     "morphed_aircraft_seam_penalty",
     "morphed_aircraft_quality_metrics",
+    "morphed_aircraft_intersection_report",
     "morphed_aircraft_seam_metrics",
+    "morphed_aircraft_seam_tangent_penalty",
     "morph_section_points",
     "morph_surfaces",
     "partition_sectioned_surface",
@@ -79,9 +116,13 @@ __all__ = [
     "resample_sectioned_surface",
     "slice_sectioned_surface",
     "seam_constrained_morph_points",
+    "seam_c1_constrained_morph_points",
     "seam_constraint_correction_metrics",
     "seam_constraint_penalty",
     "surface_quality_metrics",
+    "seam_tangent_penalty",
+    "seam_tangent_projection_metrics",
     "uniform_parameter_grid",
     "validate_morph_parameter",
+    "solve_trim",
 ]

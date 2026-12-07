@@ -396,3 +396,137 @@ def test_jitted_seam_constrained_vlm_objective_has_finite_gradient():
         rtol=0.0,
         atol=1.0e-14,
     )
+
+
+def test_jitted_c1_seam_penalty_gradient_matches_finite_difference():
+    from cross_layout_morphing.geometry.quality import PatchSeam
+    from cross_layout_morphing.geometry.tangents import (
+        morphed_aircraft_seam_tangent_penalty,
+    )
+
+    span = np.linspace(0.0, 1.0, 3)
+    curve = np.linspace(0.0, 1.0, 4)
+    span_mesh, curve_mesh = np.meshgrid(span, curve, indexing="ij")
+
+    def make_aircraft(left_slope, right_slope):
+        left = np.stack(
+            (
+                left_slope * span_mesh,
+                curve_mesh,
+                np.zeros_like(span_mesh),
+            ),
+            axis=-1,
+        )
+        right = np.stack(
+            (
+                1.0 + right_slope * span_mesh,
+                curve_mesh,
+                np.zeros_like(span_mesh),
+            ),
+            axis=-1,
+        )
+        return AircraftGeometry({
+            "left": SurfacePatch(
+                "left", "wing", SectionedSurface(span, curve, left)
+            ),
+            "right": SurfacePatch(
+                "right", "wing", SectionedSurface(span, curve, right)
+            ),
+        })
+
+    aircraft_a = make_aircraft(1.0, 2.0)
+    aircraft_b = make_aircraft(2.0, 1.0)
+    seams = {
+        "joint": PatchSeam(
+            "joint", "left", "span_end", "right", "span_start"
+        )
+    }
+
+    def objective(alpha):
+        return morphed_aircraft_seam_tangent_penalty(
+            aircraft_a,
+            aircraft_b,
+            seams,
+            alpha,
+            length_scale=1.5,
+            xp=jnp,
+        )
+
+    alpha = 0.37
+    automatic = jax.jit(jax.grad(objective))(alpha)
+    step = 1.0e-3
+    finite_difference = (
+        objective(alpha + step) - objective(alpha - step)
+    ) / (2.0 * step)
+    assert np.isfinite(np.asarray(automatic))
+    np.testing.assert_allclose(
+        np.asarray(automatic),
+        np.asarray(finite_difference),
+        rtol=2.0e-3,
+        atol=2.0e-3,
+    )
+
+
+def test_jitted_c1_projected_morph_gradient_matches_finite_difference():
+    from cross_layout_morphing.geometry.constraints import (
+        seam_c1_constrained_morph_points,
+    )
+    from cross_layout_morphing.geometry.quality import PatchSeam
+
+    span = np.linspace(0.0, 1.0, 4)
+    curve = np.linspace(0.0, 1.0, 4)
+    span_mesh, curve_mesh = np.meshgrid(span, curve, indexing="ij")
+
+    def make_aircraft(left_slope, right_slope):
+        left = np.stack(
+            (
+                left_slope * span_mesh,
+                curve_mesh,
+                np.zeros_like(span_mesh),
+            ),
+            axis=-1,
+        )
+        right = np.stack(
+            (
+                1.0 + right_slope * span_mesh,
+                curve_mesh,
+                np.zeros_like(span_mesh),
+            ),
+            axis=-1,
+        )
+        return AircraftGeometry({
+            "left": SurfacePatch(
+                "left", "wing", SectionedSurface(span, curve, left)
+            ),
+            "right": SurfacePatch(
+                "right", "wing", SectionedSurface(span, curve, right)
+            ),
+        })
+
+    aircraft_a = make_aircraft(1.0, 2.0)
+    aircraft_b = make_aircraft(2.0, 1.0)
+    seams = {
+        "joint": PatchSeam(
+            "joint", "left", "span_end", "right", "span_start"
+        )
+    }
+
+    def objective(alpha):
+        projected = seam_c1_constrained_morph_points(
+            aircraft_a, aircraft_b, seams, alpha, xp=jnp
+        )
+        return sum(jnp.sum(values * values) for values in projected.values())
+
+    alpha = 0.37
+    automatic = jax.jit(jax.grad(objective))(alpha)
+    step = 1.0e-3
+    finite_difference = (
+        objective(alpha + step) - objective(alpha - step)
+    ) / (2.0 * step)
+    assert np.isfinite(np.asarray(automatic))
+    np.testing.assert_allclose(
+        np.asarray(automatic),
+        np.asarray(finite_difference),
+        rtol=3.0e-3,
+        atol=3.0e-3,
+    )

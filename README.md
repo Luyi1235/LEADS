@@ -52,33 +52,51 @@ If the repository was cloned without submodules:
 
 ## Current status
 
-Implemented on feature/cross-layout-morphing:
+Implemented on feature/c1-seam-continuity:
 
 - Fixed-grid SectionedSurface representation, common-grid resampling, spanwise slicing/partitioning, and NumPy/JAX pointwise morphing.
-- Multi-patch AircraftGeometry with stable patch IDs, roles, and parent metadata.
+- Multi-patch AircraftGeometry with stable patch IDs, roles, component identity, side, symmetry and vortex-lift metadata.
 - Explicit source-to-canonical patch correspondence builder with per-endpoint span selection, orientation control, and fixed-grid resampling.
 - Provisional 737-to-BWB correspondence builder deriving the 737 fuselage/wing cutoff and BWB body cutoff from the pinned reference vehicle metadata.
 - RCAIDE wing VLM camber-line import for neutral control-surface configurations, including native xz-symmetry handling of nonzero Y origins.
 - Native RCAIDE wing VLM node-parity validator for 737 and BWB reference wings.
 - Import of both sides of RCAIDE's simplified fuselage VLM lifting-plane lattice.
-- Vehicle-level VLM patch inventory importer for conventional and BWB reference vehicles.
+- Vehicle-level VLM patch inventory importer for conventional and BWB reference vehicles, including horizontal/vertical-tail classification, native component ordering and static control-surface deflections.
 - Optional segment-tag-driven BWB VLM split into centerbody and outer-wing patches (for example, Cabin_Wall or Fuel_Wall).
 - Explicit PatchSeam declarations with maximum/RMS gap metrics and intermediate-alpha seam evaluation.
 - Equal-weight, JAX-compatible midpoint projection for explicitly declared, node-matched patch seams, including endpoint correction reports.
 - JAX-compatible seam residual vectors and a nondimensional mean-squared penalty for use in gradient-based objectives.
 - Sectioned multi-patch to RCAIDE VLM lattice assembly with fixed panel topology, case batching, and JAX-differentiable lattice fields.
 - Per-patch degeneracy checks at endpoint and intermediate morph states.
+- Cutoff-aware C1/G1 seam tangent diagnostics using second-order one-sided finite differences, including the native 737/BWB reference seam parameter scales.
+- JAX-differentiable, nondimensional C1 seam residuals and penalty terms for use in gradient-based geometry objectives.
+- A minimum-displacement, JAX-compatible discrete C1 seam projection with correction metrics, overlap guards, post-projection intersection checks, and alpha-dependent transverse scales for moving 737/BWB cutoffs.
+- A bounded JAX/Adam optimization interface combining cross-layout morph fraction, optional low-order shape modes, VLM lattice fields, seam penalties/projections, and geometric regularization.
+- A native RCAIDE VLM objective bridge that groups mirrored sides into physical wing components, excludes fuselage lifting-plane patches from geometry.wings, and accepts differentiable reference-area/span/chord providers.
+- Explicit native VLM patch ordering in both the lattice adapter and MorphOptimizationProblem, preserving wing/tail/fuselage ordering for full-aircraft analyses.
+- Non-adjacent self- and cross-patch triangle intersection screening with AABB broad phase, coplanar overlap detection, seam-topology contact filtering, and intermediate-morph evaluation.
 - GitHub Actions CI with NumPy and JAX tests.
+- Automated native BWB segment-cutoff scan with tangent mismatch, seam-gap, intersection, degenerate-triangle, C1-penalty, and centerbody camber-area ranking.
+- Native RCAIDE VLM morph sequences pass at five fractions for Cabin_Wall and the lower-mismatch fuselage_section_3 candidate, both with 912 panels.
+- For fuselage_section_3, the C1 projection's maximum interior correction is 7.57 mm; post-projection C1 residuals are at roundoff, no new intersections appear, and native VLM coefficients change by less than 0.02% in the tested sequence.
 - Dedicated native RCAIDE integration workflow that checks out the pinned upstream submodule, runs 737/BWB wing and fuselage node checks plus VLM field parity, and archives machine-readable reports.
 - Pinned native RCAIDE wing/fuselage node parity and 737/BWB wing VLM solver-input field/topology parity have passed at the current reference discretization.
+- Full-vehicle native VLM lattice assembly passes for both reference aircraft: 1,344 panels for the 737 (main wing, horizontal/vertical tails and simplified fuselage lifting plane) and 768 panels for the BWB (blended wing and twin vertical tails).
+- Full-vehicle native RCAIDE VLM coefficients match the sectioned multi-patch model to floating-point roundoff at Mach 0.30 and 3 degrees angle of attack for both aircraft, including the horizontal-tail dynamic-pressure flag.
+- Corrected the BWB twin vertical-tail symmetry transform to mirror the nonzero component Y origin together with the local coordinates.
+- Identified and documented a pinned upstream fuseform area-accumulator defect: the negative-side fuselage lifting-plane area is doubled in native metadata. The project adapter retains the physically correct per-side area and the validation reports the discrepancy explicitly.
+- Native subsonic RCAIDE VLM geometry gradients passed central finite-difference checks at 80 panels, both with C0-only and dynamic-scale C1 projection active: relative errors about 1.2e-6 for CLift, 1.5e-6 for induced drag, and 2.6e-7 for CM.
+- The complete MorphOptimizationProblem -> native RCAIDE VLM scalar objective gradient also matches central finite differences at about 1.2e-6 relative error for the C1-projected morph.
+- A generic implicit JAX trim solver now solves small force/moment equilibrium systems and passes analytic-root and finite-difference gradient tests. It is a numerical foundation only; native RCAIDE elevator/elevon deflections are not yet coupled to it.
 - Native integration scripts initialize RCAIDE wing planforms before parity checks; auxiliary CS metadata is reported separately because the pinned upstream helper uses a root-chord averaging expression that is not consumed by VLM.
 
 Still pending:
 
-- Re-run the corrected 737/BWB reference-pair seam gate and confirm endpoint closure without geometric projection.
-- Verify full morph-to-VLM aerodynamic coefficients with the native RCAIDE solver.
-- Validate non-adjacent self-intersection and full-thickness OML continuity; current seam closure applies only to VLM camber-line edges.
-- Run the updated 737/BWB preparation script in the pinned RCAIDE environment and review its seam-gap, nondimensional penalty, and endpoint-correction reports before accepting the projection.
+- Compare the native wing-only VLM morph coefficients against independently validated 737/BWB reference solutions and extend the analysis to full-aircraft trim.
+- Extend the validated camber-sheet intersection screen to full-thickness OML upper/lower skins, leading/trailing-edge closures, and fuselage-body surfaces.
+- Confirm that fuselage_section_3 is the physically correct BWB centerbody boundary; its geometric C1 metrics are promising, but component semantics and reference-aircraft design intent still need engineering review.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
-- Add non-adjacent self-intersection checks and full OML surface import.
-- Complete aerodynamic coefficient validation, Mission integration, and optimizer integration.
+- Full-vehicle native VLM JAX gradients now pass central finite-difference checks for both 737 and BWB, including tails and the 737 simplified fuselage lifting plane. Relative coefficient-gradient errors are 1e-9 to 1e-11; the combined objective errors are 3.34e-8 (737) and 2.78e-9 (BWB).
+- Connect the implicit trim solver to dynamic JAX control-surface deflections, validate 737 elevator and BWB elevon trim separately, and then connect trim constraints to the whole-aircraft optimizer and Mission analysis.
+- Develop a topology-transition model for the 737 horizontal tail and single vertical tail versus the tailless BWB and its twin vertical tails. The current fixed-topology common-core morph intentionally does not collapse or duplicate these appendages.
+- Extend the optimization design space to physical planform/section parameters and integrate validated whole-aircraft aerodynamics, trim, and Mission analysis.

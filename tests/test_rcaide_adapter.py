@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+import cross_layout_morphing.adapters.rcaide_vlm as rcaide_vlm
 from cross_layout_morphing.adapters.rcaide_vlm import (
     _spanwise_station_coordinates,
     rcaide_wing_to_sectioned_surface,
@@ -73,10 +74,10 @@ def test_imported_positive_and_negative_wing_patches_follow_native_origin_mirror
     np.testing.assert_allclose(positive.span_eta, [0.0, 0.5, 1.0])
     np.testing.assert_allclose(positive.points[:, :, 0], negative.points[:, :, 0])
     np.testing.assert_allclose(positive.points[:, :, 2], negative.points[:, :, 2])
-    # RCAIDE mirrors the local span coordinate, then adds wing.origin[1].
+    # RCAIDE mirrors the local span coordinate and component origin together.
     np.testing.assert_allclose(
         positive.points[:, :, 1] + negative.points[:, :, 1],
-        2.0 * wing.origin[0, 1],
+        0.0,
     )
 
 
@@ -108,15 +109,57 @@ def test_negative_side_requires_xz_symmetry():
         )
 
 
-def test_non_neutral_control_surfaces_are_rejected():
+def test_static_control_surface_deflections_follow_native_side_sign(monkeypatch):
     wing = make_wing()
-    wing.control_surfaces = {
-        "flap": SimpleNamespace(deflection=0.1, secondary_deflection=0.0)
-    }
-    with pytest.raises(NotImplementedError, match="neutral control surfaces"):
-        rcaide_wing_to_sectioned_surface(
-            wing, 2, 2, layout=make_layout()
-        )
+    Aileron = type("Aileron", (), {})
+    aileron = Aileron()
+    aileron.deflection = 0.1
+    aileron.span_fraction_start = 0.0
+    aileron.span_fraction_end = 1.0
+    aileron.chord_fraction = 0.3
+    wing.control_surfaces = {"aileron": aileron}
+
+    layout = make_layout()
+    moved = SimpleNamespace(
+        tag="aileron",
+        leading_edge=False,
+        fixed_points=np.array([True, False, False]),
+    )
+    for station in layout.stations:
+        station.control_surfaces = [moved]
+        station.span_fraction_start = 0.0
+        station.span_fraction_end = 1.0
+
+    calls = []
+
+    def fake_span_coverage(*args):
+        del args
+        return 1.0
+
+    def fake_apply(x, z, deflections):
+        angle, _, _, fixed_points = deflections[0]
+        result = np.array(z, copy=True)
+        result[~fixed_points] += angle
+        calls.append(float(angle))
+        return x, result
+
+    monkeypatch.setattr(
+        rcaide_vlm,
+        "_native_control_surface_helpers",
+        lambda: (fake_apply, fake_span_coverage),
+    )
+    positive = rcaide_wing_to_sectioned_surface(
+        wing, 2, 2, side="positive", layout=layout
+    )
+    negative = rcaide_wing_to_sectioned_surface(
+        wing, 2, 2, side="negative", layout=layout
+    )
+    np.testing.assert_allclose(calls[:3], 0.1)
+    np.testing.assert_allclose(calls[3:], -0.1)
+    np.testing.assert_allclose(
+        positive.points[:, 1:, 2] - negative.points[:, 1:, 2],
+        0.2,
+    )
 
 
 def test_unsupported_symmetry_planes_are_rejected():
@@ -135,7 +178,7 @@ def test_layout_station_count_must_match_panel_count():
         )
 
 
-def test_vertical_wing_negative_side_mirrors_local_height_about_origin():
+def test_vertical_wing_negative_side_mirrors_local_height_and_origin():
     wing = make_wing(vertical=True)
     wing.origin = np.array([[1.0, 2.5, 3.0]])
     layout = make_layout()
@@ -149,7 +192,7 @@ def test_vertical_wing_negative_side_mirrors_local_height_about_origin():
 
     np.testing.assert_allclose(
         positive.points[:, :, 1] + negative.points[:, :, 1],
-        2.0 * wing.origin[0, 1],
+        0.0,
     )
     np.testing.assert_allclose(
         positive.points[:, :, 2], negative.points[:, :, 2]
