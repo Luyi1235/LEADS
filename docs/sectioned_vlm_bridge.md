@@ -127,7 +127,9 @@ performance, or full-thickness fuselage/BWB OML continuity. The 737 fuselage
 is represented by RCAIDE's simplified lifting plane; the BWB centerbody is
 part of its blended-wing component. Neither is a full solid-body mesh.
 
-The separate JAX finite-difference gradient test currently covers the
-fixed-topology 737/BWB common-core morph and C0/C1 seam treatment. A full
-whole-vehicle JAX gradient check through all tails and fuselage lifting
-surfaces is the next validation gate.
+JAX finite-difference gradient checks now cover both the fixed-topology
+737/BWB common-core morph with C0/C1 seam treatment and within-layout
+whole-vehicle shape morphs for the complete 737 and BWB VLM inventories.
+The whole-vehicle tests include all tails and the 737 simplified fuselage
+lifting plane. Cross-layout transition of the differing appendage topologies,
+trim, wake coupling and mission-level optimization remain separate gates.
