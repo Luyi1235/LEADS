@@ -1,0 +1,62 @@
+# Cross-layout section representation
+
+## First implementation milestone
+
+The first project-owned implementation introduces a fixed-topology section
+field and a thin adapter from RCAIDE wing objects. The adapter imports upstream
+helpers only when called, so the numerical kernel does not require RCAIDE at
+import time.
+
+## Canonical representation
+
+SectionLayout stores a lifting surface on fixed normalized grids:
+
+- eta: normalized span coordinate in [0, 1];
+- xi: normalized chord coordinate in [0, 1];
+- chord_ratio: local chord divided by root chord;
+- leading_edge_x and leading_edge_z: offsets normalized by represented span;
+- twist: local twist in radians;
+- camber: dimensionless camber-line ordinate z/c on the (eta, xi) grid;
+- span, root_chord and origin: dimensional reference quantities.
+
+For an RCAIDE wing with XZ-plane symmetry, span is the semi-span because that
+is the span passed to generate_wing_vortex_distribution. For a one-sided
+non-symmetric wing it is the represented projected span. surface_mesh returns
+a camber mesh with shape (n_eta, n_xi, 3) and uses RCAIDE's twist convention.
+
+## Morphing contract
+
+Two layouts must first be resampled onto exactly the same eta and xi grids.
+blend_layouts(a, b, t) interpolates dimensional references and section fields
+while leaving the grids unchanged. The number of sections, chordwise points,
+and mesh connectivity therefore do not change with t.
+
+geometry_validity returns array-valued checks suitable for JAX traces.
+assert_geometry_valid is the host-side raising counterpart. Design bounds and
+the extrapolation policy for t remain the caller's responsibility.
+
+## RCAIDE integration findings
+
+The pinned upstream source uses wing_lattice_layout to determine static
+station, airfoil and control-surface structure. wing_lattice_inputs and
+write_wing_lattice_inputs expose differentiable wing numbers. The
+Compiled_Lattice_Cases class traces the lattice generator and its Jacobian,
+then evaluates VLM with the generated lattice fields.
+
+The next integration step is to feed canonical section fields into a
+fixed-size RCAIDE lattice layout. Airfoil camber coordinates must become
+explicit differentiable inputs (or a fixed-shape dynamic station field) if
+cross-layout airfoil changes are to participate in JAX derivatives. Merely
+changing the existing planform scalars leaves the upstream airfoil/layout
+structure frozen.
+
+## Current scope and limitations
+
+- Clean horizontal wings with standard XZ-plane symmetry or a one-sided
+  non-symmetric span representation are supported by the adapter.
+- Moving control surfaces, vertical tails, fuselages and multi-surface vehicle
+  morphing are not represented in this first milestone.
+- This milestone validates geometry representation and interpolation only. It
+  does not claim VLM, mission or optimization validity.
+- Upstream RCAIDE is pinned to commit 32a9bb151816f8a9dbcd70f6c340fe9fbb8d4469;
+  do not silently advance it.
