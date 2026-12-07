@@ -85,3 +85,39 @@ plane; the BWB centerbody is part of its blended-wing component.
 The next gate is finite-difference validation of JAX gradients through the
 whole-vehicle native VLM objective, followed by aircraft trim and mission
 integration.
+
+
+## Full-vehicle JAX gradient validation
+
+The native VLM objective was also differentiated through a topology-preserving
+within-layout shape morph for each complete vehicle. This test uses the
+sectioned geometry importer, explicit native component order, physical wing
+grouping, the full native subsonic RCAIDE VLM, and the same scalar objective
+path used by MorphOptimizationProblem. The finite-difference step is 0.001
+at morph fraction 0.43.
+
+The 737 gradient test contains 560 panels (seven surfaces at 16 by 5 panels).
+The relative JAX/central-difference errors are:
+
+| Coefficient | Relative gradient error |
+|---|---:|
+| CLift | 1.0804e-9 |
+| CDrag_induced | 6.7810e-9 |
+| CM | 5.8235e-10 |
+| Combined native objective | 3.3367e-8 |
+
+The BWB gradient test contains 320 panels (four surfaces at 16 by 5 panels).
+The relative errors are:
+
+| Coefficient | Relative gradient error |
+|---|---:|
+| CLift | 9.0420e-11 |
+| CDrag_induced | 6.5766e-10 |
+| CM | 1.7169e-11 |
+| Combined native objective | 2.7831e-9 |
+
+Thus the native VLM geometry-gradient path has now been finite-difference
+validated for the complete fixed-layout 737 and BWB VLM surface inventories,
+including tails and the 737 simplified fuselage lifting plane. The full
+vehicle checks are within-layout shape perturbations; they do not turn the
+737 and BWB appendage inventories into a single common topology.
