@@ -89,6 +89,7 @@ def main():
         source_wing_tag="horizontal_stabilizer",
         target_wing_tag="main_wing",
         control_surface_tag="elevator",
+        target_control_surface_tags=("elevator", "aileron"),
         perturbation_degrees=1.0,
         n_spanwise_panels=n_spanwise,
         n_chordwise_panels=n_chordwise,
@@ -160,7 +161,7 @@ def main():
     )
 
     flight_bounds = (np.deg2rad(-2.0), np.deg2rad(14.0))
-    control_bounds = (-np.deg2rad(10.0), np.deg2rad(10.0))
+    control_bounds = (-np.deg2rad(25.0), np.deg2rad(25.0))
     lower = jnp.asarray([flight_bounds[0], control_bounds[0]])
     upper = jnp.asarray([flight_bounds[1], control_bounds[1]])
     midpoint = 0.5 * (lower + upper)

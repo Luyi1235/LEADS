@@ -51,3 +51,20 @@ def test_control_surface_basis_rejects_nonfinite_or_incompatible_modes():
         ControlSurfaceMorphBasis(
             {"wing": values}, {"wing": np.zeros((1, 4, 4, 3))}
         )
+
+
+def test_control_basis_records_composite_bwb_elevon_surface_mapping():
+    values = np.zeros((1, 3, 4, 3))
+    basis = ControlSurfaceMorphBasis(
+        source_modes={"wing": values},
+        target_modes={"wing": values},
+        target_control_surface_tags=("elevator", "aileron"),
+        control_surface_tag="elevator+aileron",
+    )
+    assert basis.target_control_surface_tags == ("elevator", "aileron")
+    with pytest.raises(ValueError, match="unique non-empty"):
+        ControlSurfaceMorphBasis(
+            source_modes={"wing": values},
+            target_modes={"wing": values},
+            target_control_surface_tags=("elevator", "elevator"),
+        )

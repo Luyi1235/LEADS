@@ -13,6 +13,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
+from collections.abc import Sequence
 
 import numpy as np
 
@@ -95,6 +96,7 @@ class ControlSurfaceMorphBasis:
     source_wing_tag: str = "horizontal_stabilizer"
     target_wing_tag: str = "main_wing"
     control_surface_tag: str = "elevator"
+    target_control_surface_tags: tuple[str, ...] = ("elevator",)
 
     def __post_init__(self) -> None:
         if not isinstance(self.source_modes, Mapping) or not isinstance(self.target_modes, Mapping):
@@ -103,6 +105,13 @@ class ControlSurfaceMorphBasis:
             raise ValueError("Source and target mode mappings must contain the same non-empty patch IDs.")
         if not isinstance(self.name, str) or not self.name.strip():
             raise ValueError("name must be a non-empty string.")
+        target_tags = tuple(self.target_control_surface_tags)
+        if (
+            not target_tags
+            or any(not isinstance(tag, str) or not tag.strip() for tag in target_tags)
+            or len(set(target_tags)) != len(target_tags)
+        ):
+            raise ValueError("target_control_surface_tags must be unique non-empty strings.")
         perturbation = float(self.perturbation_radians)
         if not np.isfinite(perturbation) or perturbation <= 0.0:
             raise ValueError("perturbation_radians must be finite and positive.")
@@ -130,6 +139,7 @@ class ControlSurfaceMorphBasis:
         object.__setattr__(self, "source_modes", MappingProxyType(source))
         object.__setattr__(self, "target_modes", MappingProxyType(target))
         object.__setattr__(self, "perturbation_radians", perturbation)
+        object.__setattr__(self, "target_control_surface_tags", target_tags)
 
     @property
     def patch_ids(self) -> tuple[str, ...]:
@@ -158,17 +168,20 @@ def build_737_bwb_elevator_morph_basis(
     source_wing_tag: str = "horizontal_stabilizer",
     target_wing_tag: str = "main_wing",
     control_surface_tag: str = "elevator",
+    target_control_surface_tags: Sequence[str] | None = None,
     perturbation_degrees: float = 1.0,
     n_spanwise_panels: int = 8,
     n_chordwise_panels: int = 4,
     cosine_spacing: bool = True,
 ) -> ControlSurfaceMorphBasis:
-    """Build a pitch-control basis: 737 tail elevator to BWB main-wing elevator.
+    """Build a pitch-control basis from 737 tail elevator to BWB pitch surfaces.
 
-    RCAIDE wing planform geometry must already be initialized. The supplied
-    vehicles are never mutated; deep copies are deflected by +/- perturbation
-    around their current elevator commands. A central finite difference
-    produces endpoint displacement derivatives in metres per radian.
+    The BWB can use a symmetric aileron command as an elevon. By default only
+    its inboard elevator is used; pass ("elevator", "aileron") to create a
+    composite pitch mode with both BWB surfaces deflected symmetrically.
+    RCAIDE planform geometry must already be initialized. Input vehicles are
+    never mutated. Central differences produce metre-per-radian endpoint
+    displacement derivatives around each baseline control command.
     """
     if not isinstance(reference_transition, WholeVehicleTransition):
         raise TypeError("reference_transition must be a WholeVehicleTransition.")
@@ -185,16 +198,31 @@ def build_737_bwb_elevator_morph_basis(
     ):
         raise ValueError("VLM panel counts must be positive integers.")
 
+    target_tags = (
+        (control_surface_tag,)
+        if target_control_surface_tags is None
+        else tuple(target_control_surface_tags)
+    )
+    if (
+        not target_tags
+        or any(not isinstance(tag, str) or not tag.strip() for tag in target_tags)
+        or len(set(target_tags)) != len(target_tags)
+    ):
+        raise ValueError("target_control_surface_tags must be unique non-empty strings.")
     source_control = _find_tag(
         _find_tag(vehicle_737.wings, source_wing_tag, "737 wing").control_surfaces,
         control_surface_tag, "737 control surface",
     )
-    target_control = _find_tag(
-        _find_tag(vehicle_bwb.wings, target_wing_tag, "BWB wing").control_surfaces,
-        control_surface_tag, "BWB control surface",
-    )
+    target_wing = _find_tag(vehicle_bwb.wings, target_wing_tag, "BWB wing")
+    target_controls = [
+        _find_tag(target_wing.control_surfaces, tag, "BWB control surface")
+        for tag in target_tags
+    ]
     source_baseline = float(source_control.deflection)
-    target_baseline = float(target_control.deflection)
+    target_baselines = {
+        tag: float(control.deflection)
+        for tag, control in zip(target_tags, target_controls)
+    }
     delta = np.deg2rad(delta_degrees)
 
     base_pair = _import_pair(
@@ -211,10 +239,11 @@ def build_737_bwb_elevator_morph_basis(
             vehicle_a, source_wing_tag, control_surface_tag,
             source_baseline + sign * delta,
         )
-        _set_control_deflection(
-            vehicle_b, target_wing_tag, control_surface_tag,
-            target_baseline + sign * delta,
-        )
+        for target_tag in target_tags:
+            _set_control_deflection(
+                vehicle_b, target_wing_tag, target_tag,
+                target_baselines[target_tag] + sign * delta,
+            )
         pairs[suffix] = _import_pair(
             vehicle_a, vehicle_b, n_spanwise_panels,
             n_chordwise_panels, cosine_spacing,
@@ -239,11 +268,12 @@ def build_737_bwb_elevator_morph_basis(
     return ControlSurfaceMorphBasis(
         source_modes=source_modes,
         target_modes=target_modes,
-        name=f"{source_wing_tag}.{control_surface_tag}->{target_wing_tag}.{control_surface_tag}",
+        name=f"{source_wing_tag}.{control_surface_tag}->{target_wing_tag}.{'+'.join(target_tags)}",
         perturbation_radians=delta,
         source_wing_tag=source_wing_tag,
         target_wing_tag=target_wing_tag,
-        control_surface_tag=control_surface_tag,
+        control_surface_tag="+".join(target_tags),
+        target_control_surface_tags=target_tags,
     )
 
 
