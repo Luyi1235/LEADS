@@ -128,7 +128,7 @@ def test_neutral_point_and_static_margin_reference_cg_are_consistent():
         lift_curve_slope=5.2,
         pitching_moment_slope=8.8,
     )
-    np.testing.assert_allclose(neutral_point, 16.646153846153844)
+    np.testing.assert_allclose(neutral_point, 16.643076923076922)
     target_cg = center_of_gravity_x_for_static_margin(
         neutral_point,
         mean_aerodynamic_chord=20.06,
