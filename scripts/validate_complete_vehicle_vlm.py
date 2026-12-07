@@ -29,6 +29,9 @@ def _parse_args():
     parser.add_argument("--mach", type=float, default=0.30)
     parser.add_argument("--speed", type=float, default=102.0)
     parser.add_argument("--horizontal-tail-dynamic-pressure-ratio", type=float, default=0.92)
+    parser.add_argument("--deflection-wing", default=None)
+    parser.add_argument("--deflection-control-surface", default=None)
+    parser.add_argument("--deflection-deg", type=float, default=0.0)
     parser.add_argument("--atol", type=float, default=1.0e-9)
     parser.add_argument("--rtol", type=float, default=1.0e-9)
     parser.add_argument("--area-rtol", type=float, default=5.0e-3)
@@ -160,6 +163,26 @@ def main() -> int:
         else "VnV.Vehicles.BWB"
     )
     vehicle = importlib.import_module(module_name).vehicle_setup()
+    if (args.deflection_wing is None) != (args.deflection_control_surface is None):
+        raise SystemExit(
+            "--deflection-wing and --deflection-control-surface must be supplied together."
+        )
+    if not np.isfinite(args.deflection_deg):
+        raise SystemExit("--deflection-deg must be finite.")
+    if args.deflection_wing is not None:
+        if args.deflection_wing not in vehicle.wings:
+            raise SystemExit(
+                f"Unknown wing component {args.deflection_wing!r}."
+            )
+        wing = vehicle.wings[args.deflection_wing]
+        if args.deflection_control_surface not in wing.control_surfaces:
+            raise SystemExit(
+                f"Unknown control surface {args.deflection_control_surface!r} "
+                f"on wing {args.deflection_wing!r}."
+            )
+        wing.control_surfaces[args.deflection_control_surface].deflection = (
+            np.deg2rad(args.deflection_deg)
+        )
 
     from RCAIDE.Framework.Core import Data
     from RCAIDE.Library.Methods.Geometry.Planform.wing_planform import wing_planform
@@ -367,6 +390,13 @@ def main() -> int:
         "native_panel_count": int(native_unbatched.n_cp),
         "sectioned_panel_count": int(imported.n_cp),
         "horizontal_tail_dynamic_pressure_ratio": args.horizontal_tail_dynamic_pressure_ratio,
+        "control_surface_deflection": (
+            None if args.deflection_wing is None else {
+                "wing": args.deflection_wing,
+                "control_surface": args.deflection_control_surface,
+                "deflection_deg": args.deflection_deg,
+            }
+        ),
         "field_contract_matches": field_contract_matches,
         "field_reports": field_reports,
         "topology_reports": topology_reports,
