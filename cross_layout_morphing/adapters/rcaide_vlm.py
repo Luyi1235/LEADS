@@ -172,15 +172,15 @@ def _wing_layout_to_sectioned_surface(
         )
 
         if vertical:
-            # RCAIDE applies symmetry to the local wing coordinates before
-            # adding the component origin (see VD.Y = y_w*xz_sym_sign +
-            # wing_origin_y). The span coordinate is the global Z direction.
-            y_global = side_sign * z_local + wing_origin[1]
+            # RCAIDE mirrors both the local section height and the component
+            # origin for an xz-symmetric vertical surface. The span coordinate
+            # remains the global Z direction.
+            y_global = side_sign * (z_local + wing_origin[1])
             z_global = float(delta_y) + wing_origin[2]
         else:
-            # Mirror only the local span coordinate; the aircraft/component
-            # origin is a translation and must not itself be reflected.
-            y_global = side_sign * float(delta_y) + wing_origin[1]
+            # RCAIDE mirrors the local span coordinate and component-origin
+            # offset together for the negative xz-symmetric side.
+            y_global = side_sign * (float(delta_y) + wing_origin[1])
             z_global = z_local + wing_origin[2]
 
         points[i_station, :, 0] = x_local + wing_origin[0]
