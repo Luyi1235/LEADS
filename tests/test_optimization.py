@@ -544,3 +544,180 @@ def test_optimizer_preserves_explicit_native_patch_order():
         np.asarray(expected.XC[0, 0]),
     )
     assert np.all(np.isfinite(np.asarray(expected.XC)))
+
+
+def test_alpha_dependent_shape_mode_provider_is_differentiable():
+    aircraft_a = make_aircraft(0.08, 0.01)
+    aircraft_b = make_aircraft(0.24, 0.08)
+    surface = aircraft_a.patches["wing"].surface
+    span_mesh, curve_mesh = np.meshgrid(
+        surface.span_eta, surface.curve_eta, indexing="ij"
+    )
+    source_mode = np.zeros_like(surface.points)
+    target_mode = np.zeros_like(surface.points)
+    source_mode[:, :, 2] = 0.025 * span_mesh * curve_mesh
+    target_mode[:, :, 2] = 0.075 * span_mesh * curve_mesh
+
+    def dynamic_basis(alpha, xp):
+        mode = (
+            (1.0 - alpha) * xp.asarray(source_mode)
+            + alpha * xp.asarray(target_mode)
+        )
+        return {"wing": mode[None, :, :, :]}
+
+    def aerodynamic_objective(lattice, design):
+        return (
+            jnp.mean(lattice.XC**2)
+            + 0.6 * jnp.mean(lattice.ZC**2)
+            + 0.03 * design[1] ** 2
+        )
+
+    problem = MorphOptimizationProblem(
+        aircraft_a,
+        aircraft_b,
+        aerodynamic_objective,
+        shape_mode_provider=dynamic_basis,
+        n_shape_modes=1,
+        coefficient_bounds=(-0.3, 0.3),
+        shape_regularization_weight=0.01,
+        enforce_c0=False,
+    )
+    design = jnp.asarray([0.43, 0.12])
+    automatic = jax.jit(jax.grad(
+        lambda value: problem.objective(value, xp=jnp)
+    ))(design)
+    finite = []
+    for index in range(2):
+        direction = jnp.zeros((2,)).at[index].set(1.e-3)
+        finite.append(
+            (problem.objective(design + direction, xp=jnp)
+             - problem.objective(design - direction, xp=jnp)) / 2.e-3
+        )
+    np.testing.assert_allclose(
+        np.asarray(automatic), np.asarray(finite), rtol=4.e-3, atol=4.e-5
+    )
+    assert problem.design_size == 2
+
+
+def test_dynamic_shape_mode_provider_validates_patch_basis_shapes():
+    aircraft_a = make_aircraft(0.08, 0.01)
+    aircraft_b = make_aircraft(0.24, 0.08)
+    problem = MorphOptimizationProblem(
+        aircraft_a,
+        aircraft_b,
+        lambda lattice, design: jnp.mean(lattice.XC),
+        shape_mode_provider=lambda alpha, xp: {},
+        n_shape_modes=1,
+        enforce_c0=False,
+    )
+    with pytest.raises(ValueError, match="one basis for every patch"):
+        problem.geometry_points(jnp.asarray([0.4, 0.1]), xp=jnp)
+
+
+def test_flight_alpha_is_an_independent_bounded_design_variable():
+    aircraft_a = make_aircraft(0.08, 0.01)
+    aircraft_b = make_aircraft(0.24, 0.08)
+    surface = aircraft_a.patches["wing"].surface
+    span_mesh, curve_mesh = np.meshgrid(
+        surface.span_eta, surface.curve_eta, indexing="ij"
+    )
+    mode = np.zeros((1,) + surface.points.shape)
+    mode[0, :, :, 2] = 0.06 * span_mesh * curve_mesh
+
+    def aerodynamic_objective(lattice, design):
+        return (
+            (jnp.mean(lattice.XC) - 0.43) ** 2
+            + (design[1] - 0.075) ** 2
+            + 0.5 * (design[2] - 0.12) ** 2
+            + 0.01 * jnp.mean(lattice.ZC)
+        )
+
+    problem = MorphOptimizationProblem(
+        aircraft_a,
+        aircraft_b,
+        aerodynamic_objective,
+        shape_modes={"wing": mode},
+        initial_alpha=0.4,
+        alpha_bounds=(0.0, 1.0),
+        flight_alpha_bounds=(np.deg2rad(-3.0), np.deg2rad(12.0)),
+        initial_flight_alpha=0.02,
+        coefficient_bounds=(-0.3, 0.3),
+        enforce_c0=False,
+    )
+    assert problem.has_flight_alpha
+    assert problem.flight_alpha_index == 1
+    assert problem.shape_coefficient_start == 2
+    np.testing.assert_allclose(problem.initial_design, [0.4, 0.02, 0.0])
+    np.testing.assert_allclose(
+        problem.lower_bounds,
+        [0.0, np.deg2rad(-3.0), -0.3],
+    )
+    np.testing.assert_allclose(
+        problem.upper_bounds,
+        [1.0, np.deg2rad(12.0), 0.3],
+    )
+
+    design = jnp.asarray([0.37, 0.06, 0.1])
+    objective = lambda value: problem.objective(value, xp=jnp)
+    automatic = jax.jit(jax.grad(objective))(design)
+    step = 1.0e-4
+    finite = []
+    for index in range(3):
+        direction = jnp.zeros((3,)).at[index].set(step)
+        finite.append(
+            float((objective(design + direction) - objective(design - direction)) / (2.0 * step))
+        )
+    np.testing.assert_allclose(
+        np.asarray(automatic), np.asarray(finite), rtol=4.0e-3, atol=4.0e-5
+    )
+
+
+def test_bounded_optimizer_can_target_flight_alpha_and_shape_mode_separately():
+    aircraft_a = make_aircraft(0.08, 0.01)
+    aircraft_b = make_aircraft(0.24, 0.08)
+    surface = aircraft_a.patches["wing"].surface
+    mode = np.zeros((1,) + surface.points.shape)
+    mode[0, :, :, 2] = 0.04 * surface.span_eta[:, None] * surface.curve_eta[None, :]
+
+    def aerodynamic_objective(lattice, design):
+        del lattice
+        return (design[1] - 0.08) ** 2 + 2.0 * (design[2] - 0.12) ** 2
+
+    problem = MorphOptimizationProblem(
+        aircraft_a,
+        aircraft_b,
+        aerodynamic_objective,
+        shape_modes={"wing": mode},
+        initial_alpha=0.35,
+        initial_flight_alpha=0.0,
+        flight_alpha_bounds=(-0.1, 0.2),
+        coefficient_bounds=(-0.3, 0.3),
+        enforce_c0=False,
+    )
+    result = problem.minimize(
+        max_iterations=350,
+        learning_rate=0.025,
+        gradient_tolerance=1.0e-7,
+    )
+    assert result.converged
+    assert result.design[0] == pytest.approx(0.35, abs=1.0e-8)
+    assert result.design[1] == pytest.approx(0.08, abs=2.0e-4)
+    assert result.design[2] == pytest.approx(0.12, abs=2.0e-4)
+
+
+@pytest.mark.parametrize("bounds,initial", [
+    ((0.1, -0.1), 0.0),
+    ((-0.1, 0.1), 0.2),
+    ((-np.inf, 0.1), 0.0),
+])
+def test_flight_alpha_bounds_are_validated(bounds, initial):
+    aircraft = make_aircraft(0.08, 0.01)
+    with pytest.raises(ValueError, match="flight_alpha_bounds|initial_flight_alpha"):
+        MorphOptimizationProblem(
+            aircraft,
+            aircraft,
+            lambda lattice, design: jnp.asarray(0.0),
+            flight_alpha_bounds=bounds,
+            initial_flight_alpha=initial,
+            enforce_c0=False,
+        )

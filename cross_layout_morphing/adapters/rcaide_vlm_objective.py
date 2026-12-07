@@ -12,6 +12,64 @@ from ..geometry.aircraft import AircraftGeometry
 
 ResultScalarizer = Callable[[Any, Any], Any]
 ReferenceGeometryProvider = Callable[[Any, Any, Any], tuple[Any, Any, Any]]
+ConditionsProvider = Callable[[Any, Any, Any], Any]
+CenterOfGravityProvider = Callable[[Any, Any], Any]
+
+
+
+def make_trim_objective_scalarizer(
+    *,
+    target_lift_coefficient: float,
+    target_pitching_moment_coefficient: float = 0.0,
+    lift_weight: float = 1.0,
+    pitching_moment_weight: float = 1.0,
+    induced_drag_weight: float = 0.0,
+    control_effort_weight: float = 0.0,
+    control_design_indices: Sequence[int] = (),
+) -> ResultScalarizer:
+    """Build a differentiable lift/pitch trim merit function for native VLM.
+
+    Pitching moment is evaluated about the interpolated CG used by the native
+    objective. This is a soft-constraint merit function, not an exact trim
+    solve: inspect CL/CM residuals separately and supply suitable flight
+    conditions and control design variables.
+    """
+    values = {
+        "target_lift_coefficient": target_lift_coefficient,
+        "target_pitching_moment_coefficient": target_pitching_moment_coefficient,
+        "lift_weight": lift_weight,
+        "pitching_moment_weight": pitching_moment_weight,
+        "induced_drag_weight": induced_drag_weight,
+        "control_effort_weight": control_effort_weight,
+    }
+    for name, value in values.items():
+        if not np.isfinite(float(value)):
+            raise ValueError(f"{name} must be finite.")
+    for name in ("lift_weight", "pitching_moment_weight",
+                 "induced_drag_weight", "control_effort_weight"):
+        if float(values[name]) < 0.0:
+            raise ValueError(f"{name} must be non-negative.")
+    indices = tuple(control_design_indices)
+    if (any(isinstance(i, bool) or not isinstance(i, (int, np.integer)) or i < 0
+            for i in indices) or len(set(indices)) != len(indices)):
+        raise ValueError("control_design_indices must be unique non-negative integers.")
+
+    def scalarizer(results: Any, design: Any) -> Any:
+        xp = np
+        if type(results.CLift).__module__.startswith(("jax", "jaxlib")):
+            import jax.numpy as xp
+        cl_error = xp.asarray(results.CLift)[0, 0] - float(target_lift_coefficient)
+        cm_error = xp.asarray(results.CM)[0, 0] - float(target_pitching_moment_coefficient)
+        cdi = xp.asarray(results.CDrag_induced)[0, 0]
+        effort = xp.sum(xp.take(xp.asarray(design), xp.asarray(indices, dtype=int)) ** 2) if indices else xp.asarray(0.0)
+        return (
+            float(lift_weight) * cl_error**2
+            + float(pitching_moment_weight) * cm_error**2
+            + float(induced_drag_weight) * cdi
+            + float(control_effort_weight) * effort
+        )
+
+    return scalarizer
 
 
 class NativeRCAIDEVLMObjective:
@@ -44,6 +102,8 @@ class NativeRCAIDEVLMObjective:
         scalarizer: ResultScalarizer,
         aircraft_geometry: AircraftGeometry | None = None,
         reference_geometry_provider: ReferenceGeometryProvider | None = None,
+        conditions_provider: ConditionsProvider | None = None,
+        center_of_gravity_provider: CenterOfGravityProvider | None = None,
     ) -> None:
         if not callable(Data) or not callable(vlm_solver):
             raise TypeError("Data and vlm_solver must be callable.")
@@ -68,6 +128,10 @@ class NativeRCAIDEVLMObjective:
             raise TypeError(
                 "reference_geometry_provider must be callable or None."
             )
+        if conditions_provider is not None and not callable(conditions_provider):
+            raise TypeError("conditions_provider must be callable or None.")
+        if center_of_gravity_provider is not None and not callable(center_of_gravity_provider):
+            raise TypeError("center_of_gravity_provider must be callable or None.")
 
         cg_a = np.asarray(center_of_gravity_a, dtype=float)
         cg_b = np.asarray(center_of_gravity_b, dtype=float)
@@ -87,6 +151,8 @@ class NativeRCAIDEVLMObjective:
         self.scalarizer = scalarizer
         self.aircraft_geometry = aircraft_geometry
         self.reference_geometry_provider = reference_geometry_provider
+        self.conditions_provider = conditions_provider
+        self.center_of_gravity_provider = center_of_gravity_provider
 
     def _reference_geometry(self, distribution: Any, design: Any, xp: Any):
         if self.reference_geometry_provider is None:
@@ -202,10 +268,21 @@ class NativeRCAIDEVLMObjective:
         reference_area, reference_span, reference_chord = (
             self._reference_geometry(distribution, design, xp)
         )
-        center_of_gravity = (
-            (1.0 - alpha) * xp.asarray(self.center_of_gravity_a)
-            + alpha * xp.asarray(self.center_of_gravity_b)
-        )
+        if self.center_of_gravity_provider is None:
+            center_of_gravity = (
+                (1.0 - alpha) * xp.asarray(self.center_of_gravity_a)
+                + alpha * xp.asarray(self.center_of_gravity_b)
+            )
+        else:
+            center_of_gravity = xp.asarray(
+                self.center_of_gravity_provider(design, xp)
+            )
+            if center_of_gravity.shape != (3,):
+                raise ValueError(
+                    "center_of_gravity_provider must return one (x, y, z) vector."
+                )
+            if xp is np and not np.all(np.isfinite(center_of_gravity)):
+                raise ValueError("center_of_gravity_provider must return finite coordinates.")
 
         geometry = self.Data()
         geometry.reference_area = reference_area
@@ -219,8 +296,15 @@ class NativeRCAIDEVLMObjective:
         geometry.fuselages = self.Data()
         geometry.networks = []
 
+        conditions = (
+            self.conditions
+            if self.conditions_provider is None
+            else self.conditions_provider(design, xp, self.conditions)
+        )
+        if conditions is None:
+            raise ValueError("conditions_provider must return an RCAIDE conditions object.")
         return self.vlm_solver(
-            self.conditions,
+            conditions,
             self.settings,
             geometry,
             VD=distribution,
@@ -252,6 +336,8 @@ def make_native_rcaide_vlm_objective(
     Data: Any | None = None,
     vlm_solver: Callable[..., Any] | None = None,
     array_namespace: Callable[..., Any] | None = None,
+    conditions_provider: ConditionsProvider | None = None,
+    center_of_gravity_provider: CenterOfGravityProvider | None = None,
 ) -> NativeRCAIDEVLMObjective:
     """Create the native VLM objective after RCAIDE has been added to sys.path.
 
@@ -288,4 +374,71 @@ def make_native_rcaide_vlm_objective(
         scalarizer=scalarizer,
         aircraft_geometry=aircraft_geometry,
         reference_geometry_provider=reference_geometry_provider,
+        conditions_provider=conditions_provider,
+        center_of_gravity_provider=center_of_gravity_provider,
     )
+
+
+
+def make_alpha_conditions_provider(
+    Data: Any,
+    baseline_conditions: Any,
+    *,
+    design_index: int = -1,
+) -> ConditionsProvider:
+    """Build fresh RCAIDE VLM conditions with alpha read from a design vector.
+
+    Only angle of attack is design-dependent. Beta, Mach, velocity and body
+    rates are copied as static NumPy arrays. Keeping those fields host-side
+    matches the pinned VLM's static-case setup while the private activation-
+    aware solver dispatches the alpha sine/cosine kernels through JAX.
+    """
+    if not callable(Data):
+        raise TypeError("Data must be a callable RCAIDE Data constructor.")
+    if isinstance(design_index, bool) or int(design_index) != design_index:
+        raise ValueError("design_index must be an integer.")
+    try:
+        baseline_conditions.aerodynamics.angles.beta
+        baseline_conditions.freestream.mach_number
+        baseline_conditions.freestream.velocity
+        baseline_conditions.static_stability.pitch_rate
+        baseline_conditions.static_stability.roll_rate
+        baseline_conditions.static_stability.yaw_rate
+    except AttributeError as error:
+        raise ValueError(
+            "baseline_conditions must contain VLM angles, freestream and body-rate fields."
+        ) from error
+
+    def provider(design: Any, xp: Any, base: Any) -> Any:
+        vector = xp.asarray(design)
+        index = int(design_index)
+        if index < -vector.shape[0] or index >= vector.shape[0]:
+            raise ValueError("design_index is outside the supplied design vector.")
+        conditions = Data()
+        conditions.aerodynamics = Data()
+        conditions.aerodynamics.angles = Data()
+        conditions.aerodynamics.angles.alpha = xp.reshape(vector[index], (1, 1))
+        conditions.aerodynamics.angles.beta = np.array(
+            base.aerodynamics.angles.beta, dtype=float, copy=True
+        )
+        conditions.freestream = Data()
+        conditions.freestream.mach_number = np.array(
+            base.freestream.mach_number, dtype=float, copy=True
+        )
+        conditions.freestream.velocity = np.array(
+            base.freestream.velocity, dtype=float, copy=True
+        )
+        conditions.static_stability = Data()
+        for name in ("pitch_rate", "roll_rate", "yaw_rate"):
+            setattr(
+                conditions.static_stability,
+                name,
+                np.array(
+                    getattr(base.static_stability, name),
+                    dtype=float,
+                    copy=True,
+                ),
+            )
+        return conditions
+
+    return provider

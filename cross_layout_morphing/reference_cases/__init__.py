@@ -10,7 +10,23 @@ from .boeing_737_to_bwb import (
     derive_737_bwb_span_cutoffs,
 )
 
+from .control_surface_transition import (
+    ControlSurfaceMorphBasis,
+    build_737_bwb_elevator_morph_basis,
+)
+from .whole_vehicle_transition import (
+    whole_vehicle_vlm_patch_order,
+    WholeVehicleTransition, align_737_bwb_whole_vehicle,
+    build_737_bwb_whole_vehicle_transition,
+)
+
 __all__ = [
+    "ControlSurfaceMorphBasis",
+    "build_737_bwb_elevator_morph_basis",
+    "whole_vehicle_vlm_patch_order",
+    "WholeVehicleTransition",
+    "align_737_bwb_whole_vehicle",
+    "build_737_bwb_whole_vehicle_transition",
     "BwbCutoffCandidate",
     "ReferencePairMetadata",
     "build_737_bwb_reference_pair",

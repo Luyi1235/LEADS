@@ -89,3 +89,71 @@ def test_trim_rejects_non_square_residual():
             lambda controls: jnp.asarray([controls[0]]),
             jnp.asarray([0.0, 0.0]),
         )
+
+
+def test_trim_backtracking_handles_nonlinear_response_from_poor_initial_guess():
+    def nonlinear_residual(controls):
+        alpha, elevator = controls
+        return jnp.asarray([
+            alpha**2 - 1.0,
+            elevator + 0.25 * alpha - 0.5,
+        ])
+
+    result = solve_trim(
+        nonlinear_residual,
+        jnp.asarray([0.1, 4.0]),
+        max_iterations=100,
+        tolerance=1.0e-10,
+        damping=1.0e-8,
+        maximum_step_norm=0.5,
+    )
+    assert bool(result.converged)
+    np.testing.assert_allclose(
+        np.asarray(result.controls),
+        np.asarray([1.0, 0.25]),
+        rtol=1.0e-8,
+        atol=1.0e-9,
+    )
+
+
+def test_neutral_point_and_static_margin_reference_cg_are_consistent():
+    from cross_layout_morphing.trim import (
+        center_of_gravity_x_for_static_margin,
+        estimate_neutral_point_x,
+    )
+
+    neutral_point = estimate_neutral_point_x(
+        center_of_gravity_x=27.0,
+        reference_chord=6.12,
+        lift_curve_slope=5.2,
+        pitching_moment_slope=8.8,
+    )
+    np.testing.assert_allclose(neutral_point, 16.643076923076922)
+    target_cg = center_of_gravity_x_for_static_margin(
+        neutral_point,
+        mean_aerodynamic_chord=20.06,
+        static_margin_fraction=0.05,
+    )
+    np.testing.assert_allclose(target_cg, neutral_point - 1.003)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"center_of_gravity_x": 0.0, "reference_chord": 0.0, "lift_curve_slope": 1.0, "pitching_moment_slope": 0.0},
+        {"center_of_gravity_x": 0.0, "reference_chord": 1.0, "lift_curve_slope": 0.0, "pitching_moment_slope": 0.0},
+        {"center_of_gravity_x": np.nan, "reference_chord": 1.0, "lift_curve_slope": 1.0, "pitching_moment_slope": 0.0},
+    ],
+)
+def test_neutral_point_estimator_rejects_invalid_inputs(kwargs):
+    from cross_layout_morphing.trim import estimate_neutral_point_x
+
+    with pytest.raises(ValueError):
+        estimate_neutral_point_x(**kwargs)
+
+
+def test_static_margin_cg_helper_rejects_invalid_margin():
+    from cross_layout_morphing.trim import center_of_gravity_x_for_static_margin
+
+    with pytest.raises(ValueError, match="static_margin_fraction"):
+        center_of_gravity_x_for_static_margin(10.0, 4.0, 1.0)

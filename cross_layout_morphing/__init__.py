@@ -54,11 +54,25 @@ from .geometry.tangents import (
     assert_aircraft_seam_tangents_compatible,
     compare_patch_seam_tangents,
 )
+from .geometry.topology import (
+    PatchLifecycle,
+    TopologyMorphState,
+    TopologyTransition,
+    assert_topology_transition_compatible,
+    patch_activation_weights,
+    topology_aware_morph_aircraft_points,
+)
 from .optimization import (
     MorphOptimizationProblem,
     MorphOptimizationResult,
 )
-from .trim import TrimResult, solve_trim
+from .trim import (
+    NativeVLMTrimEvaluation,
+    NativeVLMTrimProblem,
+    NativeVLMTrimSolution,
+    TrimResult,
+    solve_trim,
+)
 from .geometry.sections import (
     SectionedSurface,
     assert_compatible_surfaces,
@@ -75,12 +89,18 @@ __all__ = [
     "AircraftGeometry",
     "AircraftIntersectionReport",
     "PatchCorrespondence",
+    "PatchLifecycle",
     "PatchSeam",
     "PatchSource",
     "SectionedSurface",
     "SurfacePatch",
+    "TopologyMorphState",
+    "TopologyTransition",
     "TriangleIntersection",
     "TrimResult",
+    "NativeVLMTrimEvaluation",
+    "NativeVLMTrimProblem",
+    "NativeVLMTrimSolution",
     "SeamCorrectionMetrics",
     "SeamTangentProjectionMetrics",
     "SeamQualityMetrics",
@@ -97,7 +117,7 @@ __all__ = [
     "assert_aircraft_seam_tangents_compatible",
     "assert_compatible_aircraft_geometries",
     "assert_compatible_surfaces",
-    "assert_surface_quality",
+    "assert_topology_transition_compatible",
     "build_corresponding_aircraft_pair",
     "compare_patch_seam",
     "compare_patch_seam_tangents",
@@ -112,6 +132,7 @@ __all__ = [
     "morph_section_points",
     "morph_surfaces",
     "partition_sectioned_surface",
+    "patch_activation_weights",
     "resample_aircraft_geometry",
     "resample_sectioned_surface",
     "slice_sectioned_surface",
@@ -122,6 +143,7 @@ __all__ = [
     "surface_quality_metrics",
     "seam_tangent_penalty",
     "seam_tangent_projection_metrics",
+    "topology_aware_morph_aircraft_points",
     "uniform_parameter_grid",
     "validate_morph_parameter",
     "solve_trim",

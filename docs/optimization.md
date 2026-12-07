@@ -225,3 +225,119 @@ conditions, and solver settings; it is not a whole-aircraft Mission analysis.
 The present geometry and intersection screens operate on VLM camber surfaces.
 They do not certify full-thickness OML continuity, watertightness, structural
 integrity, or whole-aircraft collision freedom.
+
+
+## Alpha-dependent shape-mode providers
+
+MorphOptimizationProblem also accepts shape_mode_provider(alpha, xp) together
+with n_shape_modes. The provider returns one basis array per patch with shape
+(n_modes, n_span, n_curve, 3). This supports control-surface modes whose
+location changes between layouts, for example a 737 horizontal-tail elevator
+mode transitioning into a BWB main-wing elevon mode. The returned basis is
+interpolated in the same alpha coordinate as the aircraft geometry and remains
+differentiable under JAX. Static shape_modes and a dynamic provider are
+mutually exclusive.
+
+
+## 737 elevator to BWB elevon control mode
+
+The reference_cases control_surface_transition module can build a control-mode
+basis directly from the pinned RCAIDE geometry importer. It perturbs the 737
+horizontal-stabilizer elevator and BWB main-wing elevator by +/- a small angle,
+imports both endpoint vehicles, and central-differences the resulting canonical
+patch coordinates. The returned ControlSurfaceMorphBasis is callable as an
+alpha-dependent shape_mode_provider and supplies metres-per-radian basis
+arrays to MorphOptimizationProblem.
+
+This is a local linearization around the current control deflections. It is
+appropriate for small-angle gradient/trim development, not a replacement for
+RCAIDE's exact finite-angle hinge kinematics at large deflections. Rebuild the
+basis if the baseline control command, control-surface geometry or VLM grid
+changes.
+
+
+## Lift and pitch trim merit function
+
+`make_trim_objective_scalarizer` builds a differentiable merit function for
+the native RCAIDE VLM result:
+
+    J_trim = w_L (CL - CL_target)^2
+           + w_M (CM_cg - CM_target)^2
+           + w_D CDi
+           + w_u ||u||^2
+
+The moment coefficient is the native VLM pitching moment about the
+interpolated center of gravity supplied to the adapter. The optional control
+indices select entries in the optimizer design vector (for example, the
+elevator/elevon mode coefficient) for effort regularization.
+
+This is a soft-constraint objective, not a simultaneous equation trim solver.
+A production trim study must vary flight angle of attack and control
+commands, report the unweighted CL and CM residuals, enforce operational
+limits, and verify the solution with the independent native RCAIDE analysis.
+The layout fraction remains design index 0; when enabled, flight alpha is a
+separate radian-valued design variable at index 1.
+
+
+## Independent flight angle of attack
+
+For a direct bounded optimization that varies flight angle of attack together
+with layout and shape, set `flight_alpha_bounds`. The optimizer design vector
+then has the stable ordering:
+
+    [layout_fraction, flight_alpha_rad, shape_mode_0, ..., shape_mode_n]
+
+Without `flight_alpha_bounds`, the legacy ordering
+`[layout_fraction, shape_mode_0, ...]` is unchanged. Flight angle is in
+radians; it does not alter the geometry interpolation or the control-mode
+basis interpolation, both of which continue to use `layout_fraction`.
+
+For the native VLM adapter, construct fresh conditions from the flight-alpha
+slot before creating the native objective:
+
+```python
+from cross_layout_morphing.adapters import (
+    make_alpha_conditions_provider,
+    make_native_rcaide_vlm_objective,
+)
+
+conditions_provider = make_alpha_conditions_provider(
+    RCAIDEData,
+    baseline_conditions,
+    design_index=1,
+)
+native_aero_objective = make_native_rcaide_vlm_objective(
+    patch_ids=aircraft_737.patch_ids,
+    center_of_gravity_a=cg_737,
+    center_of_gravity_b=cg_bwb,
+    conditions=baseline_conditions,
+    conditions_provider=conditions_provider,
+    settings=settings,
+    scalarizer=trim_scalarizer,
+)
+
+problem = MorphOptimizationProblem(
+    aircraft_737,
+    aircraft_bwb,
+    native_aero_objective,
+    shape_mode_provider=control_surface_basis,
+    n_shape_modes=1,
+    flight_alpha_bounds=(np.deg2rad(-2.0), np.deg2rad(14.0)),
+    initial_flight_alpha=np.deg2rad(3.0),
+    coefficient_bounds=(-np.deg2rad(25.0), np.deg2rad(25.0)),
+)
+assert problem.flight_alpha_index == 1
+```
+
+The adapter reads layout fraction from design index 0 for CG/reference
+interpolation; the conditions provider reads the independent flight-alpha
+index. Shape-mode coefficients begin at index 2 when flight alpha is enabled.
+This avoids accidentally using the layout fraction as angle of attack.
+
+`NativeVLMTrimProblem` remains the preferred route when solving the two
+longitudinal equilibrium equations explicitly. Its implicit root solve owns
+the [flight alpha, elevator/elevon command] unknowns and forwards the solved
+flight alpha through the optional flight-alpha slot in `MorphOptimizationProblem`
+so the shape-mode coefficient offset remains consistent. Do not optimize a
+second flight-alpha variable in an outer objective while using this implicit
+trim layer.

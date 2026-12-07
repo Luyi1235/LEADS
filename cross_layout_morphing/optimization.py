@@ -68,10 +68,13 @@ class MorphOptimizationResult:
 class MorphOptimizationProblem:
     """Compose morph parameters, shape modes, VLM fields, and objective terms.
 
-    The design vector is [alpha, c_0, ..., c_(n_modes-1)]. Alpha is the
-    cross-layout interpolation fraction. Each shape-mode coefficient scales
-    a caller-supplied displacement basis in metres. The basis has one array
-    per patch with shape (n_modes, n_span, n_curve, 3).
+    The design vector is [layout_fraction, c_0, ...] by default. When
+    flight_alpha_bounds is supplied it becomes
+    [layout_fraction, flight_alpha, c_0, ...]. Flight angle of attack is in
+    radians and is independent of the layout interpolation fraction.
+    Each shape-mode coefficient scales a caller-supplied displacement basis
+    in metres. The basis has one array per patch with shape
+    (n_modes, n_span, n_curve, 3).
 
     aerodynamic_objective receives (vlm_distribution, design_vector) and
     must return one scalar using the supplied array namespace. It may be a
@@ -91,8 +94,12 @@ class MorphOptimizationProblem:
         patch_order: Sequence[str] | None = None,
         seam_scale_provider: Callable[[Any, Any], Mapping[str, tuple[Any, Any]]] | None = None,
         shape_modes: Mapping[str, Any] | None = None,
+        shape_mode_provider: Callable[[Any, Any], Mapping[str, Any]] | None = None,
+        n_shape_modes: int | None = None,
         initial_alpha: float = 0.5,
         alpha_bounds: tuple[float, float] = (0.0, 1.0),
+        flight_alpha_bounds: tuple[float, float] | None = None,
+        initial_flight_alpha: float = 0.0,
         coefficient_bounds: tuple[Any, Any] = (-1.0, 1.0),
         mode_regularization_weights: Any = 1.0,
         n_cases: int = 1,
@@ -139,6 +146,26 @@ class MorphOptimizationProblem:
         if not np.isfinite(initial_alpha) or not alpha_lower <= initial_alpha <= alpha_upper:
             raise ValueError("initial_alpha must lie within alpha_bounds.")
 
+        if flight_alpha_bounds is None:
+            flight_alpha_limits = None
+            flight_alpha_value = float(initial_flight_alpha)
+            if not np.isfinite(flight_alpha_value):
+                raise ValueError("initial_flight_alpha must be finite.")
+        else:
+            if not isinstance(flight_alpha_bounds, (tuple, list)) or len(flight_alpha_bounds) != 2:
+                raise ValueError("flight_alpha_bounds must be a (lower, upper) pair in radians.")
+            flight_lower, flight_upper = map(float, flight_alpha_bounds)
+            if (
+                not np.isfinite(flight_lower)
+                or not np.isfinite(flight_upper)
+                or flight_lower >= flight_upper
+            ):
+                raise ValueError("flight_alpha_bounds must be finite and satisfy lower < upper.")
+            flight_alpha_value = float(initial_flight_alpha)
+            if not np.isfinite(flight_alpha_value) or not flight_lower <= flight_alpha_value <= flight_upper:
+                raise ValueError("initial_flight_alpha must lie within flight_alpha_bounds.")
+            flight_alpha_limits = (flight_lower, flight_upper)
+
         if seams is not None and not isinstance(seams, Mapping):
             raise TypeError("seams must be a mapping or None.")
         seam_map = {} if seams is None else dict(seams)
@@ -152,37 +179,54 @@ class MorphOptimizationProblem:
         if seam_scale_provider is not None and not callable(seam_scale_provider):
             raise TypeError("seam_scale_provider must be callable or None.")
 
-        if shape_modes is None:
-            basis = {
-                patch_id: np.zeros(
-                    (0,) + aircraft_a.patches[patch_id].surface.points.shape,
-                    dtype=float,
-                )
-                for patch_id in aircraft_a.patch_ids
-            }
-            n_modes = 0
-        else:
-            if not isinstance(shape_modes, Mapping):
-                raise TypeError("shape_modes must map every patch ID to a basis array.")
-            if set(shape_modes) != set(aircraft_a.patch_ids):
-                raise ValueError("shape_modes must contain exactly one basis per patch.")
+        if shape_mode_provider is not None:
+            if not callable(shape_mode_provider):
+                raise TypeError("shape_mode_provider must be callable or None.")
+            if shape_modes is not None:
+                raise ValueError("Use shape_modes or shape_mode_provider, not both.")
+            if (
+                isinstance(n_shape_modes, bool)
+                or n_shape_modes is None
+                or int(n_shape_modes) != n_shape_modes
+                or n_shape_modes < 1
+            ):
+                raise ValueError("n_shape_modes must be a positive integer with a dynamic provider.")
             basis = {}
-            mode_counts = set()
-            for patch_id in aircraft_a.patch_ids:
-                values = np.asarray(shape_modes[patch_id], dtype=float)
-                expected_tail = aircraft_a.patches[patch_id].surface.points.shape
-                if values.ndim != 4 or values.shape[1:] != expected_tail:
-                    raise ValueError(
-                        f"Shape modes for {patch_id!r} must have shape "
-                        f"(n_modes, {expected_tail[0]}, {expected_tail[1]}, 3)."
+            n_modes = int(n_shape_modes)
+        else:
+            if n_shape_modes is not None:
+                raise ValueError("n_shape_modes is only valid with shape_mode_provider.")
+            if shape_modes is None:
+                basis = {
+                    patch_id: np.zeros(
+                        (0,) + aircraft_a.patches[patch_id].surface.points.shape,
+                        dtype=float,
                     )
-                if not np.all(np.isfinite(values)):
-                    raise ValueError(f"Shape modes for {patch_id!r} must be finite.")
-                mode_counts.add(values.shape[0])
-                basis[patch_id] = np.array(values, copy=True)
-            if len(mode_counts) != 1:
-                raise ValueError("Every patch must use the same number of shape modes.")
-            n_modes = mode_counts.pop()
+                    for patch_id in aircraft_a.patch_ids
+                }
+                n_modes = 0
+            else:
+                if not isinstance(shape_modes, Mapping):
+                    raise TypeError("shape_modes must map every patch ID to a basis array.")
+                if set(shape_modes) != set(aircraft_a.patch_ids):
+                    raise ValueError("shape_modes must contain exactly one basis per patch.")
+                basis = {}
+                mode_counts = set()
+                for patch_id in aircraft_a.patch_ids:
+                    values = np.asarray(shape_modes[patch_id], dtype=float)
+                    expected_tail = aircraft_a.patches[patch_id].surface.points.shape
+                    if values.ndim != 4 or values.shape[1:] != expected_tail:
+                        raise ValueError(
+                            f"Shape modes for {patch_id!r} must have shape "
+                            f"(n_modes, {expected_tail[0]}, {expected_tail[1]}, 3)."
+                        )
+                    if not np.all(np.isfinite(values)):
+                        raise ValueError(f"Shape modes for {patch_id!r} must be finite.")
+                    mode_counts.add(values.shape[0])
+                    basis[patch_id] = np.array(values, copy=True)
+                if len(mode_counts) != 1:
+                    raise ValueError("Every patch must use the same number of shape modes.")
+                n_modes = mode_counts.pop()
 
         if not isinstance(coefficient_bounds, (tuple, list)) or len(coefficient_bounds) != 2:
             raise ValueError("coefficient_bounds must be a (lower, upper) pair.")
@@ -207,7 +251,11 @@ class MorphOptimizationProblem:
         self.seams = seam_map
         self.seam_scale_provider = seam_scale_provider
         self.shape_modes = basis
+        self.shape_mode_provider = shape_mode_provider
         self.n_modes = n_modes
+        self.flight_alpha_bounds = flight_alpha_limits
+        self.flight_alpha_index = 1 if flight_alpha_limits is not None else None
+        self.shape_coefficient_start = 2 if flight_alpha_limits is not None else 1
         self.n_cases = int(n_cases)
         self.length_scale = scale
         self.enforce_c0 = bool(enforce_c0)
@@ -221,16 +269,40 @@ class MorphOptimizationProblem:
             shape_regularization_weight, "shape_regularization_weight"
         )
         self.mode_regularization_weights = regularization
-        self.lower_bounds = np.concatenate(([alpha_lower], coefficient_lower))
-        self.upper_bounds = np.concatenate(([alpha_upper], coefficient_upper))
+        flight_lower_values = (
+            np.asarray([], dtype=float)
+            if flight_alpha_limits is None
+            else np.asarray([flight_alpha_limits[0]], dtype=float)
+        )
+        flight_upper_values = (
+            np.asarray([], dtype=float)
+            if flight_alpha_limits is None
+            else np.asarray([flight_alpha_limits[1]], dtype=float)
+        )
+        flight_initial_values = (
+            np.asarray([], dtype=float)
+            if flight_alpha_limits is None
+            else np.asarray([flight_alpha_value], dtype=float)
+        )
+        self.lower_bounds = np.concatenate(
+            ([alpha_lower], flight_lower_values, coefficient_lower)
+        )
+        self.upper_bounds = np.concatenate(
+            ([alpha_upper], flight_upper_values, coefficient_upper)
+        )
         self.initial_design = np.concatenate(
-            ([float(initial_alpha)], np.zeros(n_modes, dtype=float))
+            ([float(initial_alpha)], flight_initial_values, np.zeros(n_modes, dtype=float))
         )
 
     @property
     def design_size(self) -> int:
         """Number of scalar design variables."""
-        return 1 + self.n_modes
+        return self.shape_coefficient_start + self.n_modes
+
+    @property
+    def has_flight_alpha(self) -> bool:
+        """Whether flight angle of attack is an independent design variable."""
+        return self.flight_alpha_index is not None
 
     def geometry_points(self, design: Any, *, xp: Any) -> tuple[dict[str, Any], dict[str, Any]]:
         """Return final patch point arrays and the pre-projection arrays."""
@@ -240,19 +312,33 @@ class MorphOptimizationProblem:
                 f"design must have shape ({self.design_size},); received {vector.shape}."
             )
         alpha = vector[0]
-        coefficients = vector[1:]
+        coefficients = vector[self.shape_coefficient_start:]
         raw = morph_aircraft_points(
             self.aircraft_a, self.aircraft_b, alpha, xp=xp
         )
         if self.n_modes:
-            raw = {
-                patch_id: raw[patch_id] + xp.tensordot(
-                    coefficients,
-                    xp.asarray(self.shape_modes[patch_id]),
-                    axes=((0,), (0,)),
+            mode_basis = (
+                self.shape_mode_provider(alpha, xp)
+                if self.shape_mode_provider is not None
+                else self.shape_modes
+            )
+            if not isinstance(mode_basis, Mapping) or set(mode_basis) != set(self.aircraft_a.patch_ids):
+                raise ValueError("The shape-mode provider must return one basis for every patch.")
+            updated = {}
+            for patch_id in self.aircraft_a.patch_ids:
+                values = xp.asarray(mode_basis[patch_id])
+                expected = (self.n_modes,) + self.aircraft_a.patches[patch_id].surface.points.shape
+                if values.shape != expected:
+                    raise ValueError(
+                        f"Dynamic shape modes for {patch_id!r} must have shape {expected}; "
+                        f"received {values.shape}."
+                    )
+                if xp is np and not np.all(np.isfinite(values)):
+                    raise ValueError(f"Dynamic shape modes for {patch_id!r} must be finite.")
+                updated[patch_id] = raw[patch_id] + xp.tensordot(
+                    coefficients, values, axes=((0,), (0,))
                 )
-                for patch_id in self.aircraft_a.patch_ids
-            }
+            raw = updated
 
         transverse_scales = (
             self.seam_scale_provider(alpha, xp)
@@ -315,7 +401,7 @@ class MorphOptimizationProblem:
             xp.sum((final_points[key] - raw_points[key]) ** 2)
             for key in self.aircraft_a.patch_ids
         ) / (point_count * self.length_scale * self.length_scale)
-        coefficients = vector[1:]
+        coefficients = vector[self.shape_coefficient_start:]
         shape_regularization = (
             xp.sum(
                 xp.asarray(self.mode_regularization_weights)

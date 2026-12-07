@@ -62,3 +62,39 @@ must retain their own control-effectiveness maps; a nonexistent BWB horizontal
 tail must not be fabricated to force identical topology. Then validate trim
 residuals, control deflection limits, and implicit gradients against finite
 differences before adding Mission constraints.
+
+
+## Native RCAIDE VLM integration
+
+`NativeVLMTrimProblem` connects the implicit root solver to the complete
+sectioned vehicle lattice and `NativeRCAIDEVLMObjective`. Its two controls
+are flight angle of attack and one longitudinal control-mode coefficient;
+its residuals are
+
+```
+CLift - W / (q_inf * S_ref) = 0
+CM(CG) = 0
+```
+
+The target lift coefficient can also be supplied directly for prescribed-load
+studies. The reference-case control mode maps the 737 horizontal-tail elevator
+to the BWB main-wing elevator/elevon. The control coefficient is in radians
+when using the RCAIDE-generated metre-per-radian basis.
+
+Use `make_alpha_conditions_provider(Data, baseline_conditions)` when building
+the native VLM objective. It inserts the flight angle from the final design
+entry and creates fresh conditions for each evaluation. Static Mach, beta,
+velocity and body rates remain NumPy arrays. The activation-aware VLM wrapper
+uses a private function namespace to dispatch the solver's alpha sine/cosine
+and related elementwise kernels through JAX, without modifying RCAIDE globals.
+
+`NativeVLMTrimProblem.solve(morph_fraction, initial_controls)` returns the
+implicit-root `TrimResult`; `evaluate_trimmed` also returns CLift, target CL,
+CM and CDi. `trimmed_induced_drag` exposes CDi after trim and can be
+differentiated with respect to the morph fraction through JAX custom_root.
+
+The root solver does not impose control limits itself. Map unconstrained
+controls through a smooth bounded parameterization (for example tanh) before
+passing them to the residual. Validate convergence and control-limit margins
+for every layout. This is a subsonic VLM trim model, not a full mission or
+propulsion trim analysis.

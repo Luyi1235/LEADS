@@ -496,4 +496,5 @@ def sectioned_aircraft_to_vlm_distribution(
         for patch_id in patch_ids
     )
     distribution["counter"] = len(component_order)
+    distribution["patch_ids"] = tuple(patch_ids)
     return distribution
