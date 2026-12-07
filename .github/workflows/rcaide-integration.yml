@@ -122,6 +122,13 @@ jobs:
           python scripts/validate_737_bwb_control_surface_morph.py \
             | tee validation-results/737-bwb-control-surface-morph.json
 
+      - name: Validate implicit native VLM trim and cross-layout gradient
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_737_bwb_native_vlm_trim.py \
+            | tee validation-results/737-bwb-native-vlm-trim.json
+
       - name: Validate deflected 737 horizontal-tail elevator geometry
         shell: bash
         run: |
