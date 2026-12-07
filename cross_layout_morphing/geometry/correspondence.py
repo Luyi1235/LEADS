@@ -71,6 +71,7 @@ class PatchCorrespondence:
     n_span: int
     n_curve: int
     parent_id: str | None = None
+    vortex_lift: bool | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.patch_id, str) or not self.patch_id.strip():
@@ -94,6 +95,8 @@ class PatchCorrespondence:
                 raise ValueError("parent_id must be None or a non-empty string.")
             if self.parent_id == self.patch_id:
                 raise ValueError("A canonical patch cannot be its own parent.")
+        if self.vortex_lift is not None and not isinstance(self.vortex_lift, bool):
+            raise TypeError("vortex_lift must be None or a boolean.")
 
 
 def _select_and_resample(
@@ -181,15 +184,28 @@ def build_corresponding_aircraft_pair(
                 "from aircraft_b."
             )
 
+        source_patch_a = aircraft_a.patches[correspondence.source_a.patch_id]
+        source_patch_b = aircraft_b.patches[correspondence.source_b.patch_id]
+        if correspondence.vortex_lift is None:
+            if source_patch_a.vortex_lift != source_patch_b.vortex_lift:
+                raise ValueError(
+                    f"Patch {canonical_id!r} maps source patches with different "
+                    "vortex_lift settings; specify PatchCorrespondence.vortex_lift "
+                    "explicitly to choose the canonical aerodynamic model."
+                )
+            canonical_vortex_lift = source_patch_a.vortex_lift
+        else:
+            canonical_vortex_lift = correspondence.vortex_lift
+
         surface_a = _select_and_resample(
-            aircraft_a.patches[correspondence.source_a.patch_id].surface,
+            source_patch_a.surface,
             correspondence.source_a,
             n_span=int(correspondence.n_span),
             n_curve=int(correspondence.n_curve),
             name=f"{canonical_id}_layout_a",
         )
         surface_b = _select_and_resample(
-            aircraft_b.patches[correspondence.source_b.patch_id].surface,
+            source_patch_b.surface,
             correspondence.source_b,
             n_span=int(correspondence.n_span),
             n_curve=int(correspondence.n_curve),
@@ -201,12 +217,16 @@ def build_corresponding_aircraft_pair(
             role=correspondence.role,
             surface=surface_a,
             parent_id=correspondence.parent_id,
+            component_id=canonical_id,
+            vortex_lift=canonical_vortex_lift,
         )
         patches_b[canonical_id] = SurfacePatch(
             patch_id=canonical_id,
             role=correspondence.role,
             surface=surface_b,
             parent_id=correspondence.parent_id,
+            component_id=canonical_id,
+            vortex_lift=canonical_vortex_lift,
         )
 
     aligned_a = AircraftGeometry(
