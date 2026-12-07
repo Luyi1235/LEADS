@@ -60,10 +60,12 @@ def test_control_basis_records_composite_bwb_elevon_surface_mapping():
         target_modes={"wing": values},
         target_control_surface_tags=("elevator", "flap", "aileron"),
         target_elevon_tags=("flap", "aileron"),
+        target_control_sign=-1.0,
         control_surface_tag="elevator+aileron",
     )
     assert basis.target_control_surface_tags == ("elevator", "flap", "aileron")
     assert basis.target_elevon_tags == ("flap", "aileron")
+    assert basis.target_control_sign == -1.0
     with pytest.raises(ValueError, match="unique non-empty"):
         ControlSurfaceMorphBasis(
             source_modes={"wing": values},

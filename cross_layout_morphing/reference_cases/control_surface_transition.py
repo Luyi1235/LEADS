@@ -124,6 +124,7 @@ class ControlSurfaceMorphBasis:
     control_surface_tag: str = "elevator"
     target_control_surface_tags: tuple[str, ...] = ("elevator",)
     target_elevon_tags: tuple[str, ...] = ()
+    target_control_sign: float = 1.0
 
     def __post_init__(self) -> None:
         if not isinstance(self.source_modes, Mapping) or not isinstance(self.target_modes, Mapping):
@@ -169,8 +170,12 @@ class ControlSurfaceMorphBasis:
         elevon_tags = tuple(self.target_elevon_tags)
         if any(tag not in target_tags for tag in elevon_tags):
             raise ValueError("target_elevon_tags must be a subset of target_control_surface_tags.")
+        control_sign = float(self.target_control_sign)
+        if control_sign not in (-1.0, 1.0):
+            raise ValueError("target_control_sign must be either -1.0 or +1.0.")
         object.__setattr__(self, "target_control_surface_tags", target_tags)
         object.__setattr__(self, "target_elevon_tags", elevon_tags)
+        object.__setattr__(self, "target_control_sign", control_sign)
 
     @property
     def patch_ids(self) -> tuple[str, ...]:
@@ -201,6 +206,7 @@ def build_737_bwb_elevator_morph_basis(
     control_surface_tag: str = "elevator",
     target_control_surface_tags: Sequence[str] | None = None,
     target_elevon_tags: Sequence[str] = (),
+    target_control_sign: float = 1.0,
     perturbation_degrees: float = 1.0,
     n_spanwise_panels: int = 8,
     n_chordwise_panels: int = 4,
@@ -249,6 +255,9 @@ def build_737_bwb_elevator_morph_basis(
         or any(tag not in target_tags for tag in elevon_tags)
     ):
         raise ValueError("target_elevon_tags must be a unique subset of target_control_surface_tags.")
+    target_sign = float(target_control_sign)
+    if target_sign not in (-1.0, 1.0):
+        raise ValueError("target_control_sign must be either -1.0 or +1.0.")
     source_control = _find_tag(
         _find_tag(vehicle_737.wings, source_wing_tag, "737 wing").control_surfaces,
         control_surface_tag, "737 control surface",
@@ -286,7 +295,7 @@ def build_737_bwb_elevator_morph_basis(
         for target_tag in target_tags:
             _set_control_deflection(
                 vehicle_b, target_wing_tag, target_tag,
-                target_baselines[target_tag] + sign * delta,
+                target_baselines[target_tag] + sign * target_sign * delta,
             )
         pairs[suffix] = _import_pair(
             vehicle_a, vehicle_b, n_spanwise_panels,
@@ -319,6 +328,7 @@ def build_737_bwb_elevator_morph_basis(
         control_surface_tag="+".join(target_tags),
         target_control_surface_tags=target_tags,
         target_elevon_tags=elevon_tags,
+        target_control_sign=target_sign,
     )
 
 

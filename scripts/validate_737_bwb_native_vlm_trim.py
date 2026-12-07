@@ -91,6 +91,7 @@ def main():
         control_surface_tag="elevator",
         target_control_surface_tags=("elevator", "flap", "aileron"),
         target_elevon_tags=("flap", "aileron"),
+        target_control_sign=-1.0,
         perturbation_degrees=1.0,
         n_spanwise_panels=n_spanwise,
         n_chordwise_panels=n_chordwise,
