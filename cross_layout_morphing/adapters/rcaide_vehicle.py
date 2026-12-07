@@ -26,6 +26,28 @@ def _component_tag(component: Any, component_kind: str) -> str:
     return tag
 
 
+def rcaide_vehicle_vlm_patch_order(vehicle: Any) -> tuple[str, ...]:
+    """Return patch IDs in RCAIDE's native wing-then-fuselage assembly order."""
+    order: list[str] = []
+    for wing in getattr(vehicle, "wings", ()):
+        tag = _component_tag(wing, "wing")
+        sides = ("positive", "negative") if bool(
+            getattr(wing, "xz_plane_symmetric", False)
+        ) else ("positive",)
+        order.extend(f"wing:{tag}:{side}" for side in sides)
+    for fuselage in getattr(vehicle, "fuselages", ()):
+        tag = _component_tag(fuselage, "fuselage")
+        order.extend(
+            f"fuselage:{tag}:{side}"
+            for side in ("positive", "negative")
+        )
+    if not order:
+        raise ValueError("The RCAIDE vehicle contains no VLM lifting surfaces.")
+    if len(set(order)) != len(order):
+        raise ValueError("The RCAIDE vehicle contains duplicate VLM component tags.")
+    return tuple(order)
+
+
 def rcaide_vehicle_to_vlm_geometry(
     vehicle: Any,
     n_spanwise_panels: int,
