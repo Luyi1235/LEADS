@@ -176,6 +176,19 @@ def strip_activation_from_panel_weights(
     return result
 
 
+
+class _NumpyAbsDispatch:
+    """Keep NumPy's static helpers while dispatching abs for traced SPC arrays."""
+
+    def __init__(self, abs_function):
+        self._abs_function = abs_function
+
+    def __getattr__(self, name: str):
+        if name == "abs":
+            return self._abs_function
+        return getattr(np, name)
+
+
 def make_activation_aware_vlm_solver(native_vlm_solver: Callable[..., Any]):
     """Wrap RCAIDE VLM using a private function-global namespace, not monkey-patching."""
     if not callable(native_vlm_solver) or not isinstance(native_vlm_solver, FunctionType):
@@ -208,6 +221,15 @@ def make_activation_aware_vlm_solver(native_vlm_solver: Callable[..., Any]):
             active_distribution["exposed_leading_edge_flag"] = flag_values * scale
 
         namespace_globals = dict(native_vlm_solver.__globals__)
+        original_numpy = namespace_globals.get("np", np)
+        activation_namespace = _namespace(activation, None)
+        namespace_globals["np"] = _NumpyAbsDispatch(activation_namespace.abs)
+        original_array_namespace = namespace_globals.get("array_namespace")
+        if original_array_namespace is not None:
+            def dispatched_array_namespace(*values):
+                detected = original_array_namespace(*values)
+                return namespace_globals["np"] if detected is original_numpy else detected
+            namespace_globals["array_namespace"] = dispatched_array_namespace
         original_induced_velocity = namespace_globals["compute_wing_induced_velocity"]
         original_rhs_builder = namespace_globals["compute_RHS_matrix"]
 
