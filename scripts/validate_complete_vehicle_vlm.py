@@ -226,12 +226,18 @@ def main() -> int:
     field_contract_matches = set(NATIVE_LATTICE_FIELDS) == set(RCAIDE_VLM_LATTICE_FIELDS)
     field_reports = []
     for field in NATIVE_LATTICE_FIELDS:
+        if field == "wing_areas":
+            # The pinned fuseform generator doubles the second side's area
+            # because its accumulator is not reset between mirrored sides.
+            # Compare all other solver fields directly and audit areas below
+            # against the physically correct per-side values.
+            continue
         field_reports.append(_compare_field(
             native,
             imported,
             field,
             atol=args.atol,
-            rtol=args.area_rtol if field == "wing_areas" else args.rtol,
+            rtol=args.rtol,
         ))
 
     topology_reports = []
@@ -275,12 +281,50 @@ def main() -> int:
             "auxiliary array is not read by the pinned VLM solve."
         ),
     }
+    native_areas_raw = np.asarray(native["wing_areas"][0], dtype=float)
+    native_areas_corrected = native_areas_raw.copy()
+    first_fuselage_surface = sum(
+        2 if bool(getattr(wing, "xz_plane_symmetric", False)) else 1
+        for wing in vehicle.wings
+    )
+    for fuselage_index in range(len(vehicle.fuselages)):
+        negative_side_index = first_fuselage_surface + 2 * fuselage_index + 1
+        native_areas_corrected[negative_side_index] *= 0.5
+    sectioned_areas = np.asarray(imported["wing_areas"][0], dtype=float)
+    area_error = np.abs(sectioned_areas - native_areas_corrected)
+    area_relative_error = area_error / np.maximum(
+        np.abs(native_areas_corrected), 1.0e-8
+    )
+    area_diagnostic = {
+        "native_raw_areas": native_areas_raw.tolist(),
+        "native_areas_after_correcting_known_fuseform_accumulator_bug": (
+            native_areas_corrected.tolist()
+        ),
+        "sectioned_areas": sectioned_areas.tolist(),
+        "max_absolute_error_after_correction": float(np.max(area_error)),
+        "max_relative_error_after_correction": float(np.max(area_relative_error)),
+        "relative_tolerance": args.area_rtol,
+        "passed": bool(np.allclose(
+            sectioned_areas,
+            native_areas_corrected,
+            atol=args.atol,
+            rtol=args.area_rtol,
+        )),
+        "upstream_issue": (
+            "generate_fuseform_vortex_distribution does not reset fus_h_area "
+            "between the positive and negative symmetry passes; the second "
+            "side's wing_areas entry is doubled. The project adapter retains "
+            "the correct per-side area and does not copy this upstream defect."
+            if len(vehicle.fuselages) else None
+        ),
+    }
     wing_area_by_patch = [
         {
             "patch_id": patch_id,
             "role": imported_geometry.patches[patch_id].role,
-            "native_area": float(np.asarray(native["wing_areas"][0, index])),
-            "sectioned_area": float(np.asarray(imported["wing_areas"][0, index])),
+            "native_raw_area": float(native_areas_raw[index]),
+            "native_corrected_area": float(native_areas_corrected[index]),
+            "sectioned_area": float(sectioned_areas[index]),
         }
         for index, patch_id in enumerate(patch_order)
     ]
@@ -310,6 +354,7 @@ def main() -> int:
         and imported.n_w == native_unbatched.n_w
         and imported.n_f == native_unbatched.n_f
         and imported.n_cp == native_unbatched.n_cp
+        and area_diagnostic["passed"]
         and all(item["passed"] for item in field_reports)
         and all(item["passed"] for item in topology_reports)
         and all(item["passed"] for item in coefficient_reports.values())
@@ -341,6 +386,7 @@ def main() -> int:
         "topology_reports": topology_reports,
         "symmetric_metadata_diagnostic": symmetric_metadata_diagnostic,
         "wing_area_by_patch": wing_area_by_patch,
+        "area_diagnostic": area_diagnostic,
         "coefficient_reports": coefficient_reports,
         "passed": passed,
         "scope": (
