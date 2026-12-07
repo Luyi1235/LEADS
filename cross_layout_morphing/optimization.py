@@ -10,7 +10,7 @@ configuration and remain limited to the solver's implemented physics.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -88,6 +88,7 @@ class MorphOptimizationProblem:
         aerodynamic_objective: ArrayObjective,
         *,
         seams: Mapping[str, PatchSeam] | None = None,
+        patch_order: Sequence[str] | None = None,
         seam_scale_provider: Callable[[Any, Any], Mapping[str, tuple[Any, Any]]] | None = None,
         shape_modes: Mapping[str, Any] | None = None,
         initial_alpha: float = 0.5,
@@ -104,6 +105,18 @@ class MorphOptimizationProblem:
         shape_regularization_weight: float = 0.0,
     ) -> None:
         assert_compatible_aircraft_geometries(aircraft_a, aircraft_b)
+        if patch_order is None:
+            ordered_patch_ids = aircraft_a.patch_ids
+        else:
+            if isinstance(patch_order, (str, bytes)) or not isinstance(patch_order, Sequence):
+                raise TypeError("patch_order must be a sequence of patch IDs or None.")
+            ordered_patch_ids = tuple(patch_order)
+            if (
+                len(ordered_patch_ids) != len(aircraft_a.patch_ids)
+                or len(set(ordered_patch_ids)) != len(ordered_patch_ids)
+                or set(ordered_patch_ids) != set(aircraft_a.patch_ids)
+            ):
+                raise ValueError("patch_order must contain every patch ID exactly once.")
         if not callable(aerodynamic_objective):
             raise TypeError("aerodynamic_objective must be callable.")
         if isinstance(n_cases, bool) or int(n_cases) != n_cases or n_cases < 1:
@@ -190,6 +203,7 @@ class MorphOptimizationProblem:
         self.aircraft_a = aircraft_a
         self.aircraft_b = aircraft_b
         self.aerodynamic_objective = aerodynamic_objective
+        self.patch_order = tuple(ordered_patch_ids)
         self.seams = seam_map
         self.seam_scale_provider = seam_scale_provider
         self.shape_modes = basis
@@ -262,7 +276,8 @@ class MorphOptimizationProblem:
         vector = xp.asarray(design)
         final_points, raw_points = self.geometry_points(vector, xp=xp)
         lattice = sectioned_aircraft_to_vlm_distribution(
-            self.aircraft_a, final_points, n_cases=self.n_cases, xp=xp
+            self.aircraft_a, final_points, n_cases=self.n_cases, xp=xp,
+            patch_order=self.patch_order,
         )
         aerodynamic = xp.asarray(self.aerodynamic_objective(lattice, vector))
         if aerodynamic.shape != ():
