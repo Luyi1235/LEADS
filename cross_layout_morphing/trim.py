@@ -198,6 +198,56 @@ class NativeVLMTrimSolution:
     evaluation: NativeVLMTrimEvaluation
 
 
+def estimate_neutral_point_x(
+    center_of_gravity_x: float,
+    reference_chord: float,
+    lift_curve_slope: float,
+    pitching_moment_slope: float,
+) -> float:
+    """Estimate the longitudinal neutral point from local VLM derivatives.
+
+    Coordinates follow RCAIDE's body x-axis convention (positive aft). The
+    derivatives are dCL/dalpha and dCM/dalpha about the supplied CG, evaluated
+    at the same flight condition and configuration. This is a local linear
+    estimate; it is not a substitute for a full stability envelope.
+    """
+    cg_x = float(center_of_gravity_x)
+    chord = float(reference_chord)
+    cl_alpha = float(lift_curve_slope)
+    cm_alpha = float(pitching_moment_slope)
+    if not np.all(np.isfinite([cg_x, chord, cl_alpha, cm_alpha])):
+        raise ValueError("Neutral-point inputs must be finite.")
+    if chord <= 0.0:
+        raise ValueError("reference_chord must be positive.")
+    if cl_alpha <= 0.0:
+        raise ValueError("lift_curve_slope must be positive.")
+    return float(cg_x - chord * cm_alpha / cl_alpha)
+
+
+def center_of_gravity_x_for_static_margin(
+    neutral_point_x: float,
+    mean_aerodynamic_chord: float,
+    static_margin_fraction: float,
+) -> float:
+    """Return the CG x-coordinate for a requested positive static margin.
+
+    A positive static margin places the CG forward of the neutral point in
+    RCAIDE's positive-aft x convention. This helper only computes a reference
+    coordinate; it does not claim that the aircraft's mass distribution has
+    been physically realized at that location.
+    """
+    neutral_x = float(neutral_point_x)
+    mac = float(mean_aerodynamic_chord)
+    margin = float(static_margin_fraction)
+    if not np.all(np.isfinite([neutral_x, mac, margin])):
+        raise ValueError("Static-margin inputs must be finite.")
+    if mac <= 0.0:
+        raise ValueError("mean_aerodynamic_chord must be positive.")
+    if margin < 0.0 or margin >= 1.0:
+        raise ValueError("static_margin_fraction must satisfy 0 <= margin < 1.")
+    return float(neutral_x - margin * mac)
+
+
 class NativeVLMTrimProblem:
     """Differentiable longitudinal trim model coupled to the native RCAIDE VLM.
 
