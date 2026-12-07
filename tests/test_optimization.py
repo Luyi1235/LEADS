@@ -383,3 +383,146 @@ def test_dynamic_c1_seam_scales_are_differentiable_in_optimizer():
         rtol=5.0e-3,
         atol=5.0e-4,
     )
+
+
+def test_native_vlm_objective_groups_full_vehicle_surfaces_and_differentiates_reference_geometry():
+    from cross_layout_morphing.adapters import make_native_rcaide_vlm_objective
+
+    span = np.linspace(0.0, 1.0, 3)
+    curve = np.linspace(0.0, 1.0, 4)
+    span_mesh, curve_mesh = np.meshgrid(span, curve, indexing="ij")
+
+    def surface(y_sign=1.0, y_offset=0.0, z_scale=0.0):
+        return SectionedSurface(
+            span,
+            curve,
+            np.stack(
+                (
+                    curve_mesh + 0.2 * span_mesh,
+                    y_sign * span_mesh + y_offset,
+                    z_scale * span_mesh * curve_mesh,
+                ),
+                axis=-1,
+            ),
+        )
+
+    geometry = AircraftGeometry({
+        "wing:main:positive": SurfacePatch(
+            "wing:main:positive", "wing", surface(),
+            component_id="wing:main", side="positive", symmetric=True,
+        ),
+        "wing:main:negative": SurfacePatch(
+            "wing:main:negative", "wing", surface(-1.0),
+            component_id="wing:main", side="negative", symmetric=True,
+        ),
+        "wing:vertical": SurfacePatch(
+            "wing:vertical", "vertical_tail", surface(z_scale=0.2),
+            component_id="wing:vertical", side="positive",
+        ),
+        "fuselage:positive": SurfacePatch(
+            "fuselage:positive", "fuselage_vlm_surface", surface(y_offset=1.0),
+            component_id="fuselage:body", side="positive", symmetric=True,
+        ),
+        "fuselage:negative": SurfacePatch(
+            "fuselage:negative", "fuselage_vlm_surface", surface(-1.0, -1.0),
+            component_id="fuselage:body", side="negative", symmetric=True,
+        ),
+    })
+    order = (
+        "wing:main:positive",
+        "wing:main:negative",
+        "wing:vertical",
+        "fuselage:positive",
+        "fuselage:negative",
+    )
+    distribution = sectioned_aircraft_to_vlm_distribution(
+        geometry, patch_order=order, xp=jnp
+    )
+
+    class FakeData(dict):
+        def __getattr__(self, name):
+            try:
+                return self[name]
+            except KeyError as error:
+                raise AttributeError(name) from error
+
+        def __setattr__(self, name, value):
+            self[name] = value
+
+    def fake_vlm(conditions, settings, solver_geometry, VD):
+        del conditions, settings
+        assert tuple(solver_geometry.wings.keys()) == (
+            "wing:main",
+            "wing:vertical",
+        )
+        assert solver_geometry.wings["wing:main"].xz_plane_symmetric is True
+        assert solver_geometry.wings["wing:vertical"].xz_plane_symmetric is False
+        np.testing.assert_allclose(
+            np.asarray(solver_geometry.wings["wing:main"].areas.reference),
+            np.asarray(VD.wing_areas[0, 0] + VD.wing_areas[0, 1]),
+        )
+        np.testing.assert_allclose(
+            np.asarray(solver_geometry.wings["wing:vertical"].areas.reference),
+            np.asarray(VD.wing_areas[0, 2]),
+        )
+        assert tuple(solver_geometry.fuselages.keys()) == ()
+        cl = jnp.mean(VD.XC) / solver_geometry.reference_area
+        return type("FakeResults", (), {
+            "CLift": jnp.reshape(cl, (1, 1)),
+        })()
+
+    def reference_geometry(design, xp, distribution):
+        del distribution
+        area = 10.0 + design[0]
+        span_value = 5.0 + 0.5 * design[0]
+        return area, span_value, area / span_value
+
+    objective = make_native_rcaide_vlm_objective(
+        patch_ids=order,
+        aircraft_geometry=geometry,
+        center_of_gravity_a=np.zeros(3),
+        center_of_gravity_b=np.array([0.1, 0.0, 0.02]),
+        conditions=object(),
+        settings=object(),
+        scalarizer=lambda results, design: results.CLift[0, 0] + 0.01 * design[0] ** 2,
+        reference_geometry_provider=reference_geometry,
+        Data=FakeData,
+        vlm_solver=fake_vlm,
+        array_namespace=lambda *values: jnp,
+    )
+    design = jnp.asarray([0.4])
+    automatic = jax.grad(lambda value: objective(distribution, value))(design)
+    step = 1.0e-3
+    direction = jnp.asarray([step])
+    finite_difference = (
+        objective(distribution, design + direction)
+        - objective(distribution, design - direction)
+    ) / (2.0 * step)
+    np.testing.assert_allclose(
+        np.asarray(automatic[0]),
+        np.asarray(finite_difference),
+        rtol=3.0e-3,
+        atol=3.0e-5,
+    )
+
+
+def test_optimizer_preserves_explicit_native_patch_order():
+    aircraft_a = make_aircraft(0.08, 0.01)
+    aircraft_b = make_aircraft(0.24, 0.08)
+    order = tuple(reversed(aircraft_a.patch_ids))
+    problem = MorphOptimizationProblem(
+        aircraft_a,
+        aircraft_b,
+        lambda lattice, design: jnp.mean(lattice.XC) + 0.0 * design[0],
+        patch_order=order,
+        enforce_c0=False,
+    )
+    assert problem.patch_order == order
+    expected = sectioned_aircraft_to_vlm_distribution(
+        aircraft_a, patch_order=order, xp=jnp
+    )
+    actual = problem.objective_components(
+        jnp.asarray([0.5]), xp=jnp
+    )
+    assert np.isfinite(np.asarray(actual["aerodynamic"]))
+    assert np.isfinite(np.asarray(expected.XC).all())
