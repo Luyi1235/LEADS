@@ -49,6 +49,81 @@ and model scope match. Continue to validate every new gradient path against
 finite differences and compare optimized candidates with independent native
 RCAIDE analyses.
 
+## Whole-vehicle VLM assembly
+
+The sectioned VLM adapter and native objective now support the complete VLM
+surface inventory of the pinned reference vehicles. At 24 spanwise by 8
+chordwise panels per surface, the 737 wing, horizontal tail, vertical tail and
+simplified fuselage lifting plane assemble to 1,344 panels; the BWB blended
+wing and twin vertical tails assemble to 768 panels. Their native and
+sectioned CLift, CDrag_induced and CM values match to floating-point roundoff
+at the tested subsonic condition. See
+`docs/whole_vehicle_vlm_validation.md` for the machine-checked results and
+the pinned upstream fuseform area-metadata defect.
+
+For a whole-aircraft objective, pass the source `AircraftGeometry` and the
+native component ordering to the adapter. A reference-geometry provider is
+important because the aircraft reference area is not the sum of wing, tail
+and fuselage lifting-plane areas:
+
+```python
+from cross_layout_morphing.adapters import (
+    make_native_rcaide_vlm_objective,
+    rcaide_vehicle_vlm_patch_order,
+)
+
+patch_order = rcaide_vehicle_vlm_patch_order(vehicle_737)
+
+def reference_geometry(design, xp, distribution):
+    del distribution
+    alpha = design[0]
+    area = (1.0 - alpha) * S_ref_737 + alpha * S_ref_target
+    span = (1.0 - alpha) * b_ref_737 + alpha * b_ref_target
+    return area, span, area / span
+
+native_objective = make_native_rcaide_vlm_objective(
+    patch_ids=patch_order,
+    aircraft_geometry=geometry_737,
+    center_of_gravity_a=cg_737,
+    center_of_gravity_b=cg_target,
+    conditions=conditions,
+    settings=settings,
+    scalarizer=lambda results, design: results.CDrag_induced[0, 0],
+    reference_geometry_provider=reference_geometry,
+)
+
+problem = MorphOptimizationProblem(
+    geometry_737,
+    geometry_737_shape_target,
+    native_objective,
+    patch_order=patch_order,
+    enforce_c0=False,
+)
+```
+
+The example uses two geometries with the same component topology (a
+within-layout shape optimization). The `aircraft_geometry` argument lets the
+native objective group positive/negative patches into physical wing
+components and excludes the simplified fuselage lifting-plane patches from
+`geometry.wings`. `patch_order` must be used consistently by both the
+optimizer and the objective adapter.
+
+**Important:** full-vehicle lattice and coefficient parity have passed, but
+finite-difference validation of JAX gradients through all 737/BWB tail and
+fuselage lifting-plane components is still pending. The existing native JAX
+gradient test covers the common-core cross-layout morph with C0/C1 seam
+treatment, not the complete vehicle.
+
+## Topology boundary for cross-layout morphing
+
+The native reference inventories are not topologically identical. The 737 has
+a horizontal tail and one vertical tail; the BWB has no horizontal tail and
+uses two offset vertical tails. The current fixed-topology morph therefore
+optimizes the common wing/centerbody core and does not claim to morph these
+appendages into one another. A separate component-transition representation
+is required before all tails can participate in a single differentiable
+cross-layout optimization.
+
 ## Design vector
 
 The design vector is
