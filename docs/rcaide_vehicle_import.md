@@ -21,6 +21,13 @@ vortex_lift setting. Horizontal-tail flags are therefore not lost when the
 vehicle is converted into sectioned geometry. Patch IDs are stable and
 include component tags and side names.
 
+Static numeric control-surface deflections on RCAIDE components are also
+applied during import using the upstream VLM span-coverage and hinge-rotation
+routines. The adapter preserves the native side-dependent sign conventions
+for ailerons, rudders, flaperons, elevons and ruddervators. Dynamic JAX
+deflection design variables are not yet exposed; the immediate next step is
+to build and validate control-surface deflection modes for trim optimization.
+
 ## Usage
 
     from cross_layout_morphing.adapters import (
