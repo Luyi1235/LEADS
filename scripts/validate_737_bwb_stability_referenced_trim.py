@@ -258,6 +258,7 @@ def main():
         )
 
     endpoint_reports = {}
+    trim_raw_by_fraction = {}
     initial_raw = jnp.zeros((2,))
     for fraction in (0.0, 1.0, 0.5):
         root_result = solve_trim(
@@ -273,7 +274,9 @@ def main():
         evaluation = calibrated_trim_problem.evaluate(
             controls, jnp.asarray(fraction), xp=jnp
         )
+        trim_raw_by_fraction[str(fraction)] = root_result.controls
         endpoint_reports[str(fraction)] = {
+            "raw_controls": np.asarray(root_result.controls).tolist(),
             "flight_alpha_degrees": float(np.rad2deg(np.asarray(controls[0]))),
             "elevator_or_elevon_degrees": float(np.rad2deg(np.asarray(controls[1]))),
             "CLift": float(np.asarray(evaluation.lift_coefficient)),
@@ -292,10 +295,12 @@ def main():
                 f"neutral_point_schedule={stability_schedule}"
             )
 
-    def trimmed_drag(layout_fraction):
+    gradient_initial_raw = trim_raw_by_fraction["0.5"]
+
+    def trimmed_drag_details(layout_fraction):
         root_result = solve_trim(
             bounded_residual,
-            initial_raw,
+            gradient_initial_raw,
             layout_fraction,
             max_iterations=60,
             tolerance=2.0e-8,
@@ -303,19 +308,58 @@ def main():
             maximum_step_norm=0.5,
         )
         controls = bounded_controls(root_result.controls)
-        return calibrated_trim_problem.evaluate(
+        evaluation = calibrated_trim_problem.evaluate(
             controls, layout_fraction, xp=jnp
-        ).induced_drag_coefficient
+        )
+        jacobian = jax.jacfwd(
+            lambda raw: bounded_residual(raw, layout_fraction)
+        )(root_result.controls)
+        return {
+            "drag": evaluation.induced_drag_coefficient,
+            "converged": bool(np.asarray(root_result.converged)),
+            "raw_controls": np.asarray(root_result.controls).tolist(),
+            "physical_controls_degrees": np.rad2deg(
+                np.asarray(controls)
+            ).tolist(),
+            "residual": np.asarray(root_result.residual).tolist(),
+            "residual_norm": float(np.asarray(root_result.residual_norm)),
+            "jacobian": np.asarray(jacobian).tolist(),
+            "jacobian_condition_number": float(
+                np.linalg.cond(np.asarray(jacobian, dtype=float))
+            ),
+        }
+
+    def trimmed_drag(layout_fraction):
+        return trimmed_drag_details(layout_fraction)["drag"]
 
     layout = jnp.asarray(0.47)
     automatic = jax.grad(trimmed_drag)(layout)
     step = 1.0e-3
+    minus_details = trimmed_drag_details(layout - step)
+    center_details = trimmed_drag_details(layout)
+    plus_details = trimmed_drag_details(layout + step)
+    if not all(
+        details["converged"]
+        for details in (minus_details, center_details, plus_details)
+    ):
+        raise AssertionError(
+            "Trimmed-gradient finite-difference probes did not all converge: "
+            f"minus={minus_details}, center={center_details}, plus={plus_details}"
+        )
     finite = (
-        trimmed_drag(layout + step) - trimmed_drag(layout - step)
+        plus_details["drag"] - minus_details["drag"]
     ) / (2.0 * step)
-    np.testing.assert_allclose(
-        np.asarray(automatic), np.asarray(finite), rtol=3.0e-2, atol=2.0e-4
-    )
+    try:
+        np.testing.assert_allclose(
+            np.asarray(automatic), np.asarray(finite),
+            rtol=3.0e-2, atol=2.0e-4,
+        )
+    except AssertionError as error:
+        raise AssertionError(
+            f"Implicit trim gradient mismatch: automatic={float(automatic)}, "
+            f"finite_difference={float(finite)}, "
+            f"minus={minus_details}, center={center_details}, plus={plus_details}"
+        ) from error
 
     wing_a = vehicle_737.wings["main_wing"]
     wing_b = vehicle_bwb.wings["main_wing"]
@@ -360,6 +404,11 @@ def main():
         "jax_trimmed_CDi_gradient": float(np.asarray(automatic)),
         "finite_difference_trimmed_CDi_gradient": float(np.asarray(finite)),
         "gradient_absolute_error": float(np.abs(np.asarray(automatic - finite))),
+        "gradient_trim_diagnostics": {
+            "minus": minus_details,
+            "center": center_details,
+            "plus": plus_details,
+        },
         "passed": True,
     }
     print(json.dumps(report, indent=2))
