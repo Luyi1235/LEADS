@@ -102,6 +102,24 @@ jobs:
           python scripts/validate_complete_vehicle_vlm.py --vehicle bwb \
             | tee validation-results/complete-vehicle-vlm-bwb.json
 
+      - name: Validate deflected 737 horizontal-tail elevator geometry
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_complete_vehicle_vlm.py --vehicle 737 \
+            --deflection-wing horizontal_stabilizer \
+            --deflection-control-surface elevator --deflection-deg 5 \
+            | tee validation-results/complete-vehicle-vlm-737-elevator-5deg.json
+
+      - name: Validate deflected BWB main-wing elevator geometry
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_complete_vehicle_vlm.py --vehicle bwb \
+            --deflection-wing main_wing \
+            --deflection-control-surface elevator --deflection-deg 5 \
+            | tee validation-results/complete-vehicle-vlm-bwb-elevator-5deg.json
+
       - name: Verify full 737 native VLM JAX gradients
         shell: bash
         run: |
