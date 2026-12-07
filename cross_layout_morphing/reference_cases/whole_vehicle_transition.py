@@ -142,6 +142,18 @@ def align_737_bwb_whole_vehicle(
     )
 
 
+
+def whole_vehicle_vlm_patch_order() -> tuple[str, ...]:
+    """Canonical RCAIDE VLM order: wing/tail surfaces first, fuselage planes last."""
+    return (
+        "main:positive", "main:negative",
+        "horizontal_tail:positive", "horizontal_tail:negative",
+        "central_fin:positive",
+        "twin_fin:positive", "twin_fin:negative",
+        "body_plane:positive", "body_plane:negative",
+    )
+
+
 def build_737_bwb_whole_vehicle_transition(
     vehicle_737: Any, vehicle_bwb: Any, *,
     n_spanwise_panels: int = 24, n_chordwise_panels: int = 8,

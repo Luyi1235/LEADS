@@ -1,0 +1,109 @@
+import types
+import numpy as np
+import pytest
+
+from cross_layout_morphing.adapters.activation_aware_vlm import (
+    activate_vlm_influence_matrix, activate_vlm_linear_system,
+    activate_vlm_rhs, make_activation_aware_vlm_solver,
+    panel_activation_from_patch_weights,
+)
+from cross_layout_morphing.adapters.sectioned_vlm import VLMDistribution
+
+
+def test_all_active_system_is_exact_native_system():
+    matrix = np.array([[4., 1.], [2., 5.]])
+    rhs = np.array([[1., 2.]])
+    weighted_matrix, weighted_rhs = activate_vlm_linear_system(matrix, rhs, np.ones(2))
+    np.testing.assert_array_equal(weighted_matrix, matrix)
+    np.testing.assert_array_equal(weighted_rhs, rhs)
+
+
+def test_inactive_panels_have_exactly_zero_circulation_and_reduced_solution():
+    matrix = np.array([[5., 1., 2., .5], [2., 6., 1., .2],
+                       [1., 3., 7., 1.], [.5, 1., 2., 8.]])
+    rhs = np.array([[1., 2., 3., 4.]])
+    activation = np.array([1., 0., 1., 0.])
+    effective, effective_rhs = activate_vlm_linear_system(matrix, rhs, activation)
+    gamma = np.linalg.solve(effective, effective_rhs.T).T
+    active = np.array([0, 2])
+    reduced = np.linalg.solve(matrix[np.ix_(active, active)], rhs[:, active].T).T
+    np.testing.assert_allclose(gamma[:, active], reduced, rtol=1e-13, atol=1e-13)
+    np.testing.assert_array_equal(gamma[:, [1, 3]], 0.0)
+
+
+def test_all_inactive_system_returns_zero_circulation():
+    matrix = np.array([[3., 1.], [2., 4.]])
+    rhs = np.array([[5., 6.]])
+    effective, effective_rhs = activate_vlm_linear_system(matrix, rhs, np.zeros(2))
+    gamma = np.linalg.solve(effective, effective_rhs.T).T
+    np.testing.assert_array_equal(gamma, np.zeros_like(gamma))
+
+
+def test_partial_activation_is_smooth_and_jax_differentiable():
+    jax = pytest.importorskip("jax")
+    import jax.numpy as jnp
+    matrix = jnp.array([[4., 1., .5], [2., 5., 1.], [.5, 1., 3.]])
+    rhs = jnp.array([[1., 2., 3.]])
+    def objective(weight):
+        activation = jnp.array([1., weight, .7])
+        effective, effective_rhs = activate_vlm_linear_system(matrix, rhs, activation, xp=jnp)
+        gamma = jnp.linalg.solve(effective, effective_rhs.T).T
+        return jnp.sum(gamma * gamma)
+    value, step = .43, 1.e-5
+    automatic = float(jax.grad(objective)(value))
+    finite = (float(objective(value + step)) - float(objective(value - step))) / (2 * step)
+    assert np.isfinite(automatic)
+    np.testing.assert_allclose(automatic, finite, rtol=2.e-5, atol=2.e-5)
+
+
+def test_panel_weights_expand_in_patch_order():
+    distribution = VLMDistribution(n_w=2, n_cp=10, n_sw=np.array([[2, 3]]),
+                                   n_cw=np.array([[2, 2]]), XC=np.zeros((1, 10)))
+    weights = panel_activation_from_patch_weights(
+        distribution, ("left", "right"), {"left": .25, "right": .8}
+    )
+    np.testing.assert_allclose(weights, [.25] * 4 + [.8] * 6)
+
+
+def test_panel_weights_reject_missing_patch_and_bad_scalar():
+    distribution = VLMDistribution(n_w=1, n_cp=2, n_sw=np.array([[1]]),
+                                   n_cw=np.array([[2]]), XC=np.zeros((1, 2)))
+    with pytest.raises(ValueError, match="exactly"):
+        panel_activation_from_patch_weights(distribution, ("wing",), {})
+    with pytest.raises(ValueError, match="scalar"):
+        panel_activation_from_patch_weights(distribution, ("wing",),
+                                             {"wing": np.array([.5, .6])})
+
+
+def test_rhs_activation_broadcasts_over_case_axis():
+    rhs = np.arange(12., dtype=float).reshape(2, 3, 2)
+    weighted = activate_vlm_rhs(rhs, np.array([1., .5, 0.]))
+    np.testing.assert_allclose(weighted, rhs * np.array([1., .5, 0.])[None, :, None])
+
+
+def test_native_vlm_wrapper_uses_private_globals():
+    def compute_wing_induced_velocity(VD, mach, compute_EW=False, delta=None, phi=None):
+        matrix = np.array([[[4., 1.], [2., 5.]]])
+        return matrix, None, None, matrix.copy()
+    def compute_RHS_matrix(VD):
+        return types.SimpleNamespace(RHS=np.array([[1., 2.]]))
+    def fake_vlm(conditions, settings, geometry, VD=None):
+        matrix, _, _, _ = compute_wing_induced_velocity(
+            VD, np.array([[.3]]), compute_EW=True, delta=np.zeros((1, 2))
+        )
+        rhs = compute_RHS_matrix(VD).RHS
+        return np.linalg.solve(matrix[0], rhs[0])
+    original_matrix_builder = compute_wing_induced_velocity
+    original_rhs_builder = compute_RHS_matrix
+    solver = make_activation_aware_vlm_solver(fake_vlm)
+    gamma = solver(None, None, None, VD={"panel_activation": np.array([1., 0.])})
+    np.testing.assert_allclose(gamma, np.array([.25, 0.]))
+    assert compute_wing_induced_velocity is original_matrix_builder
+    assert compute_RHS_matrix is original_rhs_builder
+
+
+def test_invalid_diagonal_rejected_only_for_deactivated_panels():
+    matrix = np.array([[0., 1.], [1., 2.]])
+    activate_vlm_influence_matrix(matrix, np.ones(2))
+    with pytest.raises(ValueError, match="nonzero diagonal"):
+        activate_vlm_influence_matrix(matrix, np.array([0., 1.]))

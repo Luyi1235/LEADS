@@ -11,11 +11,13 @@ from .boeing_737_to_bwb import (
 )
 
 from .whole_vehicle_transition import (
+    whole_vehicle_vlm_patch_order,
     WholeVehicleTransition, align_737_bwb_whole_vehicle,
     build_737_bwb_whole_vehicle_transition,
 )
 
 __all__ = [
+    "whole_vehicle_vlm_patch_order",
     "WholeVehicleTransition",
     "align_737_bwb_whole_vehicle",
     "build_737_bwb_whole_vehicle_transition",

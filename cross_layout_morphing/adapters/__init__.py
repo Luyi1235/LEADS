@@ -1,5 +1,14 @@
 """Adapters between project geometry and external analysis tools."""
 
+from .activation_aware_vlm import (
+    ActivationAwareNativeRCAIDEVLMObjective,
+    activate_vlm_influence_matrix,
+    activate_vlm_linear_system,
+    activate_vlm_rhs,
+    make_activation_aware_native_rcaide_vlm_objective,
+    make_activation_aware_vlm_solver,
+    panel_activation_from_patch_weights,
+)
 from .rcaide_fuselage import rcaide_fuselage_to_sectioned_surfaces
 from .rcaide_vehicle import (
     rcaide_vehicle_to_vlm_geometry,
@@ -23,7 +32,14 @@ from .rcaide_vlm_validation import (
 )
 
 __all__ = [
+    "ActivationAwareNativeRCAIDEVLMObjective",
     "NativeRCAIDEVLMObjective",
+    "activate_vlm_influence_matrix",
+    "activate_vlm_linear_system",
+    "activate_vlm_rhs",
+    "make_activation_aware_native_rcaide_vlm_objective",
+    "make_activation_aware_vlm_solver",
+    "panel_activation_from_patch_weights",
     "RCAIDE_VLM_LATTICE_FIELDS",
     "VLMDistribution",
     "VLMNodeParityReport",
