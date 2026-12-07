@@ -47,6 +47,32 @@ def _set_control_deflection(vehicle: Any, wing_tag: str, control_tag: str, value
     control.deflection = float(value)
 
 
+
+
+def _replace_control_surface_with_elevon(vehicle: Any, wing_tag: str, control_tag: str) -> None:
+    """Reinterpret one symmetric BWB aileron as an elevon on a private copy."""
+    try:
+        from RCAIDE.Library.Components.Wings.Control_Surfaces import Elevon
+    except ImportError as error:
+        raise ImportError(
+            "RCAIDE's Elevon component is required for symmetric BWB pitch-control mapping."
+        ) from error
+    wing = _find_tag(vehicle.wings, wing_tag, "BWB wing")
+    original = _find_tag(
+        wing.control_surfaces, control_tag, "BWB control surface"
+    )
+    elevon = Elevon()
+    if isinstance(original, Mapping):
+        for key, value in original.items():
+            elevon[key] = deepcopy(value)
+    else:
+        for key, value in vars(original).items():
+            setattr(elevon, key, deepcopy(value))
+    elevon.tag = control_tag
+    elevon.sign_duplicate = 1.0
+    elevon.secondary_deflection = 0.0
+    wing.control_surfaces[control_tag] = elevon
+
 def _import_pair(vehicle_a, vehicle_b, n_spanwise_panels, n_chordwise_panels, cosine_spacing):
     geometry_a = rcaide_vehicle_to_vlm_geometry(
         vehicle_a, n_spanwise_panels, n_chordwise_panels,
@@ -97,6 +123,7 @@ class ControlSurfaceMorphBasis:
     target_wing_tag: str = "main_wing"
     control_surface_tag: str = "elevator"
     target_control_surface_tags: tuple[str, ...] = ("elevator",)
+    target_elevon_tags: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.source_modes, Mapping) or not isinstance(self.target_modes, Mapping):
@@ -139,7 +166,11 @@ class ControlSurfaceMorphBasis:
         object.__setattr__(self, "source_modes", MappingProxyType(source))
         object.__setattr__(self, "target_modes", MappingProxyType(target))
         object.__setattr__(self, "perturbation_radians", perturbation)
+        elevon_tags = tuple(self.target_elevon_tags)
+        if any(tag not in target_tags for tag in elevon_tags):
+            raise ValueError("target_elevon_tags must be a subset of target_control_surface_tags.")
         object.__setattr__(self, "target_control_surface_tags", target_tags)
+        object.__setattr__(self, "target_elevon_tags", elevon_tags)
 
     @property
     def patch_ids(self) -> tuple[str, ...]:
@@ -169,6 +200,7 @@ def build_737_bwb_elevator_morph_basis(
     target_wing_tag: str = "main_wing",
     control_surface_tag: str = "elevator",
     target_control_surface_tags: Sequence[str] | None = None,
+    target_elevon_tags: Sequence[str] = (),
     perturbation_degrees: float = 1.0,
     n_spanwise_panels: int = 8,
     n_chordwise_panels: int = 4,
@@ -176,12 +208,13 @@ def build_737_bwb_elevator_morph_basis(
 ) -> ControlSurfaceMorphBasis:
     """Build a pitch-control basis from 737 tail elevator to BWB pitch surfaces.
 
-    The BWB can use a symmetric aileron command as an elevon. By default only
-    its inboard elevator is used; pass ("elevator", "aileron") to create a
-    composite pitch mode with both BWB surfaces deflected symmetrically.
-    RCAIDE planform geometry must already be initialized. Input vehicles are
-    never mutated. Central differences produce metre-per-radian endpoint
-    displacement derivatives around each baseline control command.
+    The BWB can use its aileron hinge as a symmetric elevon. Pass
+    target_control_surface_tags=("elevator", "aileron") and
+    target_elevon_tags=("aileron",) to combine its inboard elevator with the
+    outboard aileron operated in symmetric pitch mode. The aileron is converted
+    to RCAIDE's native Elevon component on private vehicle copies, preserving
+    its planform and hinge geometry while changing duplicate-side deflection
+    from differential to synchronized. Input vehicles are never mutated.
     """
     if not isinstance(reference_transition, WholeVehicleTransition):
         raise TypeError("reference_transition must be a WholeVehicleTransition.")
@@ -209,6 +242,13 @@ def build_737_bwb_elevator_morph_basis(
         or len(set(target_tags)) != len(target_tags)
     ):
         raise ValueError("target_control_surface_tags must be unique non-empty strings.")
+    elevon_tags = tuple(target_elevon_tags)
+    if (
+        any(not isinstance(tag, str) or not tag.strip() for tag in elevon_tags)
+        or len(set(elevon_tags)) != len(elevon_tags)
+        or any(tag not in target_tags for tag in elevon_tags)
+    ):
+        raise ValueError("target_elevon_tags must be a unique subset of target_control_surface_tags.")
     source_control = _find_tag(
         _find_tag(vehicle_737.wings, source_wing_tag, "737 wing").control_surfaces,
         control_surface_tag, "737 control surface",
@@ -239,6 +279,10 @@ def build_737_bwb_elevator_morph_basis(
             vehicle_a, source_wing_tag, control_surface_tag,
             source_baseline + sign * delta,
         )
+        for target_tag in elevon_tags:
+            _replace_control_surface_with_elevon(
+                vehicle_b, target_wing_tag, target_tag
+            )
         for target_tag in target_tags:
             _set_control_deflection(
                 vehicle_b, target_wing_tag, target_tag,
@@ -274,6 +318,7 @@ def build_737_bwb_elevator_morph_basis(
         target_wing_tag=target_wing_tag,
         control_surface_tag="+".join(target_tags),
         target_control_surface_tags=target_tags,
+        target_elevon_tags=elevon_tags,
     )
 
 
