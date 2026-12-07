@@ -131,3 +131,220 @@ def solve_trim(
             ),
         ),
     )
+
+
+
+@dataclass(frozen=True)
+class NativeVLMTrimEvaluation:
+    """Native VLM coefficients and scaled longitudinal trim residuals."""
+
+    lift_coefficient: Any
+    target_lift_coefficient: Any
+    pitching_moment_coefficient: Any
+    induced_drag_coefficient: Any
+    residual: Any
+
+
+@dataclass(frozen=True)
+class NativeVLMTrimSolution:
+    """Converged trim controls and the corresponding native VLM evaluation."""
+
+    trim: TrimResult
+    evaluation: NativeVLMTrimEvaluation
+
+
+class NativeVLMTrimProblem:
+    """Differentiable longitudinal trim model coupled to the native RCAIDE VLM.
+
+    The morph model must contain exactly one shape mode representing its
+    longitudinal control (for the reference pair, 737 tail elevator -> BWB
+    main-wing elevator/elevon). Trim controls are [flight angle of attack,
+    control-mode coefficient]. The morph fraction is an independent argument.
+
+    The native VLM result supplies CLift, CM and CDrag_induced. The two
+    equilibrium equations are lift-to-weight balance and zero pitching moment
+    about the interpolated center of gravity. Use solve() to obtain the
+    implicit-root TrimResult, or trimmed_induced_drag() to differentiate a
+    drag objective through the converged trim.
+
+    The pinned RCAIDE VLM angle kernels are dispatched through JAX only by the
+    activation-aware private solver wrapper. Conditions providers must create
+    fresh conditions and keep static Mach, beta, velocity and body rates as
+    host NumPy arrays. This remains the subsonic body-frame AIC path.
+    """
+
+    def __init__(
+        self,
+        morph_problem: Any,
+        native_vlm_objective: Any,
+        *,
+        target_lift_coefficient: float | None = None,
+        weight_provider: Callable[[Any, Any], Any] | None = None,
+        dynamic_pressure: float | None = None,
+        lift_residual_scale: float = 1.0,
+        moment_residual_scale: float = 1.0,
+    ) -> None:
+        if not callable(getattr(morph_problem, "geometry_points", None)):
+            raise TypeError("morph_problem must provide geometry_points().")
+        if getattr(morph_problem, "n_modes", None) != 1:
+            raise ValueError(
+                "Longitudinal native VLM trim currently requires exactly one "
+                "shape mode for the elevator/elevon control."
+            )
+        if getattr(morph_problem, "n_cases", 1) != 1:
+            raise ValueError("Longitudinal native VLM trim currently supports one flight case.")
+        if not callable(getattr(native_vlm_objective, "evaluate", None)):
+            raise TypeError("native_vlm_objective must provide evaluate(distribution, design).")
+        if (target_lift_coefficient is None) == (weight_provider is None):
+            raise ValueError(
+                "Specify exactly one of target_lift_coefficient or weight_provider."
+            )
+        if target_lift_coefficient is not None:
+            target = float(target_lift_coefficient)
+            if not np.isfinite(target) or target <= 0.0:
+                raise ValueError("target_lift_coefficient must be finite and positive.")
+            if dynamic_pressure is not None:
+                raise ValueError(
+                    "dynamic_pressure is only valid with weight_provider."
+                )
+            self.target_lift_coefficient = target
+            self.weight_provider = None
+            self.dynamic_pressure = None
+        else:
+            if not callable(weight_provider):
+                raise TypeError("weight_provider must be callable.")
+            pressure = float(dynamic_pressure)
+            if not np.isfinite(pressure) or pressure <= 0.0:
+                raise ValueError("dynamic_pressure must be finite and positive.")
+            if not callable(getattr(native_vlm_objective, "_reference_geometry", None)):
+                raise TypeError(
+                    "Weight-based trim requires native_vlm_objective._reference_geometry()."
+                )
+            self.target_lift_coefficient = None
+            self.weight_provider = weight_provider
+            self.dynamic_pressure = pressure
+
+        lift_scale = float(lift_residual_scale)
+        moment_scale = float(moment_residual_scale)
+        if not np.isfinite(lift_scale) or lift_scale <= 0.0:
+            raise ValueError("lift_residual_scale must be finite and positive.")
+        if not np.isfinite(moment_scale) or moment_scale <= 0.0:
+            raise ValueError("moment_residual_scale must be finite and positive.")
+
+        self.morph_problem = morph_problem
+        self.native_vlm_objective = native_vlm_objective
+        self.lift_residual_scale = lift_scale
+        self.moment_residual_scale = moment_scale
+
+    def evaluate(
+        self,
+        controls: Any,
+        morph_fraction: Any,
+        *,
+        xp: Any,
+    ) -> NativeVLMTrimEvaluation:
+        """Evaluate CL, target CL, CM, CDi and scaled trim residuals."""
+        trim_controls = xp.asarray(controls)
+        if trim_controls.shape != (2,):
+            raise ValueError("controls must be [flight_alpha, control_mode_coefficient].")
+        fraction = xp.asarray(morph_fraction)
+        if fraction.shape != ():
+            raise ValueError("morph_fraction must be scalar.")
+
+        morph_design = xp.stack((fraction, trim_controls[1]))
+        native_design = xp.stack((fraction, trim_controls[1], trim_controls[0]))
+        final_points, _ = self.morph_problem.geometry_points(
+            morph_design, xp=xp
+        )
+        from .adapters.sectioned_vlm import sectioned_aircraft_to_vlm_distribution
+
+        distribution = sectioned_aircraft_to_vlm_distribution(
+            self.morph_problem.aircraft_a,
+            final_points,
+            n_cases=1,
+            xp=xp,
+            patch_order=self.morph_problem.patch_order,
+        )
+        result = self.native_vlm_objective.evaluate(distribution, native_design)
+        lift = xp.reshape(xp.asarray(result.CLift), (-1,))[0]
+        moment = xp.reshape(xp.asarray(result.CM), (-1,))[0]
+        induced_drag = xp.reshape(xp.asarray(result.CDrag_induced), (-1,))[0]
+
+        if self.weight_provider is None:
+            target_lift = xp.asarray(self.target_lift_coefficient)
+        else:
+            reference_area = self.native_vlm_objective._reference_geometry(
+                distribution, native_design, xp
+            )[0]
+            weight = xp.asarray(self.weight_provider(fraction, xp))
+            if weight.shape != ():
+                raise ValueError("weight_provider must return a scalar weight in newtons.")
+            target_lift = weight / (self.dynamic_pressure * reference_area)
+
+        residual = xp.stack((
+            (lift - target_lift) / self.lift_residual_scale,
+            moment / self.moment_residual_scale,
+        ))
+        return NativeVLMTrimEvaluation(
+            lift_coefficient=lift,
+            target_lift_coefficient=target_lift,
+            pitching_moment_coefficient=moment,
+            induced_drag_coefficient=induced_drag,
+            residual=residual,
+        )
+
+    def residual(self, controls: Any, morph_fraction: Any) -> Any:
+        """JAX residual callback compatible with solve_trim()."""
+        try:
+            import jax.numpy as jnp
+        except ImportError as error:
+            raise ImportError(
+                "NativeVLMTrimProblem.residual requires the optional JAX dependency."
+            ) from error
+        return self.evaluate(controls, morph_fraction, xp=jnp).residual
+
+    def solve(
+        self,
+        morph_fraction: Any,
+        initial_controls: Any,
+        **solver_options: Any,
+    ) -> TrimResult:
+        """Solve [flight alpha, elevator/elevon coefficient] at one layout."""
+        return solve_trim(
+            self.residual,
+            initial_controls,
+            morph_fraction,
+            **solver_options,
+        )
+
+    def evaluate_trimmed(
+        self,
+        morph_fraction: Any,
+        initial_controls: Any,
+        **solver_options: Any,
+    ) -> NativeVLMTrimSolution:
+        """Return converged controls and native VLM coefficients at trim."""
+        trim_result = self.solve(
+            morph_fraction, initial_controls, **solver_options
+        )
+        try:
+            import jax.numpy as jnp
+        except ImportError as error:
+            raise ImportError(
+                "NativeVLMTrimProblem.evaluate_trimmed requires JAX."
+            ) from error
+        evaluation = self.evaluate(
+            trim_result.controls, morph_fraction, xp=jnp
+        )
+        return NativeVLMTrimSolution(trim=trim_result, evaluation=evaluation)
+
+    def trimmed_induced_drag(
+        self,
+        morph_fraction: Any,
+        initial_controls: Any,
+        **solver_options: Any,
+    ) -> Any:
+        """Return CDi after implicit trim; differentiable w.r.t. morph_fraction."""
+        return self.evaluate_trimmed(
+            morph_fraction, initial_controls, **solver_options
+        ).evaluation.induced_drag_coefficient

@@ -182,16 +182,47 @@ def strip_activation_from_panel_weights(
 
 
 
-class _NumpyAbsDispatch:
-    """Keep NumPy's static helpers while dispatching abs for traced SPC arrays."""
+class _NumpyArrayDispatch:
+    """Keep static NumPy helpers while dispatching traced VLM kernels to JAX."""
 
-    def __init__(self, abs_function):
-        self._abs_function = abs_function
+    _DYNAMIC = {"abs", "sin", "cos", "sqrt", "sign", "where", "ones_like"}
+
+    def __init__(self, array_namespace):
+        self._array_namespace = array_namespace
 
     def __getattr__(self, name: str):
-        if name == "abs":
-            return self._abs_function
+        if name in self._DYNAMIC:
+            return getattr(self._array_namespace, name)
         return getattr(np, name)
+
+
+def _private_array_dispatch_function(function: FunctionType, array_namespace: Any) -> FunctionType:
+    """Clone a solver helper with a private NumPy-to-array-namespace dispatch."""
+    function_globals = dict(function.__globals__)
+    original_numpy = function_globals.get("np", np)
+    dispatch = _NumpyArrayDispatch(array_namespace)
+    function_globals["np"] = dispatch
+    original_namespace = function_globals.get("array_namespace")
+    if callable(original_namespace):
+        def dispatched_array_namespace(*values):
+            detected = original_namespace(*values)
+            return dispatch if detected is original_numpy else detected
+        function_globals["array_namespace"] = dispatched_array_namespace
+
+    nested_rhs = function_globals.get("build_RHS")
+    if isinstance(nested_rhs, FunctionType):
+        function_globals["build_RHS"] = _private_array_dispatch_function(
+            nested_rhs, array_namespace
+        )
+
+    isolated = FunctionType(
+        function.__code__, function_globals,
+        name=function.__name__,
+        argdefs=function.__defaults__,
+        closure=function.__closure__,
+    )
+    isolated.__kwdefaults__ = function.__kwdefaults__
+    return isolated
 
 
 def make_activation_aware_vlm_solver(native_vlm_solver: Callable[..., Any]):
@@ -233,15 +264,19 @@ def make_activation_aware_vlm_solver(native_vlm_solver: Callable[..., Any]):
         namespace_globals = dict(native_vlm_solver.__globals__)
         original_numpy = namespace_globals.get("np", np)
         activation_namespace = _namespace(activation, None)
-        namespace_globals["np"] = _NumpyAbsDispatch(activation_namespace.abs)
+        numpy_dispatch = _NumpyArrayDispatch(activation_namespace)
+        namespace_globals["np"] = numpy_dispatch
         original_array_namespace = namespace_globals.get("array_namespace")
         if original_array_namespace is not None:
             def dispatched_array_namespace(*values):
                 detected = original_array_namespace(*values)
-                return namespace_globals["np"] if detected is original_numpy else detected
+                return numpy_dispatch if detected is original_numpy else detected
             namespace_globals["array_namespace"] = dispatched_array_namespace
         original_induced_velocity = namespace_globals["compute_wing_induced_velocity"]
         original_rhs_builder = namespace_globals["compute_RHS_matrix"]
+        isolated_rhs_builder = _private_array_dispatch_function(
+            original_rhs_builder, activation_namespace
+        )
 
         def weighted_induced_velocity(*args, **kwargs):
             matrix, semispan, rflag, ew = original_induced_velocity(*args, **kwargs)
@@ -253,7 +288,7 @@ def make_activation_aware_vlm_solver(native_vlm_solver: Callable[..., Any]):
             return matrix, semispan, rflag, ew
 
         def weighted_rhs_builder(*args, **kwargs):
-            result = original_rhs_builder(*args, **kwargs)
+            result = isolated_rhs_builder(*args, **kwargs)
             result.RHS = activate_vlm_rhs(result.RHS, activation)
             return result
 
@@ -313,6 +348,7 @@ def make_activation_aware_native_rcaide_vlm_objective(
     Data: Any | None = None,
     vlm_solver: Callable[..., Any] | None = None,
     array_namespace: Callable[..., Any] | None = None,
+    conditions_provider: Callable[[Any, Any, Any], Any] | None = None,
 ) -> ActivationAwareNativeRCAIDEVLMObjective:
     """Create the activation-aware objective using the active RCAIDE installation."""
     if Data is None or vlm_solver is None or array_namespace is None:
@@ -332,6 +368,7 @@ def make_activation_aware_native_rcaide_vlm_objective(
         center_of_gravity_b=center_of_gravity_b, conditions=conditions,
         settings=settings, scalarizer=scalarizer, aircraft_geometry=aircraft_geometry,
         reference_geometry_provider=reference_geometry_provider,
+        conditions_provider=conditions_provider,
         patch_activation_provider=patch_activation_provider,
     )
 

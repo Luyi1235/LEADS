@@ -66,7 +66,13 @@ from .optimization import (
     MorphOptimizationProblem,
     MorphOptimizationResult,
 )
-from .trim import TrimResult, solve_trim
+from .trim import (
+    NativeVLMTrimEvaluation,
+    NativeVLMTrimProblem,
+    NativeVLMTrimSolution,
+    TrimResult,
+    solve_trim,
+)
 from .geometry.sections import (
     SectionedSurface,
     assert_compatible_surfaces,
@@ -92,6 +98,9 @@ __all__ = [
     "TopologyTransition",
     "TriangleIntersection",
     "TrimResult",
+    "NativeVLMTrimEvaluation",
+    "NativeVLMTrimProblem",
+    "NativeVLMTrimSolution",
     "SeamCorrectionMetrics",
     "SeamTangentProjectionMetrics",
     "SeamQualityMetrics",
