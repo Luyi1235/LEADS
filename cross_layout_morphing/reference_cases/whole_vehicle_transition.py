@@ -1,0 +1,156 @@
+"""Whole-vehicle 737/BWB topology relaxation with reversible native endpoints.
+
+This is a geometry/participation model, not an activation-aware VLM solver.
+The main wing uses unsplit native grids to preserve endpoint discretization.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import Any
+
+from ..adapters.rcaide_vehicle import rcaide_vehicle_to_vlm_geometry
+from ..geometry.aircraft import AircraftGeometry, SurfacePatch
+from ..geometry.sections import SectionedSurface, assert_compatible_surfaces
+from ..geometry.topology import (
+    PatchLifecycle, TopologyTransition, TopologyMorphState,
+    assert_topology_transition_compatible, topology_aware_morph_aircraft_points,
+)
+
+
+@dataclass(frozen=True)
+class WholeVehicleTransition:
+    """Canonical endpoints and original patch IDs/metadata for native recovery."""
+
+    source: AircraftGeometry
+    target: AircraftGeometry
+    transition: TopologyTransition
+    native_source: AircraftGeometry
+    native_target: AircraftGeometry
+    source_ids: Mapping[str, str]
+    target_ids: Mapping[str, str]
+
+    def __post_init__(self):
+        assert_topology_transition_compatible(self.source, self.target, self.transition)
+        for field, native, endpoint in (
+            ("source_ids", self.native_source, "source_weight"),
+            ("target_ids", self.native_target, "target_weight"),
+        ):
+            ids = dict(getattr(self, field))
+            active = {key for key, life in self.transition.lifecycles.items()
+                      if getattr(life, endpoint) == 1.0}
+            if (set(ids) != active or len(set(ids.values())) != len(ids)
+                    or set(ids.values()) != set(native.patch_ids)):
+                raise ValueError("Endpoint mapping must cover each native patch exactly once.")
+            object.__setattr__(self, field, MappingProxyType(ids))
+
+    def evaluate(self, alpha: Any, *, xp: Any = None) -> TopologyMorphState:
+        return topology_aware_morph_aircraft_points(
+            self.source, self.target, alpha, self.transition, xp=xp
+        )
+
+    def native_endpoint(self, layout: str) -> AircraftGeometry:
+        """Host-only: recover active geometry and original native component metadata.
+
+        Do not use this discrete operation for intermediate alpha or JAX traces.
+        Inactive proxies are omitted, not handed to an unweighted VLM.
+        """
+        if layout == "737":
+            alpha, native, ids = 0.0, self.native_source, self.source_ids
+        elif layout == "BWB":
+            alpha, native, ids = 1.0, self.native_target, self.target_ids
+        else:
+            raise ValueError("layout must be '737' or 'BWB'.")
+        state = self.evaluate(alpha)
+        patches = {}
+        for canonical, native_id in ids.items():
+            original = native.patches[native_id]
+            grid = original.surface
+            surface = SectionedSurface(
+                grid.span_eta, grid.curve_eta, state.points[canonical], grid.name
+            )
+            patches[native_id] = replace(original, surface=surface)
+        return AircraftGeometry(patches, name=native.name)
+
+
+def _select(geometry, role, sides, component_id=None):
+    patches = [p for p in geometry.patches.values()
+               if p.role == role and (component_id is None or p.component_id == component_id)]
+    if (len(patches) != len(sides) or {p.side for p in patches} != set(sides)
+            or len({p.component_id for p in patches}) != 1):
+        raise ValueError(f"{geometry.name}: expected one {role} component with sides {sides}.")
+    if any(p.parent_id is not None for p in patches):
+        raise ValueError("Reference inventory must contain independent native patches.")
+    if any(p.symmetric != (len(sides) == 2) for p in patches):
+        raise ValueError(f"{geometry.name}: unexpected {role} symmetry.")
+    return {p.side: p for p in patches}
+
+
+def align_737_bwb_whole_vehicle(
+    native_737: AircraftGeometry,
+    native_bwb: AircraftGeometry,
+    *,
+    wing_737_id: str = "wing:main_wing",
+    wing_bwb_id: str = "wing:main_wing",
+) -> WholeVehicleTransition:
+    """Align the pinned reference inventory without duplicating the central fin.
+
+    Absent components use stationary, noncollapsed proxies copied from their
+    present endpoint. Their weights, not coordinates, represent birth/death.
+    No new aerodynamic boundary conditions or physical attachments are implied.
+    Shared main-wing grids must already match; no silent resampling is allowed.
+    """
+    sides = ("positive", "negative")
+    wa = _select(native_737, "wing", sides, wing_737_id)
+    wb = _select(native_bwb, "blended_wing_body", sides, wing_bwb_id)
+    ha = _select(native_737, "horizontal_tail", sides)
+    va = _select(native_737, "vertical_tail", ("positive",))
+    vb = _select(native_bwb, "vertical_tail", sides)
+    fa = _select(native_737, "fuselage_vlm_surface", sides)
+    a, b, lives, aid, bid = {}, {}, {}, {}, {}
+
+    def add(key, pa, pb, role, component, side, symmetric):
+        template = pa if pa is not None else pb
+        sa = pa.surface if pa is not None else template.surface
+        sb = pb.surface if pb is not None else template.surface
+        assert_compatible_surfaces(sa, sb)
+        kwargs = dict(patch_id=key, role=role, component_id=component,
+                      side=side, symmetric=symmetric, vortex_lift=template.vortex_lift)
+        a[key] = SurfacePatch(surface=sa, **kwargs)
+        b[key] = SurfacePatch(surface=sb, **kwargs)
+        lives[key] = PatchLifecycle(key, float(pa is not None), float(pb is not None))
+        if pa is not None:
+            aid[key] = pa.patch_id
+        if pb is not None:
+            bid[key] = pb.patch_id
+
+    for side in sides:
+        add(f"main:{side}", wa[side], wb[side], "wing", "main", side, True)
+        add(f"horizontal_tail:{side}", ha[side], None, "horizontal_tail",
+            "horizontal_tail", side, True)
+        add(f"twin_fin:{side}", None, vb[side], "vertical_tail", "twin_fin", side, True)
+        add(f"body_plane:{side}", fa[side], None, "fuselage_vlm_surface",
+            "body_plane", side, True)
+    add("central_fin:positive", va["positive"], None, "vertical_tail",
+        "central_fin", "positive", False)
+    return WholeVehicleTransition(
+        AircraftGeometry(a, name="737-canonical"),
+        AircraftGeometry(b, name="BWB-canonical"),
+        TopologyTransition(lives, name="737-to-BWB-whole-vehicle"),
+        native_737, native_bwb, aid, bid,
+    )
+
+
+def build_737_bwb_whole_vehicle_transition(
+    vehicle_737: Any, vehicle_bwb: Any, *,
+    n_spanwise_panels: int = 24, n_chordwise_panels: int = 8,
+    cosine_spacing: bool = True,
+) -> WholeVehicleTransition:
+    """Import both native inventories (wing planforms must be initialized)."""
+    a, b = (
+        rcaide_vehicle_to_vlm_geometry(v, n_spanwise_panels, n_chordwise_panels,
+                                      cosine_spacing=cosine_spacing)
+        for v in (vehicle_737, vehicle_bwb)
+    )
+    return align_737_bwb_whole_vehicle(a, b)

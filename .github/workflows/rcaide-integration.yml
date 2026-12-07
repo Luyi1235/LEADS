@@ -102,6 +102,12 @@ jobs:
           python scripts/validate_complete_vehicle_vlm.py --vehicle bwb \
             | tee validation-results/complete-vehicle-vlm-bwb.json
 
+      - name: Validate whole-vehicle topology transition inventory
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_whole_vehicle_transition.py | tee validation-results/whole-vehicle-transition.json
+
       - name: Validate deflected 737 horizontal-tail elevator geometry
         shell: bash
         run: |
