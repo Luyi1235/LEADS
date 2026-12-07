@@ -192,7 +192,7 @@ def make_activation_aware_vlm_solver(native_vlm_solver: Callable[..., Any]):
         if not isinstance(VD, Mapping):
             raise TypeError("Activation-aware VLM requires a mapping-like distribution.")
         active_distribution = VLMDistribution(VD)
-        strip_activation = strip_activation_from_panel_weights(VD, activation)
+        strip_activation = strip_activation_from_panel_weights(active_distribution, activation)
         flag = active_distribution.get("exposed_leading_edge_flag")
         if flag is not None:
             namespace = _namespace(activation, None)
