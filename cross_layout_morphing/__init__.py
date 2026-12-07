@@ -58,6 +58,7 @@ from .optimization import (
     MorphOptimizationProblem,
     MorphOptimizationResult,
 )
+from .trim import TrimResult, solve_trim
 from .geometry.sections import (
     SectionedSurface,
     assert_compatible_surfaces,
@@ -79,6 +80,7 @@ __all__ = [
     "SectionedSurface",
     "SurfacePatch",
     "TriangleIntersection",
+    "TrimResult",
     "SeamCorrectionMetrics",
     "SeamTangentProjectionMetrics",
     "SeamQualityMetrics",
@@ -122,4 +124,5 @@ __all__ = [
     "seam_tangent_projection_metrics",
     "uniform_parameter_grid",
     "validate_morph_parameter",
+    "solve_trim",
 ]
