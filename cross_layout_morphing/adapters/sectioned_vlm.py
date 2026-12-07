@@ -8,7 +8,7 @@ coordinates while the discrete panel topology remains fixed.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -70,7 +70,8 @@ def sectioned_aircraft_to_vlm_distribution(
     *,
     n_cases: int = 1,
     xp: Any | None = None,
-    vortex_lift: bool | Mapping[str, bool] = False,
+    vortex_lift: bool | Mapping[str, bool] | None = None,
+    patch_order: Sequence[str] | None = None,
 ) -> VLMDistribution:
     """Build RCAIDE-style panel fields from a multi-patch camber-line lattice.
 
@@ -94,7 +95,12 @@ def sectioned_aircraft_to_vlm_distribution(
     xp:
         NumPy by default; pass jax.numpy to keep a morphed lattice differentiable.
     vortex_lift:
-        One boolean for all patches or a mapping from patch ID to flag.
+        Optional override: one boolean for all patches or a mapping from patch
+        ID to flag. If omitted, each SurfacePatch.vortex_lift value is used.
+    patch_order:
+        Optional explicit panel assembly order. This is useful when comparing
+        against native RCAIDE output, whose order follows the vehicle's wing
+        and fuselage component collections rather than sorted patch IDs.
 
     Notes
     -----
@@ -113,7 +119,18 @@ def sectioned_aircraft_to_vlm_distribution(
     if xp is None:
         xp = np
 
-    patch_ids = aircraft.patch_ids
+    if patch_order is None:
+        patch_ids = aircraft.patch_ids
+    else:
+        if isinstance(patch_order, (str, bytes)) or not isinstance(patch_order, Sequence):
+            raise TypeError("patch_order must be a sequence of patch IDs or None.")
+        patch_ids = tuple(patch_order)
+        if (
+            len(patch_ids) != len(aircraft.patch_ids)
+            or len(set(patch_ids)) != len(patch_ids)
+            or set(patch_ids) != set(aircraft.patch_ids)
+        ):
+            raise ValueError("patch_order must contain every patch ID exactly once.")
     if point_arrays is None:
         point_arrays = {
             patch_id: aircraft.patches[patch_id].surface.points
@@ -123,7 +140,12 @@ def sectioned_aircraft_to_vlm_distribution(
         raise ValueError(
             "point_arrays must contain exactly one array for every aircraft patch."
         )
-    if isinstance(vortex_lift, Mapping):
+    if vortex_lift is None:
+        vortex_lift_flags = [
+            bool(aircraft.patches[patch_id].vortex_lift)
+            for patch_id in patch_ids
+        ]
+    elif isinstance(vortex_lift, Mapping):
         unknown = set(vortex_lift) - set(patch_ids)
         if unknown:
             raise ValueError(f"vortex_lift contains unknown patch IDs: {sorted(unknown)}")
@@ -131,7 +153,30 @@ def sectioned_aircraft_to_vlm_distribution(
     elif isinstance(vortex_lift, (bool, np.bool_)):
         vortex_lift_flags = [bool(vortex_lift)] * len(patch_ids)
     else:
-        raise TypeError("vortex_lift must be a boolean or a patch-ID mapping.")
+        raise TypeError("vortex_lift must be None, a boolean, or a patch-ID mapping.")
+
+    component_order = tuple(dict.fromkeys(
+        aircraft.patches[patch_id].component_id or patch_id
+        for patch_id in patch_ids
+    ))
+    component_index = {
+        component_id: index + 1
+        for index, component_id in enumerate(component_order)
+    }
+    component_metadata: dict[str, tuple[bool, bool]] = {}
+    for patch_id in patch_ids:
+        patch = aircraft.patches[patch_id]
+        component_id = patch.component_id or patch_id
+        metadata = (
+            bool(patch.symmetric or patch.role == "fuselage_vlm_surface"),
+            patch.role in ("vertical_tail", "vertical_wing"),
+        )
+        if component_id in component_metadata and component_metadata[component_id] != metadata:
+            raise ValueError(
+                f"Patches belonging to component {component_id!r} have inconsistent "
+                "symmetry or vertical-surface metadata."
+            )
+        component_metadata[component_id] = metadata
 
     coordinate_fields = (
         "X", "Y", "Z",
@@ -213,18 +258,17 @@ def sectioned_aircraft_to_vlm_distribution(
         exposed_leading_edge_parts.append(np.ones(n_spanwise, dtype=np.int8))
         chordwise_breaks_parts.append(chordwise_breaks)
         spanwise_breaks_values.append(strip_offset)
-        surface_id_parts.append(np.full(n_panels, surface_id, dtype=np.int32))
+        component_id = patch.component_id or patch_id
+        side_sign = -1 if patch.side == "negative" else 1
+        native_surface_id = component_index[component_id] * side_sign
+        surface_id_parts.append(np.full(n_panels, native_surface_id, dtype=np.int32))
         surface_id_full_parts.append(
-            np.full(n_nodes, surface_id, dtype=np.int32)
+            np.full(n_nodes, native_surface_id, dtype=np.int32)
         )
 
         n_sw_values.append(n_spanwise)
         n_cw_values.append(n_chordwise)
         horizontal_tail_values.append(int(patch.role == "horizontal_tail"))
-        vertical_wing_values.append(
-            int(patch.role in ("vertical_tail", "vertical_wing"))
-        )
-        symmetric_wing_values.append(0)
         delta_curve = points[:, 1:, :] - points[:, :-1, :]
         quarter_chord = points[:, :-1, :] + 0.25 * delta_curve
         three_quarter_chord = points[:, :-1, :] + 0.75 * delta_curve
@@ -421,8 +465,14 @@ def sectioned_aircraft_to_vlm_distribution(
         "n_sw": np.asarray(n_sw_values, dtype=np.int16),
         "n_cw": np.asarray(n_cw_values, dtype=np.int16),
         "horizontal_tail": np.asarray(horizontal_tail_values, dtype=np.int8),
-        "vertical_wing": np.asarray(vertical_wing_values, dtype=np.int8),
-        "symmetric_wings": np.asarray(symmetric_wing_values, dtype=np.int8),
+        "vertical_wing": np.asarray(
+            [int(component_metadata[key][1]) for key in component_order],
+            dtype=np.int8,
+        ),
+        "symmetric_wings": np.asarray(
+            [int(component_metadata[key][0]) for key in component_order],
+            dtype=np.int8,
+        ),
         "vortex_lift": np.asarray(vortex_lift_flags, dtype=bool),
         "panels_per_strip": panels_per_strip,
         "chordwise_panel_number": np.concatenate(chordwise_panel_number_parts),
@@ -445,6 +495,9 @@ def sectioned_aircraft_to_vlm_distribution(
 
     distribution["n_cp"] = int(panel_offset)
     distribution["n_w"] = len(patch_ids)
-    distribution["n_f"] = 0
-    distribution["counter"] = len(patch_ids)
+    distribution["n_f"] = sum(
+        aircraft.patches[patch_id].role == "fuselage_vlm_surface"
+        for patch_id in patch_ids
+    )
+    distribution["counter"] = len(component_order)
     return distribution
