@@ -406,6 +406,18 @@ def test_native_vlm_objective_groups_full_vehicle_surfaces_and_differentiates_re
             ),
         )
 
+    vertical_surface = SectionedSurface(
+        span,
+        curve,
+        np.stack(
+            (
+                curve_mesh + 0.2 * span_mesh,
+                0.2 * curve_mesh,
+                span_mesh,
+            ),
+            axis=-1,
+        ),
+    )
     geometry = AircraftGeometry({
         "wing:main:positive": SurfacePatch(
             "wing:main:positive", "wing", surface(),
@@ -416,7 +428,7 @@ def test_native_vlm_objective_groups_full_vehicle_surfaces_and_differentiates_re
             component_id="wing:main", side="negative", symmetric=True,
         ),
         "wing:vertical": SurfacePatch(
-            "wing:vertical", "vertical_tail", surface(z_scale=0.2),
+            "wing:vertical", "vertical_tail", vertical_surface,
             component_id="wing:vertical", side="positive",
         ),
         "fuselage:positive": SurfacePatch(
