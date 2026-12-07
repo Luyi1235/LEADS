@@ -240,7 +240,7 @@ def main() -> int:
         "surface_ID",
         "surface_ID_full",
     ):
-        native_array = np.asarray(native[field])
+        native_array = np.asarray(native[field][0])
         imported_array = np.asarray(imported[field][0])
         passed = native_array.shape == imported_array.shape and np.array_equal(
             native_array, imported_array
@@ -274,9 +274,9 @@ def main() -> int:
 
     passed = bool(
         field_contract_matches
-        and imported.n_w == native.n_w
-        and imported.n_f == native.n_f
-        and imported.n_cp == native.n_cp
+        and imported.n_w == native_unbatched.n_w
+        and imported.n_f == native_unbatched.n_f
+        and imported.n_cp == native_unbatched.n_cp
         and all(item["passed"] for item in field_reports)
         and all(item["passed"] for item in topology_reports)
         and all(item["passed"] for item in coefficient_reports.values())
@@ -296,11 +296,11 @@ def main() -> int:
         "fuselage_components": [fuselage.tag for fuselage in vehicle.fuselages],
         "patch_order": list(patch_order),
         "patch_count": len(imported_geometry.patch_ids),
-        "native_n_w": int(native.n_w),
+        "native_n_w": int(native_unbatched.n_w),
         "sectioned_n_w": int(imported.n_w),
-        "native_n_f": int(native.n_f),
+        "native_n_f": int(native_unbatched.n_f),
         "sectioned_n_f": int(imported.n_f),
-        "native_panel_count": int(native.n_cp),
+        "native_panel_count": int(native_unbatched.n_cp),
         "sectioned_panel_count": int(imported.n_cp),
         "horizontal_tail_dynamic_pressure_ratio": args.horizontal_tail_dynamic_pressure_ratio,
         "field_contract_matches": field_contract_matches,
