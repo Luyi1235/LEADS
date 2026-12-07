@@ -71,21 +71,6 @@ def _compare_field(native, imported, field, *, atol, rtol):
     return report
 
 
-def _native_patch_order(vehicle):
-    order = []
-    for wing in vehicle.wings:
-        sides = ["positive"]
-        if bool(getattr(wing, "xz_plane_symmetric", False)):
-            sides.append("negative")
-        order.extend(f"wing:{wing.tag}:{side}" for side in sides)
-    for fuselage in vehicle.fuselages:
-        order.extend(
-            f"fuselage:{fuselage.tag}:{side}"
-            for side in ("positive", "negative")
-        )
-    return tuple(order)
-
-
 def _make_conditions(Data, alpha_deg, mach, speed):
     conditions = Data()
     conditions.aerodynamics = Data()
@@ -192,6 +177,7 @@ def main() -> int:
     from cross_layout_morphing.adapters import (
         RCAIDE_VLM_LATTICE_FIELDS,
         rcaide_vehicle_to_vlm_geometry,
+        rcaide_vehicle_vlm_patch_order,
         sectioned_aircraft_to_vlm_distribution,
     )
 
@@ -211,7 +197,7 @@ def main() -> int:
         args.n_chordwise,
         cosine_spacing=spacing,
     )
-    patch_order = _native_patch_order(vehicle)
+    patch_order = rcaide_vehicle_vlm_patch_order(vehicle)
     imported = sectioned_aircraft_to_vlm_distribution(
         imported_geometry,
         n_cases=1,
