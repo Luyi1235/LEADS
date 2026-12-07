@@ -253,7 +253,10 @@ class NativeVLMTrimProblem:
         if fraction.shape != ():
             raise ValueError("morph_fraction must be scalar.")
 
-        morph_design = xp.stack((fraction, trim_controls[1]))
+        if getattr(self.morph_problem, "has_flight_alpha", False):
+            morph_design = xp.stack((fraction, trim_controls[0], trim_controls[1]))
+        else:
+            morph_design = xp.stack((fraction, trim_controls[1]))
         native_design = xp.stack((fraction, trim_controls[1], trim_controls[0]))
         final_points, _ = self.morph_problem.geometry_points(
             morph_design, xp=xp

@@ -44,7 +44,7 @@ def make_aircraft(sweep, twist):
     })
 
 
-def make_morph_problem():
+def make_morph_problem(*, flight_alpha=False):
     aircraft_a = make_aircraft(.08, .01)
     aircraft_b = make_aircraft(.24, .08)
     surface = aircraft_a.patches["wing"].surface
@@ -56,6 +56,8 @@ def make_morph_problem():
         shape_modes={"wing": mode},
         coefficient_bounds=(-.12, .12),
         initial_alpha=.4,
+        flight_alpha_bounds=(-.1, .2) if flight_alpha else None,
+        initial_flight_alpha=.03,
         enforce_c0=False,
     )
 
@@ -93,6 +95,25 @@ def test_alpha_conditions_provider_inserts_dynamic_alpha_without_mutating_baseli
     np.testing.assert_array_equal(conditions.aerodynamics.angles.beta, [[.02]])
     np.testing.assert_array_equal(baseline.aerodynamics.angles.beta, [[.02]])
     assert conditions is not baseline
+
+
+
+
+def test_native_trim_shares_flight_alpha_slot_with_morph_geometry_design():
+    morph = make_morph_problem(flight_alpha=True)
+    assert morph.has_flight_alpha
+    problem = NativeVLMTrimProblem(
+        morph,
+        FakeNativeVLM(),
+        target_lift_coefficient=.35,
+    )
+    evaluation = problem.evaluate(
+        jnp.asarray([.07, .04]),
+        jnp.asarray(.4),
+        xp=jnp,
+    )
+    assert np.isfinite(float(evaluation.lift_coefficient))
+    assert np.isfinite(float(evaluation.pitching_moment_coefficient))
 
 
 def test_native_vlm_trim_solves_lift_and_pitch_moment_and_implicit_drag_gradient():
@@ -171,3 +192,20 @@ def test_native_trim_rejects_multiple_modes_and_invalid_target_configuration():
             weight_provider=lambda fraction, xp: 1000.0,
             dynamic_pressure=100.0,
         )
+
+
+def test_native_trim_shares_flight_alpha_slot_with_morph_geometry_design():
+    morph = make_morph_problem(flight_alpha=True)
+    assert morph.has_flight_alpha
+    problem = NativeVLMTrimProblem(
+        morph,
+        FakeNativeVLM(),
+        target_lift_coefficient=.35,
+    )
+    evaluation = problem.evaluate(
+        jnp.asarray([.07, .04]),
+        jnp.asarray(.4),
+        xp=jnp,
+    )
+    assert np.isfinite(float(evaluation.lift_coefficient))
+    assert np.isfinite(float(evaluation.pitching_moment_coefficient))

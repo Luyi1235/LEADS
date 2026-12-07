@@ -278,3 +278,57 @@ limits, and verify the solution with the independent native RCAIDE analysis.
 The present design vector's first entry remains the layout fraction; flight
 condition alpha is supplied through the VLM conditions and is not silently
 treated as a design variable.
+
+
+## Independent flight angle of attack
+
+For a direct bounded optimization that varies flight angle of attack together
+with layout and shape, set `flight_alpha_bounds`. The optimizer design vector
+then has the stable ordering:
+
+    [layout_fraction, flight_alpha_rad, shape_mode_0, ..., shape_mode_n]
+
+Without `flight_alpha_bounds`, the legacy ordering
+`[layout_fraction, shape_mode_0, ...]` is unchanged. Flight angle is in
+radians; it does not alter the geometry interpolation or the control-mode
+basis interpolation, both of which continue to use `layout_fraction`.
+
+For the native VLM adapter, construct fresh conditions from the flight-alpha
+slot using the existing conditions provider:
+
+```python
+from cross_layout_morphing.adapters import (
+    make_alpha_conditions_provider,
+    make_native_rcaide_vlm_objective,
+)
+
+problem = MorphOptimizationProblem(
+    aircraft_737,
+    aircraft_bwb,
+    native_aero_objective,
+    shape_mode_provider=control_surface_basis,
+    n_shape_modes=1,
+    flight_alpha_bounds=(np.deg2rad(-2.0), np.deg2rad(14.0)),
+    initial_flight_alpha=np.deg2rad(3.0),
+    coefficient_bounds=(-np.deg2rad(25.0), np.deg2rad(25.0)),
+)
+
+conditions_provider = make_alpha_conditions_provider(
+    RCAIDEData,
+    baseline_conditions,
+    design_index=problem.flight_alpha_index,
+)
+```
+
+Pass `conditions_provider` when constructing the native VLM objective. The
+adapter reads layout fraction from design index 0 for CG/reference interpolation;
+the conditions provider reads the independent flight-alpha index. Shape-mode
+coefficients begin at index 2 when flight alpha is enabled. This avoids
+accidentally using the layout fraction as angle of attack.
+
+`NativeVLMTrimProblem` remains the preferred route when solving the two
+longitudinal equilibrium equations explicitly. It can now share the same
+flight-alpha slot in `MorphOptimizationProblem` while retaining its implicit
+root solve for [flight alpha, elevator/elevon command]. Do not add a second
+independent flight-alpha variable to the outer optimizer when using that
+implicit trim layer.
