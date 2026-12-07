@@ -16,10 +16,10 @@
 ### Validation
 
 - Command: pytest -q
-- Result: 7 passed.
+- Result: 9 passed.
 - Coverage: endpoint and midpoint morphing, common-grid resampling, fixed mesh
   shape, invalid chord detection, grid compatibility, JIT-compiled JAX gradient
-  against central finite differences, and JIT-compiled resampling.
+  against central finite differences, JIT-compiled resampling, and RCAIDE adapter behavior against mocked upstream helper calls.
 
 ### Known limitations
 

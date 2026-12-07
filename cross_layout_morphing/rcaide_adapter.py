@@ -17,6 +17,14 @@ def from_rcaide_wing(
     Moving control surfaces, vertical tails and non-standard symmetry are not
     included in this first adapter milestone.
     """
+    if bool(getattr(wing, "vertical", False)):
+        raise NotImplementedError("only horizontal wings are supported in this milestone")
+    if bool(getattr(wing, "yz_plane_symmetric", False)) or bool(getattr(wing, "xy_plane_symmetric", False)):
+        raise NotImplementedError("only standard XZ-plane symmetry is supported")
+    control_surfaces = getattr(wing, "control_surfaces", None)
+    if control_surfaces is not None and len(list(control_surfaces)) > 0:
+        raise NotImplementedError("moving control surfaces are not represented in this milestone")
+
     try:
         from RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.generate_wing_vortex_distribution import (
             airfoil_points_at, interpolated_airfoil_points,
@@ -24,12 +32,6 @@ def from_rcaide_wing(
         from RCAIDE.Library.Methods.Geometry.Planform.convert_sweep import convert_sweep_segments
     except ImportError as exc:  # pragma: no cover - external submodule dependency
         raise ImportError("from_rcaide_wing requires the pinned RCAIDE_LEADS package") from exc
-
-    if bool(getattr(wing, "vertical", False)):
-        raise NotImplementedError("only horizontal wings are supported in this milestone")
-    if bool(getattr(wing, "yz_plane_symmetric", False)) or bool(getattr(wing, "xy_plane_symmetric", False)):
-        raise NotImplementedError("only standard XZ-plane symmetry is supported")
-
     eta, xi = np.asarray(eta, dtype=float), np.asarray(xi, dtype=float)
     if eta.ndim != 1 or xi.ndim != 1 or eta.size < 2 or xi.size < 2:
         raise ValueError("eta and xi must be 1-D grids with at least two points")
