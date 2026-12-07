@@ -73,10 +73,10 @@ def test_imported_positive_and_negative_wing_patches_follow_native_origin_mirror
     np.testing.assert_allclose(positive.span_eta, [0.0, 0.5, 1.0])
     np.testing.assert_allclose(positive.points[:, :, 0], negative.points[:, :, 0])
     np.testing.assert_allclose(positive.points[:, :, 2], negative.points[:, :, 2])
-    # RCAIDE mirrors the local span coordinate, then adds wing.origin[1].
+    # RCAIDE mirrors the local span coordinate and component origin together.
     np.testing.assert_allclose(
         positive.points[:, :, 1] + negative.points[:, :, 1],
-        2.0 * wing.origin[0, 1],
+        0.0,
     )
 
 
@@ -135,7 +135,7 @@ def test_layout_station_count_must_match_panel_count():
         )
 
 
-def test_vertical_wing_negative_side_mirrors_local_height_about_origin():
+def test_vertical_wing_negative_side_mirrors_local_height_and_origin():
     wing = make_wing(vertical=True)
     wing.origin = np.array([[1.0, 2.5, 3.0]])
     layout = make_layout()
@@ -149,7 +149,7 @@ def test_vertical_wing_negative_side_mirrors_local_height_about_origin():
 
     np.testing.assert_allclose(
         positive.points[:, :, 1] + negative.points[:, :, 1],
-        2.0 * wing.origin[0, 1],
+        0.0,
     )
     np.testing.assert_allclose(
         positive.points[:, :, 2], negative.points[:, :, 2]
