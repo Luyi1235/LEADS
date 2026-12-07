@@ -208,12 +208,28 @@ def main():
                 f"physical_controls={np.asarray(physical_controls)}, "
                 f"residual={np.asarray(root_result.residual)}, "
                 f"initial_residual={np.asarray(initial_residual)}, "
-                f"initial_jacobian={np.asarray(initial_jacobian)}"
+                f"initial_jacobian={np.asarray(initial_jacobian)}, "
+                f"control_authority_by_layout={control_authority}"
             )
         return root_result, physical_controls, evaluation
 
-    endpoint_reports = {}
+    control_authority = {}
     for fraction in (0.0, 0.5, 1.0):
+        initial_controls = bounded_controls(initial_raw)
+        initial_residual = trim_problem.residual(
+            initial_controls, jnp.asarray(fraction)
+        )
+        initial_jacobian = jax.jacfwd(
+            lambda values: trim_problem.residual(values, jnp.asarray(fraction))
+        )(initial_controls)
+        control_authority[str(fraction)] = {
+            "initial_residual": np.asarray(initial_residual).tolist(),
+            "trim_jacobian": np.asarray(initial_jacobian).tolist(),
+            "dCM_d_control_per_radian": float(np.asarray(initial_jacobian[1, 1])),
+        }
+
+    endpoint_reports = {}
+    for fraction in (0.0, 1.0, 0.5):
         root_result, controls, evaluation = trim_at(fraction)
         endpoint_reports[str(fraction)] = {
             "flight_alpha_degrees": float(np.rad2deg(np.asarray(controls[0]))),
@@ -257,6 +273,7 @@ def main():
         "solver": "pinned RCAIDE native VLM with activation-aware topology and implicit trim",
         "trim_unknowns": ["flight_angle_of_attack_rad", "elevator_or_elevon_rad"],
         "trim_residuals": ["CLift - weight/(q*S_ref)", "CM_about_interpolated_CG"],
+        "control_authority_by_layout": control_authority,
         "layout_endpoint_and_midpoint_trim": endpoint_reports,
         "gradient_layout_fraction": float(layout),
         "jax_trimmed_CDi_gradient": float(np.asarray(automatic)),
