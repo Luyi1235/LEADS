@@ -15,6 +15,62 @@ ReferenceGeometryProvider = Callable[[Any, Any, Any], tuple[Any, Any, Any]]
 ConditionsProvider = Callable[[Any, Any, Any], Any]
 
 
+
+def make_trim_objective_scalarizer(
+    *,
+    target_lift_coefficient: float,
+    target_pitching_moment_coefficient: float = 0.0,
+    lift_weight: float = 1.0,
+    pitching_moment_weight: float = 1.0,
+    induced_drag_weight: float = 0.0,
+    control_effort_weight: float = 0.0,
+    control_design_indices: Sequence[int] = (),
+) -> ResultScalarizer:
+    """Build a differentiable lift/pitch trim merit function for native VLM.
+
+    Pitching moment is evaluated about the interpolated CG used by the native
+    objective. This is a soft-constraint merit function, not an exact trim
+    solve: inspect CL/CM residuals separately and supply suitable flight
+    conditions and control design variables.
+    """
+    values = {
+        "target_lift_coefficient": target_lift_coefficient,
+        "target_pitching_moment_coefficient": target_pitching_moment_coefficient,
+        "lift_weight": lift_weight,
+        "pitching_moment_weight": pitching_moment_weight,
+        "induced_drag_weight": induced_drag_weight,
+        "control_effort_weight": control_effort_weight,
+    }
+    for name, value in values.items():
+        if not np.isfinite(float(value)):
+            raise ValueError(f"{name} must be finite.")
+    for name in ("lift_weight", "pitching_moment_weight",
+                 "induced_drag_weight", "control_effort_weight"):
+        if float(values[name]) < 0.0:
+            raise ValueError(f"{name} must be non-negative.")
+    indices = tuple(control_design_indices)
+    if (any(isinstance(i, bool) or not isinstance(i, (int, np.integer)) or i < 0
+            for i in indices) or len(set(indices)) != len(indices)):
+        raise ValueError("control_design_indices must be unique non-negative integers.")
+
+    def scalarizer(results: Any, design: Any) -> Any:
+        xp = np
+        if type(results.CLift).__module__.startswith(("jax", "jaxlib")):
+            import jax.numpy as xp
+        cl_error = xp.asarray(results.CLift)[0, 0] - float(target_lift_coefficient)
+        cm_error = xp.asarray(results.CM)[0, 0] - float(target_pitching_moment_coefficient)
+        cdi = xp.asarray(results.CDrag_induced)[0, 0]
+        effort = xp.sum(xp.asarray(design)[list(indices)] ** 2) if indices else xp.asarray(0.0)
+        return (
+            float(lift_weight) * cl_error**2
+            + float(pitching_moment_weight) * cm_error**2
+            + float(induced_drag_weight) * cdi
+            + float(control_effort_weight) * effort
+        )
+
+    return scalarizer
+
+
 class NativeRCAIDEVLMObjective:
     """Call the pinned RCAIDE VLM solver and reduce its results to one scalar.
 

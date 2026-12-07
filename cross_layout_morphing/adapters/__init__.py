@@ -20,6 +20,7 @@ from .rcaide_vlm import rcaide_wing_to_sectioned_surface
 from .rcaide_vlm_objective import (
     NativeRCAIDEVLMObjective,
     make_native_rcaide_vlm_objective,
+    make_trim_objective_scalarizer,
     make_alpha_conditions_provider,
 )
 from .sectioned_vlm import (
@@ -55,5 +56,6 @@ __all__ = [
     "sectioned_aircraft_to_vlm_distribution",
     "validate_rcaide_wing_vlm_nodes",
     "make_native_rcaide_vlm_objective",
+    "make_trim_objective_scalarizer",
     "make_alpha_conditions_provider",
 ]
