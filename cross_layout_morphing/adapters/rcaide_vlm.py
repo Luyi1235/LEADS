@@ -28,6 +28,25 @@ def _spanwise_station_coordinates(
     return np.linspace(0.0, span, n_spanwise_panels + 1)
 
 
+def _native_control_surface_helpers():
+    """Load RCAIDE's own control-surface span and hinge-rotation routines."""
+    try:
+        from RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.generate_wing_vortex_distribution import (
+            apply_control_surface_deflections,
+            span_coverage,
+        )
+    except ImportError as error:
+        raise ImportError(
+            "RCAIDE is required to apply native control-surface geometry."
+        ) from error
+    return apply_control_surface_deflections, span_coverage
+
+
+def _station_control_surfaces(station):
+    value = getattr(station, "control_surfaces", ())
+    return () if value is None else value
+
+
 def _wing_layout_to_sectioned_surface(
     wing: Any,
     layout: Any,
@@ -76,6 +95,14 @@ def _wing_layout_to_sectioned_surface(
         raise ValueError("Each VLM station must contain at least two camber-line points.")
 
     points = np.empty((len(stations), n_curve, 3), dtype=float)
+    has_control_surfaces = any(
+        len(_station_control_surfaces(station)) > 0
+        for station in stations
+    )
+    if has_control_surfaces:
+        apply_control_surface_deflections, span_coverage = (
+            _native_control_surface_helpers()
+        )
 
     for i_station, (station, delta_y) in enumerate(
         zip(stations, station_coordinates)
@@ -140,16 +167,7 @@ def _wing_layout_to_sectioned_surface(
         airfoil_x_dim = airfoil_x * local_chord
         airfoil_z_dim = airfoil_z * local_chord
         deflections = []
-        for moved in getattr(station, "control_surfaces", ()):
-            try:
-                from RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.generate_wing_vortex_distribution import (
-                    apply_control_surface_deflections,
-                    span_coverage,
-                )
-            except ImportError as error:
-                raise ImportError(
-                    "RCAIDE is required to apply native control-surface geometry."
-                ) from error
+        for moved in _station_control_surfaces(station):
             control_surface = wing.control_surfaces[moved.tag]
             coverage = span_coverage(
                 control_surface.span_fraction_start,
