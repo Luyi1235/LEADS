@@ -106,6 +106,11 @@ def panel_activation_from_patch_weights(distribution: Any, patch_ids: Sequence[s
         raise ValueError("patch_weights must contain exactly the patch IDs in patch order.")
     if int(distribution.n_w) != len(ids):
         raise ValueError("patch_ids must match the VLM distribution surface count.")
+    declared_order = distribution.get("patch_ids")
+    if declared_order is not None and tuple(declared_order) != ids:
+        raise ValueError(
+            "patch_ids must match the VLM distribution's declared patch order."
+        )
     namespace = _namespace(distribution.XC, xp)
     n_sw = np.asarray(distribution.n_sw)[0]
     n_cw = np.asarray(distribution.n_cw)[0]
@@ -201,6 +206,11 @@ def make_activation_aware_vlm_solver(native_vlm_solver: Callable[..., Any]):
         activation = VD.get("panel_activation") if isinstance(VD, Mapping) else getattr(VD, "panel_activation", None)
         if activation is None:
             return native_vlm_solver(conditions, settings, geometry, VD=VD)
+        if bool(getattr(settings, "use_VORLAX_matrix_calculation", False)):
+            raise NotImplementedError(
+                "Activation-aware VLM currently supports RCAIDE's body-frame "
+                "influence matrix, not use_VORLAX_matrix_calculation=True."
+            )
 
         if not isinstance(VD, Mapping):
             raise TypeError("Activation-aware VLM requires a mapping-like distribution.")

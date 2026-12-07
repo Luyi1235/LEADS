@@ -32,10 +32,15 @@ without the flag scaling, an inactive swept panel could retain spurious suction
 loads. The native pressure, induced-drag and moment calculations remain in use.
 
 The objective expands one lifecycle weight per patch into panel weights using
-the distribution's static n_sw * n_cw counts. The patch order supplied to the
-objective must exactly match the sectioned lattice assembly order. Native
-vehicle wing components must precede fuselage lifting planes, as expected by
-the existing RCAIDE postprocessor.
+the distribution's static n_sw * n_cw counts. The distribution records its
+patch_ids, and the objective checks exact patch-order equality before mapping
+weights. Native vehicle wing components must precede fuselage lifting planes,
+as expected by the existing RCAIDE postprocessor.
+
+The validated path uses RCAIDE's default body-frame influence matrix
+(use_VORLAX_matrix_calculation=False). The alternate VORLAX matrix branch is
+explicitly rejected because its EW matrix is also reused for leading-edge
+postprocessing and needs a separate, correctly weighted velocity field.
 
 ## Endpoint semantics and limitations
 

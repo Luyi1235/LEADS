@@ -84,6 +84,18 @@ def test_panel_weights_expand_in_patch_order():
     np.testing.assert_allclose(weights, [.25] * 4 + [.8] * 6)
 
 
+def test_panel_weights_reject_mismatched_declared_patch_order():
+    distribution = VLMDistribution(
+        n_w=2, n_cp=4, n_sw=np.array([[1, 1]]),
+        n_cw=np.array([[2, 2]]), XC=np.zeros((1, 4)),
+        patch_ids=("right", "left"),
+    )
+    with pytest.raises(ValueError, match="declared patch order"):
+        panel_activation_from_patch_weights(
+            distribution, ("left", "right"), {"left": .2, "right": .8}
+        )
+
+
 def test_panel_weights_reject_missing_patch_and_bad_scalar():
     distribution = VLMDistribution(n_w=1, n_cp=2, n_sw=np.array([[1]]),
                                    n_cw=np.array([[2]]), XC=np.zeros((1, 2)))
@@ -104,6 +116,7 @@ def test_strip_activation_reduces_uniform_panel_weights_to_span_strips():
     distribution = VLMDistribution(
         n_w=2, n_cp=10, n_sw=np.array([[2, 3]]),
         n_cw=np.array([[2, 2]]), XC=np.zeros((1, 10)),
+        patch_ids=("left", "right"),
     )
     weights = np.array([.2] * 4 + [.7] * 6)
     strips = strip_activation_from_panel_weights(distribution, weights)
