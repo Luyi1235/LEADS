@@ -95,6 +95,7 @@ Still pending:
 - Extend the validated camber-sheet intersection screen to full-thickness OML upper/lower skins, leading/trailing-edge closures, and fuselage-body surfaces.
 - Confirm that fuselage_section_3 is the physically correct BWB centerbody boundary; its geometric C1 metrics are promising, but component semantics and reference-aircraft design intent still need engineering review.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
-- Run finite-difference gradient validation through the complete 737/BWB native VLM models, including tails and fuselage lifting planes; then add control-surface trim and Mission-level constraints.
+- Full-vehicle native VLM JAX gradients now pass central finite-difference checks for both 737 and BWB, including tails and the 737 simplified fuselage lifting plane. Relative coefficient-gradient errors are 1e-9 to 1e-11; the combined objective errors are 3.34e-8 (737) and 2.78e-9 (BWB).
+- Add control-surface geometry/trim and Mission-level constraints, then validate the coupled whole-aircraft optimizer.
 - Develop a topology-transition model for the 737 horizontal tail and single vertical tail versus the tailless BWB and its twin vertical tails. The current fixed-topology common-core morph intentionally does not collapse or duplicate these appendages.
 - Extend the optimization design space to physical planform/section parameters and integrate validated whole-aircraft aerodynamics, trim, and Mission analysis.
