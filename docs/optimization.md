@@ -254,3 +254,27 @@ appropriate for small-angle gradient/trim development, not a replacement for
 RCAIDE's exact finite-angle hinge kinematics at large deflections. Rebuild the
 basis if the baseline control command, control-surface geometry or VLM grid
 changes.
+
+
+## Lift and pitch trim merit function
+
+`make_trim_objective_scalarizer` builds a differentiable merit function for
+the native RCAIDE VLM result:
+
+    J_trim = w_L (CL - CL_target)^2
+           + w_M (CM_cg - CM_target)^2
+           + w_D CDi
+           + w_u ||u||^2
+
+The moment coefficient is the native VLM pitching moment about the
+interpolated center of gravity supplied to the adapter. The optional control
+indices select entries in the optimizer design vector (for example, the
+elevator/elevon mode coefficient) for effort regularization.
+
+This is a soft-constraint objective, not a simultaneous equation trim solver.
+A production trim study must also vary flight angle of attack and control
+commands, report the unweighted CL and CM residuals, enforce operational
+limits, and verify the solution with the independent native RCAIDE analysis.
+The present design vector's first entry remains the layout fraction; flight
+condition alpha is supplied through the VLM conditions and is not silently
+treated as a design variable.
