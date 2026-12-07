@@ -121,8 +121,10 @@ def _make_solver_geometry(Data, vehicle):
     if cg.size < 3:
         raise ValueError("Vehicle center_of_gravity must contain XYZ coordinates.")
     geometry.mass_properties.center_of_gravity = cg.reshape(-1, 3)[:1]
-    geometry.wings = list(vehicle.wings)
-    geometry.fuselages = list(vehicle.fuselages)
+    # RCAIDE VLM iterates geometry.wings.values() when collecting per-wing
+    # coefficients, so preserve the native component containers.
+    geometry.wings = vehicle.wings
+    geometry.fuselages = vehicle.fuselages
     # This validation intentionally excludes propulsion wake coupling.
     geometry.networks = []
     return geometry
