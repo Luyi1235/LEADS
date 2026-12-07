@@ -29,6 +29,10 @@ class SurfacePatch:
     role: str
     surface: SectionedSurface
     parent_id: str | None = None
+    component_id: str | None = None
+    side: str | None = None
+    symmetric: bool = False
+    vortex_lift: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.patch_id, str) or not self.patch_id.strip():
@@ -46,6 +50,17 @@ class SurfacePatch:
                 raise ValueError("parent_id must be None or a non-empty string.")
             if self.parent_id == self.patch_id:
                 raise ValueError("A surface patch cannot be its own parent.")
+        if self.component_id is not None:
+            if not isinstance(self.component_id, str) or not self.component_id.strip():
+                raise ValueError("component_id must be None or a non-empty string.")
+            if self.component_id != self.component_id.strip():
+                raise ValueError("component_id must not have surrounding whitespace.")
+        if self.side not in (None, "positive", "negative"):
+            raise ValueError("side must be None, 'positive', or 'negative'.")
+        if not isinstance(self.symmetric, bool):
+            raise TypeError("symmetric must be a boolean.")
+        if not isinstance(self.vortex_lift, bool):
+            raise TypeError("vortex_lift must be a boolean.")
 
 
 @dataclass(frozen=True)
@@ -138,6 +153,10 @@ def resample_aircraft_geometry(
             role=patch.role,
             surface=resampled,
             parent_id=patch.parent_id,
+            component_id=patch.component_id,
+            side=patch.side,
+            symmetric=patch.symmetric,
+            vortex_lift=patch.vortex_lift,
         )
 
     return AircraftGeometry(
