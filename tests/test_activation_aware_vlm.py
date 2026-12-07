@@ -155,3 +155,43 @@ def test_invalid_diagonal_rejected_only_for_deactivated_panels():
     activate_vlm_influence_matrix(matrix, np.ones(2))
     with pytest.raises(ValueError, match="nonzero diagonal"):
         activate_vlm_influence_matrix(matrix, np.array([0., 1.]))
+
+
+
+def fake_vlm_with_jax_angle(conditions, settings, geometry, VD=None):
+    del settings, geometry
+    matrix, _, _, _ = compute_wing_induced_velocity(
+        VD, np.array([[.3]]), compute_EW=True, delta=np.zeros((1, 2))
+    )
+    rhs = compute_RHS_matrix(VD).RHS
+    del matrix, rhs
+    alpha = conditions.aerodynamics.angles.alpha
+    return np.sin(alpha) + np.cos(alpha) * np.ones_like(alpha)
+
+
+def test_activation_aware_private_numpy_dispatch_supports_jax_flight_angle():
+    jax = pytest.importorskip("jax")
+    import jax.numpy as jnp
+    from types import SimpleNamespace
+
+    solver = make_activation_aware_vlm_solver(fake_vlm_with_jax_angle)
+    distribution = {
+        "panel_activation": jnp.array([1., .7]),
+        "n_w": 2, "n_cp": 2, "n_sw": np.array([[1, 1]]),
+        "n_cw": np.array([[1, 1]]), "XC": jnp.zeros((1, 2)),
+        "exposed_leading_edge_flag": np.array([[1., 1.]]),
+    }
+    settings = SimpleNamespace(use_VORLAX_matrix_calculation=False)
+
+    def value(alpha):
+        conditions = SimpleNamespace(
+            aerodynamics=SimpleNamespace(
+                angles=SimpleNamespace(alpha=jnp.reshape(alpha, (1, 1)))
+            )
+        )
+        return jnp.sum(solver(conditions, settings, None, VD=distribution))
+
+    angle = jnp.asarray(.23)
+    automatic = jax.grad(value)(angle)
+    expected = jnp.cos(angle) - jnp.sin(angle)
+    np.testing.assert_allclose(np.asarray(automatic), np.asarray(expected), rtol=1.e-12, atol=1.e-12)
