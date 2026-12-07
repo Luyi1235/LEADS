@@ -89,8 +89,8 @@ def main():
         source_wing_tag="horizontal_stabilizer",
         target_wing_tag="main_wing",
         control_surface_tag="elevator",
-        target_control_surface_tags=("elevator", "aileron"),
-        target_elevon_tags=("aileron",),
+        target_control_surface_tags=("elevator", "flap", "aileron"),
+        target_elevon_tags=("flap", "aileron"),
         perturbation_degrees=1.0,
         n_spanwise_panels=n_spanwise,
         n_chordwise_panels=n_chordwise,
@@ -205,7 +205,7 @@ def main():
             raise AssertionError(
                 f"Trim failed at layout fraction {layout_fraction}: "
                 f"raw_controls={np.asarray(root_result.controls)}, "
-                f"physical_controls={np.asarray(controls)}, "
+                f"physical_controls={np.asarray(physical_controls)}, "
                 f"residual={np.asarray(root_result.residual)}, "
                 f"initial_residual={np.asarray(initial_residual)}, "
                 f"initial_jacobian={np.asarray(initial_jacobian)}"
