@@ -40,6 +40,9 @@ def main():
         assert baseline.n_cp == candidate.n_cp == count
         assert set(candidate) == set(baseline)
         for field in baseline:
+            if field == "patch_ids":
+                assert candidate[field] == baseline[field]
+                continue
             np.testing.assert_allclose(candidate[field], baseline[field], rtol=1e-9, atol=1e-9,
                                        err_msg=field)
         report["endpoints"][layout] = {
