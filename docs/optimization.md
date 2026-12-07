@@ -108,11 +108,14 @@ components and excludes the simplified fuselage lifting-plane patches from
 `geometry.wings`. `patch_order` must be used consistently by both the
 optimizer and the objective adapter.
 
-**Important:** full-vehicle lattice and coefficient parity have passed, but
-finite-difference validation of JAX gradients through all 737/BWB tail and
-fuselage lifting-plane components is still pending. The existing native JAX
-gradient test covers the common-core cross-layout morph with C0/C1 seam
-treatment, not the complete vehicle.
+**Gradient status:** full-vehicle JAX gradients through the native VLM
+have now passed central finite-difference checks for both reference aircraft.
+For the 737 (560 panels), relative errors are 1.08e-9 for CLift, 6.78e-9 for
+induced drag, 5.82e-10 for CM, and 3.34e-8 for the combined optimization
+objective. For the BWB (320 panels), the corresponding errors are
+9.04e-11, 6.58e-10, 1.72e-11 and 2.78e-9. These are within-layout shape
+perturbations; the fixed-topology common-core cross-layout morph with C0/C1
+seam treatment has its own independent gradient validation.
 
 ## Topology boundary for cross-layout morphing
 
