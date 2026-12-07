@@ -224,6 +224,9 @@ def test_native_vlm_objective_supports_differentiable_center_of_gravity_provider
         conditions=FakeData(),
         settings=FakeData(),
         scalarizer=lambda result, design: result.CM[0, 0],
+        reference_geometry_provider=lambda design, xp, distribution: (
+            xp.asarray(1.0), xp.asarray(1.0), xp.asarray(1.0)
+        ),
         center_of_gravity_provider=lambda design, xp: xp.asarray(
             [design[0] ** 2, 0.0, 0.0]
         ),
