@@ -172,3 +172,31 @@ def test_morph_rejects_mismatched_parent_relationships():
     aircraft_b = AircraftGeometry(patches)
     with pytest.raises(ValueError, match="parent relationships"):
         morph_aircraft_points(aircraft_a, aircraft_b, 0.5)
+
+
+def test_resampling_preserves_native_component_metadata():
+    source = AircraftGeometry({
+        "wing:main:negative": SurfacePatch(
+            "wing:main:negative",
+            "horizontal_tail",
+            make_surface(np.array([0.0, 1.0]), np.array([0.0, 1.0])),
+            component_id="wing:main",
+            side="negative",
+            symmetric=True,
+            vortex_lift=True,
+        )
+    })
+    resampled = resample_aircraft_geometry(
+        source,
+        {
+            "wing:main:negative": (
+                np.linspace(0.0, 1.0, 4),
+                np.linspace(0.0, 1.0, 5),
+            )
+        },
+    )
+    patch = resampled.patches["wing:main:negative"]
+    assert patch.component_id == "wing:main"
+    assert patch.side == "negative"
+    assert patch.symmetric is True
+    assert patch.vortex_lift is True
