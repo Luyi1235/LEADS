@@ -217,7 +217,7 @@ def main():
 
     endpoint_reports = {}
     initial_raw = jnp.zeros((2,))
-    for fraction in (0.0, 0.5, 1.0):
+    for fraction in (0.0, 1.0, 0.5):
         root_result = solve_trim(
             bounded_residual,
             initial_raw,
@@ -242,13 +242,34 @@ def main():
             "converged": bool(np.asarray(root_result.converged)),
         }
         if not bool(np.asarray(root_result.converged)):
+            source_controls = jnp.asarray([np.deg2rad(6.0), 0.0])
+            source_local_jacobian = jax.jacfwd(
+                lambda values: source_trim_problem.residual(values, jnp.asarray(fraction))
+            )(source_controls)
+            local_reference_chord = (1.0 - fraction) * ref_a[2] + fraction * ref_b[2]
+            local_mac = local_reference_chord
+            local_cg = (1.0 - fraction) * cg_a + fraction * cg_b_source
+            local_neutral_point = estimate_neutral_point_x(
+                float(local_cg[0]),
+                local_reference_chord,
+                float(np.asarray(source_local_jacobian[0, 0])),
+                float(np.asarray(source_local_jacobian[1, 0])),
+            )
+            local_target_cg = center_of_gravity_x_for_static_margin(
+                local_neutral_point, local_mac, static_margin_fraction
+            )
+            calibrated_local_jacobian = jax.jacfwd(
+                lambda values: calibrated_trim_problem.residual(values, jnp.asarray(fraction))
+            )(controls)
             raise AssertionError(
                 f"Calibrated trim failed at layout fraction {fraction}: "
                 f"controls_degrees={np.rad2deg(np.asarray(controls)).tolist()}, "
                 f"residual={np.asarray(root_result.residual).tolist()}, "
+                f"jacobian_at_bound={np.asarray(calibrated_local_jacobian).tolist()}, "
                 f"source_CG={cg_b_source.tolist()}, "
-                f"calibrated_CG={cg_b_calibrated.tolist()}, "
-                f"neutral_point_x={neutral_point_x}"
+                f"endpoint_calibrated_CG={cg_b_calibrated.tolist()}, "
+                f"local_neutral_point_x={local_neutral_point}, "
+                f"local_5pct_margin_CG_x={local_target_cg}"
             )
 
     def trimmed_drag(layout_fraction):
