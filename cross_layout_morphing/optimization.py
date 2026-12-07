@@ -91,6 +91,8 @@ class MorphOptimizationProblem:
         patch_order: Sequence[str] | None = None,
         seam_scale_provider: Callable[[Any, Any], Mapping[str, tuple[Any, Any]]] | None = None,
         shape_modes: Mapping[str, Any] | None = None,
+        shape_mode_provider: Callable[[Any, Any], Mapping[str, Any]] | None = None,
+        n_shape_modes: int | None = None,
         initial_alpha: float = 0.5,
         alpha_bounds: tuple[float, float] = (0.0, 1.0),
         coefficient_bounds: tuple[Any, Any] = (-1.0, 1.0),
@@ -152,37 +154,54 @@ class MorphOptimizationProblem:
         if seam_scale_provider is not None and not callable(seam_scale_provider):
             raise TypeError("seam_scale_provider must be callable or None.")
 
-        if shape_modes is None:
-            basis = {
-                patch_id: np.zeros(
-                    (0,) + aircraft_a.patches[patch_id].surface.points.shape,
-                    dtype=float,
-                )
-                for patch_id in aircraft_a.patch_ids
-            }
-            n_modes = 0
-        else:
-            if not isinstance(shape_modes, Mapping):
-                raise TypeError("shape_modes must map every patch ID to a basis array.")
-            if set(shape_modes) != set(aircraft_a.patch_ids):
-                raise ValueError("shape_modes must contain exactly one basis per patch.")
+        if shape_mode_provider is not None:
+            if not callable(shape_mode_provider):
+                raise TypeError("shape_mode_provider must be callable or None.")
+            if shape_modes is not None:
+                raise ValueError("Use shape_modes or shape_mode_provider, not both.")
+            if (
+                isinstance(n_shape_modes, bool)
+                or n_shape_modes is None
+                or int(n_shape_modes) != n_shape_modes
+                or n_shape_modes < 1
+            ):
+                raise ValueError("n_shape_modes must be a positive integer with a dynamic provider.")
             basis = {}
-            mode_counts = set()
-            for patch_id in aircraft_a.patch_ids:
-                values = np.asarray(shape_modes[patch_id], dtype=float)
-                expected_tail = aircraft_a.patches[patch_id].surface.points.shape
-                if values.ndim != 4 or values.shape[1:] != expected_tail:
-                    raise ValueError(
-                        f"Shape modes for {patch_id!r} must have shape "
-                        f"(n_modes, {expected_tail[0]}, {expected_tail[1]}, 3)."
+            n_modes = int(n_shape_modes)
+        else:
+            if n_shape_modes is not None:
+                raise ValueError("n_shape_modes is only valid with shape_mode_provider.")
+            if shape_modes is None:
+                basis = {
+                    patch_id: np.zeros(
+                        (0,) + aircraft_a.patches[patch_id].surface.points.shape,
+                        dtype=float,
                     )
-                if not np.all(np.isfinite(values)):
-                    raise ValueError(f"Shape modes for {patch_id!r} must be finite.")
-                mode_counts.add(values.shape[0])
-                basis[patch_id] = np.array(values, copy=True)
-            if len(mode_counts) != 1:
-                raise ValueError("Every patch must use the same number of shape modes.")
-            n_modes = mode_counts.pop()
+                    for patch_id in aircraft_a.patch_ids
+                }
+                n_modes = 0
+            else:
+                if not isinstance(shape_modes, Mapping):
+                    raise TypeError("shape_modes must map every patch ID to a basis array.")
+                if set(shape_modes) != set(aircraft_a.patch_ids):
+                    raise ValueError("shape_modes must contain exactly one basis per patch.")
+                basis = {}
+                mode_counts = set()
+                for patch_id in aircraft_a.patch_ids:
+                    values = np.asarray(shape_modes[patch_id], dtype=float)
+                    expected_tail = aircraft_a.patches[patch_id].surface.points.shape
+                    if values.ndim != 4 or values.shape[1:] != expected_tail:
+                        raise ValueError(
+                            f"Shape modes for {patch_id!r} must have shape "
+                            f"(n_modes, {expected_tail[0]}, {expected_tail[1]}, 3)."
+                        )
+                    if not np.all(np.isfinite(values)):
+                        raise ValueError(f"Shape modes for {patch_id!r} must be finite.")
+                    mode_counts.add(values.shape[0])
+                    basis[patch_id] = np.array(values, copy=True)
+                if len(mode_counts) != 1:
+                    raise ValueError("Every patch must use the same number of shape modes.")
+                n_modes = mode_counts.pop()
 
         if not isinstance(coefficient_bounds, (tuple, list)) or len(coefficient_bounds) != 2:
             raise ValueError("coefficient_bounds must be a (lower, upper) pair.")
@@ -207,6 +226,7 @@ class MorphOptimizationProblem:
         self.seams = seam_map
         self.seam_scale_provider = seam_scale_provider
         self.shape_modes = basis
+        self.shape_mode_provider = shape_mode_provider
         self.n_modes = n_modes
         self.n_cases = int(n_cases)
         self.length_scale = scale
@@ -245,14 +265,28 @@ class MorphOptimizationProblem:
             self.aircraft_a, self.aircraft_b, alpha, xp=xp
         )
         if self.n_modes:
-            raw = {
-                patch_id: raw[patch_id] + xp.tensordot(
-                    coefficients,
-                    xp.asarray(self.shape_modes[patch_id]),
-                    axes=((0,), (0,)),
+            mode_basis = (
+                self.shape_mode_provider(alpha, xp)
+                if self.shape_mode_provider is not None
+                else self.shape_modes
+            )
+            if not isinstance(mode_basis, Mapping) or set(mode_basis) != set(self.aircraft_a.patch_ids):
+                raise ValueError("The shape-mode provider must return one basis for every patch.")
+            updated = {}
+            for patch_id in self.aircraft_a.patch_ids:
+                values = xp.asarray(mode_basis[patch_id])
+                expected = (self.n_modes,) + self.aircraft_a.patches[patch_id].surface.points.shape
+                if values.shape != expected:
+                    raise ValueError(
+                        f"Dynamic shape modes for {patch_id!r} must have shape {expected}; "
+                        f"received {values.shape}."
+                    )
+                if xp is np and not np.all(np.isfinite(values)):
+                    raise ValueError(f"Dynamic shape modes for {patch_id!r} must be finite.")
+                updated[patch_id] = raw[patch_id] + xp.tensordot(
+                    coefficients, values, axes=((0,), (0,))
                 )
-                for patch_id in self.aircraft_a.patch_ids
-            }
+            raw = updated
 
         transverse_scales = (
             self.seam_scale_provider(alpha, xp)

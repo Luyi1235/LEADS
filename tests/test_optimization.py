@@ -544,3 +544,71 @@ def test_optimizer_preserves_explicit_native_patch_order():
         np.asarray(expected.XC[0, 0]),
     )
     assert np.all(np.isfinite(np.asarray(expected.XC)))
+
+
+def test_alpha_dependent_shape_mode_provider_is_differentiable():
+    aircraft_a = make_aircraft(0.08, 0.01)
+    aircraft_b = make_aircraft(0.24, 0.08)
+    surface = aircraft_a.patches["wing"].surface
+    span_mesh, curve_mesh = np.meshgrid(
+        surface.span_eta, surface.curve_eta, indexing="ij"
+    )
+    source_mode = np.zeros_like(surface.points)
+    target_mode = np.zeros_like(surface.points)
+    source_mode[:, :, 2] = 0.025 * span_mesh * curve_mesh
+    target_mode[:, :, 2] = 0.075 * span_mesh * curve_mesh
+
+    def dynamic_basis(alpha, xp):
+        mode = (
+            (1.0 - alpha) * xp.asarray(source_mode)
+            + alpha * xp.asarray(target_mode)
+        )
+        return {"wing": mode[None, :, :, :]}
+
+    def aerodynamic_objective(lattice, design):
+        return (
+            jnp.mean(lattice.XC**2)
+            + 0.6 * jnp.mean(lattice.ZC**2)
+            + 0.03 * design[1] ** 2
+        )
+
+    problem = MorphOptimizationProblem(
+        aircraft_a,
+        aircraft_b,
+        aerodynamic_objective,
+        shape_mode_provider=dynamic_basis,
+        n_shape_modes=1,
+        coefficient_bounds=(-0.3, 0.3),
+        shape_regularization_weight=0.01,
+        enforce_c0=False,
+    )
+    design = jnp.asarray([0.43, 0.12])
+    automatic = jax.jit(jax.grad(
+        lambda value: problem.objective(value, xp=jnp)
+    ))(design)
+    finite = []
+    for index in range(2):
+        direction = jnp.zeros((2,)).at[index].set(1.e-3)
+        finite.append(
+            (problem.objective(design + direction, xp=jnp)
+             - problem.objective(design - direction, xp=jnp)) / 2.e-3
+        )
+    np.testing.assert_allclose(
+        np.asarray(automatic), np.asarray(finite), rtol=4.e-3, atol=4.e-5
+    )
+    assert problem.design_size == 2
+
+
+def test_dynamic_shape_mode_provider_validates_patch_basis_shapes():
+    aircraft_a = make_aircraft(0.08, 0.01)
+    aircraft_b = make_aircraft(0.24, 0.08)
+    problem = MorphOptimizationProblem(
+        aircraft_a,
+        aircraft_b,
+        lambda lattice, design: jnp.mean(lattice.XC),
+        shape_mode_provider=lambda alpha, xp: {},
+        n_shape_modes=1,
+        enforce_c0=False,
+    )
+    with pytest.raises(ValueError, match="one basis for every patch"):
+        problem.geometry_points(jnp.asarray([0.4, 0.1]), xp=jnp)

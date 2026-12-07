@@ -225,3 +225,15 @@ conditions, and solver settings; it is not a whole-aircraft Mission analysis.
 The present geometry and intersection screens operate on VLM camber surfaces.
 They do not certify full-thickness OML continuity, watertightness, structural
 integrity, or whole-aircraft collision freedom.
+
+
+## Alpha-dependent shape-mode providers
+
+MorphOptimizationProblem also accepts shape_mode_provider(alpha, xp) together
+with n_shape_modes. The provider returns one basis array per patch with shape
+(n_modes, n_span, n_curve, 3). This supports control-surface modes whose
+location changes between layouts, for example a 737 horizontal-tail elevator
+mode transitioning into a BWB main-wing elevon mode. The returned basis is
+interpolated in the same alpha coordinate as the aircraft geometry and remains
+differentiable under JAX. Static shape_modes and a dynamic provider are
+mutually exclusive.
