@@ -1,7 +1,11 @@
 """Adapters between project geometry and external analysis tools."""
 
 from .rcaide_fuselage import rcaide_fuselage_to_sectioned_surfaces
-from .rcaide_vehicle import rcaide_vehicle_to_vlm_geometry, split_bwb_vlm_surface
+from .rcaide_vehicle import (
+    rcaide_vehicle_to_vlm_geometry,
+    rcaide_vehicle_vlm_patch_order,
+    split_bwb_vlm_surface,
+)
 from .rcaide_vlm import rcaide_wing_to_sectioned_surface
 from .rcaide_vlm_objective import (
     NativeRCAIDEVLMObjective,
@@ -26,6 +30,7 @@ __all__ = [
     "compare_vlm_node_arrays",
     "rcaide_fuselage_to_sectioned_surfaces",
     "rcaide_vehicle_to_vlm_geometry",
+    "rcaide_vehicle_vlm_patch_order",
     "split_bwb_vlm_surface",
     "rcaide_wing_to_sectioned_surface",
     "sectioned_aircraft_to_vlm_distribution",
