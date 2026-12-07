@@ -246,6 +246,62 @@ def main():
             "linearized_controls_within_bounds": linearized_within_bounds,
         }
 
+    # Diagnose each BWB pitch-capable surface independently. The current
+    # combined mode ties all surfaces to one deflection; this report measures
+    # whether that allocation is hiding useful control authority.
+    individual_bwb_control_authority = {}
+    for target_tag in ("elevator", "flap", "aileron"):
+        target_elevons = (target_tag,) if target_tag in ("flap", "aileron") else ()
+        individual_basis = build_737_bwb_elevator_morph_basis(
+            vehicle_737, vehicle_bwb, transition,
+            source_wing_tag="horizontal_stabilizer",
+            target_wing_tag="main_wing",
+            control_surface_tag="elevator",
+            target_control_surface_tags=(target_tag,),
+            target_elevon_tags=target_elevons,
+            target_control_sign=-1.0,
+            perturbation_degrees=1.0,
+            n_spanwise_panels=n_spanwise,
+            n_chordwise_panels=n_chordwise,
+        )
+        individual_morph = MorphOptimizationProblem(
+            transition.source,
+            transition.target,
+            aerodynamic_objective=lambda lattice, design: jnp.asarray(0.0),
+            patch_order=patch_order,
+            shape_mode_provider=individual_basis,
+            n_shape_modes=1,
+            coefficient_bounds=(-np.deg2rad(25.0), np.deg2rad(25.0)),
+            shape_regularization_weight=0.0,
+            initial_alpha=1.0,
+            enforce_c0=False,
+        )
+        individual_trim = NativeVLMTrimProblem(
+            individual_morph,
+            native_objective,
+            weight_provider=weight_provider,
+            dynamic_pressure=dynamic_pressure,
+            lift_residual_scale=1.0,
+            moment_residual_scale=1.0,
+        )
+        nominal_controls = jnp.asarray([np.deg2rad(3.0), 0.0])
+        nominal_residual = individual_trim.residual(
+            nominal_controls, jnp.asarray(1.0)
+        )
+        nominal_jacobian = jax.jacfwd(
+            lambda values: individual_trim.residual(values, jnp.asarray(1.0))
+        )(nominal_controls)
+        individual_bwb_control_authority[target_tag] = {
+            "initial_residual": np.asarray(nominal_residual, dtype=float).tolist(),
+            "dCL_d_flight_alpha_per_radian": float(np.asarray(nominal_jacobian[0, 0])),
+            "dCL_d_surface_per_radian": float(np.asarray(nominal_jacobian[0, 1])),
+            "dCM_d_flight_alpha_per_radian": float(np.asarray(nominal_jacobian[1, 0])),
+            "dCM_d_surface_per_radian": float(np.asarray(nominal_jacobian[1, 1])),
+            "linearized_control_only_deflection_degrees": float(np.rad2deg(
+                -nominal_residual[1] / nominal_jacobian[1, 1]
+            )),
+        }
+
     endpoint_reports = {}
     for fraction in (0.0, 1.0, 0.5):
         root_result, controls, evaluation = trim_at(fraction)
@@ -292,6 +348,7 @@ def main():
         "trim_unknowns": ["flight_angle_of_attack_rad", "elevator_or_elevon_rad"],
         "trim_residuals": ["CLift - weight/(q*S_ref)", "CM_about_interpolated_CG"],
         "control_authority_by_layout": control_authority,
+        "individual_bwb_control_authority": individual_bwb_control_authority,
         "layout_endpoint_and_midpoint_trim": endpoint_reports,
         "gradient_layout_fraction": float(layout),
         "jax_trimmed_CDi_gradient": float(np.asarray(automatic)),
