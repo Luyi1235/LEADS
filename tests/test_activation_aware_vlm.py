@@ -125,9 +125,9 @@ def test_native_vlm_wrapper_uses_private_globals_and_fades_leading_edge_suction(
     solver = make_activation_aware_vlm_solver(fake_vlm)
     distribution = {
         "panel_activation": np.array([1., 0.]),
-        "n_w": 1, "n_cp": 2, "n_sw": np.array([[1]]),
-        "n_cw": np.array([[2]]), "XC": np.zeros((1, 2)),
-        "exposed_leading_edge_flag": np.array([[1.]]),
+        "n_w": 2, "n_cp": 2, "n_sw": np.array([[1, 1]]),
+        "n_cw": np.array([[1, 1]]), "XC": np.zeros((1, 2)),
+        "exposed_leading_edge_flag": np.array([[1., 1.]]),
     }
     gamma, leading_edge_flag = solver(None, None, None, VD=distribution)
     np.testing.assert_allclose(gamma, np.array([.25, 0.]))
