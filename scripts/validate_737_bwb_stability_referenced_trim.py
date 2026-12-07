@@ -330,7 +330,19 @@ def main():
         }
 
     def trimmed_drag(layout_fraction):
-        return trimmed_drag_details(layout_fraction)["drag"]
+        root_result = solve_trim(
+            bounded_residual,
+            gradient_initial_raw,
+            layout_fraction,
+            max_iterations=60,
+            tolerance=2.0e-8,
+            damping=1.0e-8,
+            maximum_step_norm=0.5,
+        )
+        controls = bounded_controls(root_result.controls)
+        return calibrated_trim_problem.evaluate(
+            controls, layout_fraction, xp=jnp
+        ).induced_drag_coefficient
 
     layout = jnp.asarray(0.47)
     automatic = jax.grad(trimmed_drag)(layout)
