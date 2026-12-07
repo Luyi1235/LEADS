@@ -210,7 +210,7 @@ def _private_array_dispatch_function(function: FunctionType, array_namespace: An
         function_globals["array_namespace"] = dispatched_array_namespace
 
     nested_rhs = function_globals.get("build_RHS")
-    if isinstance(nested_rhs, FunctionType):
+    if function.__name__ != "build_RHS" and isinstance(nested_rhs, FunctionType):
         function_globals["build_RHS"] = _private_array_dispatch_function(
             nested_rhs, array_namespace
         )
