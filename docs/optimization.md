@@ -272,12 +272,11 @@ indices select entries in the optimizer design vector (for example, the
 elevator/elevon mode coefficient) for effort regularization.
 
 This is a soft-constraint objective, not a simultaneous equation trim solver.
-A production trim study must also vary flight angle of attack and control
+A production trim study must vary flight angle of attack and control
 commands, report the unweighted CL and CM residuals, enforce operational
 limits, and verify the solution with the independent native RCAIDE analysis.
-The present design vector's first entry remains the layout fraction; flight
-condition alpha is supplied through the VLM conditions and is not silently
-treated as a design variable.
+The layout fraction remains design index 0; when enabled, flight alpha is a
+separate radian-valued design variable at index 1.
 
 
 ## Independent flight angle of attack
@@ -294,12 +293,27 @@ radians; it does not alter the geometry interpolation or the control-mode
 basis interpolation, both of which continue to use `layout_fraction`.
 
 For the native VLM adapter, construct fresh conditions from the flight-alpha
-slot using the existing conditions provider:
+slot before creating the native objective:
 
 ```python
 from cross_layout_morphing.adapters import (
     make_alpha_conditions_provider,
     make_native_rcaide_vlm_objective,
+)
+
+conditions_provider = make_alpha_conditions_provider(
+    RCAIDEData,
+    baseline_conditions,
+    design_index=1,
+)
+native_aero_objective = make_native_rcaide_vlm_objective(
+    patch_ids=aircraft_737.patch_ids,
+    center_of_gravity_a=cg_737,
+    center_of_gravity_b=cg_bwb,
+    conditions=baseline_conditions,
+    conditions_provider=conditions_provider,
+    settings=settings,
+    scalarizer=trim_scalarizer,
 )
 
 problem = MorphOptimizationProblem(
@@ -312,23 +326,18 @@ problem = MorphOptimizationProblem(
     initial_flight_alpha=np.deg2rad(3.0),
     coefficient_bounds=(-np.deg2rad(25.0), np.deg2rad(25.0)),
 )
-
-conditions_provider = make_alpha_conditions_provider(
-    RCAIDEData,
-    baseline_conditions,
-    design_index=problem.flight_alpha_index,
-)
+assert problem.flight_alpha_index == 1
 ```
 
-Pass `conditions_provider` when constructing the native VLM objective. The
-adapter reads layout fraction from design index 0 for CG/reference interpolation;
-the conditions provider reads the independent flight-alpha index. Shape-mode
-coefficients begin at index 2 when flight alpha is enabled. This avoids
-accidentally using the layout fraction as angle of attack.
+The adapter reads layout fraction from design index 0 for CG/reference
+interpolation; the conditions provider reads the independent flight-alpha
+index. Shape-mode coefficients begin at index 2 when flight alpha is enabled.
+This avoids accidentally using the layout fraction as angle of attack.
 
 `NativeVLMTrimProblem` remains the preferred route when solving the two
-longitudinal equilibrium equations explicitly. It can now share the same
-flight-alpha slot in `MorphOptimizationProblem` while retaining its implicit
-root solve for [flight alpha, elevator/elevon command]. Do not add a second
-independent flight-alpha variable to the outer optimizer when using that
-implicit trim layer.
+longitudinal equilibrium equations explicitly. Its implicit root solve owns
+the [flight alpha, elevator/elevon command] unknowns and forwards the solved
+flight alpha through the optional flight-alpha slot in `MorphOptimizationProblem`
+so the shape-mode coefficient offset remains consistent. Do not optimize a
+second flight-alpha variable in an outer objective while using this implicit
+trim layer.

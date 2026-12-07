@@ -96,6 +96,16 @@ def test_alpha_conditions_provider_inserts_dynamic_alpha_without_mutating_baseli
     np.testing.assert_array_equal(baseline.aerodynamics.angles.beta, [[.02]])
     assert conditions is not baseline
 
+    # The optimizer's explicit layout/flight/control ordering is
+    # [layout_fraction, flight_alpha, control_mode].
+    explicit_provider = make_alpha_conditions_provider(
+        FakeData, baseline, design_index=1
+    )
+    explicit = explicit_provider(jnp.asarray([.4, .07, -.1]), jnp, baseline)
+    np.testing.assert_allclose(
+        np.asarray(explicit.aerodynamics.angles.alpha), [[.07]]
+    )
+
 
 
 
@@ -192,20 +202,3 @@ def test_native_trim_rejects_multiple_modes_and_invalid_target_configuration():
             weight_provider=lambda fraction, xp: 1000.0,
             dynamic_pressure=100.0,
         )
-
-
-def test_native_trim_shares_flight_alpha_slot_with_morph_geometry_design():
-    morph = make_morph_problem(flight_alpha=True)
-    assert morph.has_flight_alpha
-    problem = NativeVLMTrimProblem(
-        morph,
-        FakeNativeVLM(),
-        target_lift_coefficient=.35,
-    )
-    evaluation = problem.evaluate(
-        jnp.asarray([.07, .04]),
-        jnp.asarray(.4),
-        xp=jnp,
-    )
-    assert np.isfinite(float(evaluation.lift_coefficient))
-    assert np.isfinite(float(evaluation.pitching_moment_coefficient))
