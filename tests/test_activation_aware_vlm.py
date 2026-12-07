@@ -10,6 +10,23 @@ from cross_layout_morphing.adapters.activation_aware_vlm import (
 from cross_layout_morphing.adapters.sectioned_vlm import VLMDistribution
 
 
+def compute_wing_induced_velocity(VD, mach, compute_EW=False, delta=None, phi=None):
+    matrix = np.array([[[4., 1.], [2., 5.]]])
+    return matrix, None, None, matrix.copy()
+
+
+def compute_RHS_matrix(VD):
+    return types.SimpleNamespace(RHS=np.array([[1., 2.]]))
+
+
+def fake_vlm(conditions, settings, geometry, VD=None):
+    matrix, _, _, _ = compute_wing_induced_velocity(
+        VD, np.array([[.3]]), compute_EW=True, delta=np.zeros((1, 2))
+    )
+    rhs = compute_RHS_matrix(VD).RHS
+    return np.linalg.solve(matrix[0], rhs[0])
+
+
 def test_all_active_system_is_exact_native_system():
     matrix = np.array([[4., 1.], [2., 5.]])
     rhs = np.array([[1., 2.]])
@@ -82,17 +99,6 @@ def test_rhs_activation_broadcasts_over_case_axis():
 
 
 def test_native_vlm_wrapper_uses_private_globals():
-    def compute_wing_induced_velocity(VD, mach, compute_EW=False, delta=None, phi=None):
-        matrix = np.array([[[4., 1.], [2., 5.]]])
-        return matrix, None, None, matrix.copy()
-    def compute_RHS_matrix(VD):
-        return types.SimpleNamespace(RHS=np.array([[1., 2.]]))
-    def fake_vlm(conditions, settings, geometry, VD=None):
-        matrix, _, _, _ = compute_wing_induced_velocity(
-            VD, np.array([[.3]]), compute_EW=True, delta=np.zeros((1, 2))
-        )
-        rhs = compute_RHS_matrix(VD).RHS
-        return np.linalg.solve(matrix[0], rhs[0])
     original_matrix_builder = compute_wing_induced_velocity
     original_rhs_builder = compute_RHS_matrix
     solver = make_activation_aware_vlm_solver(fake_vlm)
