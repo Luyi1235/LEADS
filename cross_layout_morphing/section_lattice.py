@@ -186,7 +186,7 @@ def _target_surface_slice(
     VD: Any,
     geometry: Any,
     wing_tag: str,
-) -> tuple[Any, int, int, int, int, int, int]:
+) -> tuple[Any, int, int, int, int, int, int, int, int, int, int]:
     """Return target wing and its panel/strip/node slices in RCAIDE ordering."""
     wings = list(geometry.wings)
     wing_index = next((i for i, wing in enumerate(wings) if wing.tag == wing_tag), None)

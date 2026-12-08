@@ -359,9 +359,9 @@ def test_section_lattice_runs_pinned_rcaide_postprocessor(monkeypatch):
     trailing_edge = np.zeros(n_panels, dtype=bool)
     leading_edge[::n_chordwise] = True
     trailing_edge[n_chordwise - 1::n_chordwise] = True
-    vd.leading_edge_indices = leading_edge
-    vd.trailing_edge_indices = trailing_edge
-    vd.panels_per_strip = np.full(n_panels, n_chordwise, dtype=np.int16)
+    vd.leading_edge_indices = leading_edge[None, :]
+    vd.trailing_edge_indices = trailing_edge[None, :]
+    vd.panels_per_strip = np.full((1, n_panels), n_chordwise, dtype=np.int16)
 
     result = upstream.postprocess_vortex_distribution(vd, settings=types.SimpleNamespace())
     assert result.normals.shape == (n_panels, 3)
@@ -383,7 +383,7 @@ def test_section_lattice_fields_are_jittable_through_real_rcaide_postprocess(mon
     jax.config.update("jax_enable_x64", True)
     import jax.numpy as jnp
 
-    from cross_layout_morphing import section_lattice_fields
+    from cross_layout_morphing import section_lattice_fields, section_mesh_fields
 
     class Data(dict):
         __getattr__ = dict.__getitem__
@@ -451,8 +451,11 @@ def test_section_lattice_fields_are_jittable_through_real_rcaide_postprocess(mon
         )
     a, b = to_two_chord_panels(full_a), to_two_chord_panels(full_b)
     base_fields = section_mesh_fields(a, symmetric=True)
-    vd = Data(base_fields)
+    vd = Data()
+    for name, value in base_fields.items():
+        vd[name] = value[None, :]
     n_panels = base_fields["XA1"].shape[0]
+    vd.normals = np.zeros((1, n_panels, 3))
     n_chordwise = 2
     leading_edge = np.zeros(n_panels, dtype=bool)
     trailing_edge = np.zeros(n_panels, dtype=bool)
