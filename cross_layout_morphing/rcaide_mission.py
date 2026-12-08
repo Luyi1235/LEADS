@@ -15,6 +15,60 @@ from typing import Any, Mapping
 from .section_lattice import section_reference_values
 
 
+def _contains_jax_tracer(value: Any) -> bool:
+    """Find JAX values in nested positional/keyword arguments without importing JAX."""
+    if hasattr(value, "aval") or type(value).__module__.startswith(("jax", "jaxlib")):
+        return True
+    if isinstance(value, (tuple, list)):
+        return any(_contains_jax_tracer(item) for item in value)
+    if isinstance(value, dict):
+        return any(_contains_jax_tracer(item) for item in value.values())
+    return False
+
+
+class _NumpyDispatchProxy:
+    """Keep RCAIDE's mixed NumPy/array-namespace VLM RHS JAX-traceable.
+
+    The pinned RCAIDE RHS module uses NumPy for a few operations on values
+    that can be JAX tracers (e.g. ones_like, repeat, sin and cos). Dispatch
+    only those calls whose arguments contain JAX values to jax.numpy; all
+    ordinary NumPy calls retain their original implementation.
+    """
+
+    def __init__(self, numpy_module: Any):
+        self._numpy = numpy_module
+
+    def __getattr__(self, name: str) -> Any:
+        value = getattr(self._numpy, name)
+        if not callable(value):
+            return value
+
+        def dispatch(*args: Any, **kwargs: Any) -> Any:
+            if _contains_jax_tracer(args) or _contains_jax_tracer(kwargs):
+                try:
+                    import jax.numpy as jnp
+                    jax_function = getattr(jnp, name, None)
+                except ImportError:  # pragma: no cover - optional dependency
+                    jax_function = None
+                if jax_function is not None:
+                    return jax_function(*args, **kwargs)
+            return value(*args, **kwargs)
+
+        return dispatch
+
+
+def _install_vlm_jax_rhs_compat() -> None:
+    """Install a local, scoped JAX-compatibility shim for RCAIDE's VLM RHS module."""
+    module = importlib.import_module(
+        "RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.compute_RHS_matrix"
+    )
+    if getattr(module, "_section_morph_jax_compat_installed", False):
+        return
+    module._section_morph_original_numpy = module.np
+    module.np = _NumpyDispatchProxy(module.np)
+    module._section_morph_jax_compat_installed = True
+
+
 _ACTIVE_SECTION_VLM: ContextVar[Any] = ContextVar("active_section_vlm", default=None)
 _EVALUATE_MODULE = None
 _ORIGINAL_VLM = None
@@ -48,6 +102,7 @@ def _install_vlm_dispatcher() -> Any:
         "RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.evaluate_VLM"
     )
     module = importlib.import_module(module_name)
+    _install_vlm_jax_rhs_compat()
     if getattr(module, "_section_morph_dispatch_installed", False):
         _EVALUATE_MODULE = module
         _ORIGINAL_VLM = module._section_morph_original_vlm
