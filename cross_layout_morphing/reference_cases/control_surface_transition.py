@@ -125,6 +125,7 @@ class ControlSurfaceMorphBasis:
     target_control_surface_tags: tuple[str, ...] = ("elevator",)
     target_elevon_tags: tuple[str, ...] = ()
     target_control_sign: float = 1.0
+    target_control_surface_weights: tuple[float, ...] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.source_modes, Mapping) or not isinstance(self.target_modes, Mapping):
@@ -173,9 +174,23 @@ class ControlSurfaceMorphBasis:
         control_sign = float(self.target_control_sign)
         if control_sign not in (-1.0, 1.0):
             raise ValueError("target_control_sign must be either -1.0 or +1.0.")
+        raw_weights = self.target_control_surface_weights
+        if raw_weights is None:
+            control_weights = (1.0,) * len(target_tags)
+        else:
+            control_weights = tuple(float(value) for value in raw_weights)
+            if (
+                len(control_weights) != len(target_tags)
+                or not np.all(np.isfinite(control_weights))
+                or any(abs(value) > 1.0 + 1.0e-12 for value in control_weights)
+            ):
+                raise ValueError(
+                    "target_control_surface_weights must contain one finite value in [-1, 1] per target surface."
+                )
         object.__setattr__(self, "target_control_surface_tags", target_tags)
         object.__setattr__(self, "target_elevon_tags", elevon_tags)
         object.__setattr__(self, "target_control_sign", control_sign)
+        object.__setattr__(self, "target_control_surface_weights", control_weights)
 
     @property
     def patch_ids(self) -> tuple[str, ...]:
@@ -207,6 +222,7 @@ def build_737_bwb_elevator_morph_basis(
     target_control_surface_tags: Sequence[str] | None = None,
     target_elevon_tags: Sequence[str] = (),
     target_control_sign: float = 1.0,
+    target_control_surface_weights: Sequence[float] | None = None,
     perturbation_degrees: float = 1.0,
     n_spanwise_panels: int = 8,
     n_chordwise_panels: int = 4,
@@ -258,6 +274,18 @@ def build_737_bwb_elevator_morph_basis(
     target_sign = float(target_control_sign)
     if target_sign not in (-1.0, 1.0):
         raise ValueError("target_control_sign must be either -1.0 or +1.0.")
+    if target_control_surface_weights is None:
+        target_weights = (1.0,) * len(target_tags)
+    else:
+        target_weights = tuple(float(value) for value in target_control_surface_weights)
+        if (
+            len(target_weights) != len(target_tags)
+            or not np.all(np.isfinite(target_weights))
+            or any(abs(value) > 1.0 + 1.0e-12 for value in target_weights)
+        ):
+            raise ValueError(
+                "target_control_surface_weights must contain one finite value in [-1, 1] per target surface."
+            )
     source_control = _find_tag(
         _find_tag(vehicle_737.wings, source_wing_tag, "737 wing").control_surfaces,
         control_surface_tag, "737 control surface",
@@ -292,10 +320,10 @@ def build_737_bwb_elevator_morph_basis(
             _replace_control_surface_with_elevon(
                 vehicle_b, target_wing_tag, target_tag
             )
-        for target_tag in target_tags:
+        for target_tag, target_weight in zip(target_tags, target_weights):
             _set_control_deflection(
                 vehicle_b, target_wing_tag, target_tag,
-                target_baselines[target_tag] + sign * target_sign * delta,
+                target_baselines[target_tag] + sign * target_sign * target_weight * delta,
             )
         pairs[suffix] = _import_pair(
             vehicle_a, vehicle_b, n_spanwise_panels,
@@ -329,6 +357,7 @@ def build_737_bwb_elevator_morph_basis(
         target_control_surface_tags=target_tags,
         target_elevon_tags=elevon_tags,
         target_control_sign=target_sign,
+        target_control_surface_weights=target_weights,
     )
 
 

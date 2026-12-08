@@ -75,6 +75,7 @@ def main():
         make_activation_aware_native_rcaide_vlm_objective,
         make_alpha_conditions_provider,
     )
+    from cross_layout_morphing.control_allocation import allocate_control_authority
     from cross_layout_morphing.optimization import MorphOptimizationProblem
     from cross_layout_morphing.reference_cases import (
         build_737_bwb_whole_vehicle_transition,
@@ -99,22 +100,7 @@ def main():
         vehicle_737, vehicle_bwb,
         n_spanwise_panels=n_spanwise, n_chordwise_panels=n_chordwise,
     )
-    control_basis = build_737_bwb_elevator_morph_basis(
-        vehicle_737, vehicle_bwb, transition,
-        source_wing_tag="horizontal_stabilizer",
-        target_wing_tag="main_wing",
-        control_surface_tag="elevator",
-        target_control_surface_tags=("elevator", "flap", "aileron"),
-        target_elevon_tags=("flap", "aileron"),
-        target_control_sign=-1.0,
-        perturbation_degrees=1.0,
-        n_spanwise_panels=n_spanwise,
-        n_chordwise_panels=n_chordwise,
-    )
     patch_order = whole_vehicle_vlm_patch_order()
-    if set(control_basis.patch_ids) != set(patch_order):
-        raise AssertionError("Control basis does not cover the canonical whole-vehicle patch set.")
-
     conditions = _conditions(Data)
     settings = _settings(Data)
     conditions_provider = make_alpha_conditions_provider(
@@ -134,25 +120,30 @@ def main():
         fraction = xp.asarray(design)[0]
         return tuple(a + fraction * (b - a) for a, b in zip(ref_a, ref_b))
 
-    morph_problem = MorphOptimizationProblem(
-        transition.source,
-        transition.target,
-        aerodynamic_objective=lambda lattice, design: jnp.asarray(0.0),
-        patch_order=patch_order,
-        shape_mode_provider=control_basis,
-        n_shape_modes=1,
-        coefficient_bounds=(-np.deg2rad(25.0), np.deg2rad(25.0)),
-        shape_regularization_weight=0.0,
-        initial_alpha=0.5,
-        enforce_c0=False,
-    )
+    def make_morph_problem(basis):
+        if set(basis.patch_ids) != set(patch_order):
+            raise AssertionError(
+                "Control basis does not cover the canonical whole-vehicle patch set."
+            )
+        return MorphOptimizationProblem(
+            transition.source,
+            transition.target,
+            aerodynamic_objective=lambda lattice, design: jnp.asarray(0.0),
+            patch_order=patch_order,
+            shape_mode_provider=basis,
+            n_shape_modes=1,
+            coefficient_bounds=(-np.deg2rad(25.0), np.deg2rad(25.0)),
+            shape_regularization_weight=0.0,
+            initial_alpha=0.5,
+            enforce_c0=False,
+        )
 
-    def make_trim_problem(cg_b, center_of_gravity_provider=None):
+    def make_trim_problem(problem, center_of_gravity_provider=None):
         native_objective = make_activation_aware_native_rcaide_vlm_objective(
             patch_activation_provider=activation_provider,
             patch_ids=patch_order,
             center_of_gravity_a=cg_a,
-            center_of_gravity_b=cg_b,
+            center_of_gravity_b=cg_b_source,
             conditions=conditions,
             conditions_provider=conditions_provider,
             settings=settings,
@@ -171,7 +162,7 @@ def main():
             ) * 9.80665
 
         return NativeVLMTrimProblem(
-            morph_problem,
+            problem,
             native_objective,
             weight_provider=weight_provider,
             dynamic_pressure=dynamic_pressure,
@@ -179,7 +170,22 @@ def main():
             moment_residual_scale=1.0,
         )
 
-    source_trim_problem = make_trim_problem(cg_b_source)
+    # A probe basis is sufficient for the source neutral-point schedule:
+    # at alpha=0, all target-side control choices reduce to the same 737
+    # horizontal-tail elevator mode.
+    probe_control_basis = build_737_bwb_elevator_morph_basis(
+        vehicle_737, vehicle_bwb, transition,
+        source_wing_tag="horizontal_stabilizer",
+        target_wing_tag="main_wing",
+        control_surface_tag="elevator",
+        target_control_surface_tags=("elevator",),
+        target_control_sign=-1.0,
+        perturbation_degrees=1.0,
+        n_spanwise_panels=n_spanwise,
+        n_chordwise_panels=n_chordwise,
+    )
+    probe_morph_problem = make_morph_problem(probe_control_basis)
+    source_trim_problem = make_trim_problem(probe_morph_problem)
     source_initial_controls = jnp.asarray([np.deg2rad(6.0), 0.0])
     static_margin_fraction = 0.05
     cg_schedule_fractions = np.asarray([0.0, 0.25, 0.5, 0.75, 1.0])
@@ -235,10 +241,101 @@ def main():
         z_position = (1.0 - fraction) * cg_a[2] + fraction * cg_b_source[2]
         return xp.stack((x_position, y_position, z_position))
 
+    # Measure each BWB surface independently about the calibrated CG.
+    # The source elevator supplies the sign convention for the transported
+    # control command; the target mix maximizes independence from flight alpha.
+    target_control_tags = ("elevator", "flap", "aileron")
+    target_elevon_tags = ("flap", "aileron")
+    nominal_controls = jnp.asarray([np.deg2rad(3.0), 0.0])
+    source_control_jacobian = jax.jacfwd(
+        lambda controls: source_trim_problem.residual(
+            controls, jnp.asarray(0.0)
+        )
+    )(nominal_controls)
+    source_control_effectiveness = np.asarray(
+        source_control_jacobian[:, 1], dtype=float
+    )
+    desired_moment_sign = float(np.sign(source_control_effectiveness[1]))
+    if desired_moment_sign == 0.0:
+        raise AssertionError("The 737 source elevator has no local pitching-moment authority.")
+
+    flight_effectiveness = None
+    individual_control_effectiveness = []
+    for target_tag in target_control_tags:
+        elevon_tags = (target_tag,) if target_tag in target_elevon_tags else ()
+        individual_basis = build_737_bwb_elevator_morph_basis(
+            vehicle_737, vehicle_bwb, transition,
+            source_wing_tag="horizontal_stabilizer",
+            target_wing_tag="main_wing",
+            control_surface_tag="elevator",
+            target_control_surface_tags=(target_tag,),
+            target_elevon_tags=elevon_tags,
+            target_control_sign=-1.0,
+            perturbation_degrees=1.0,
+            n_spanwise_panels=n_spanwise,
+            n_chordwise_panels=n_chordwise,
+        )
+        individual_problem = make_morph_problem(individual_basis)
+        individual_trim = make_trim_problem(
+            individual_problem,
+            center_of_gravity_provider=center_of_gravity_provider,
+        )
+        jacobian = jax.jacfwd(
+            lambda controls: individual_trim.residual(
+                controls, jnp.asarray(1.0)
+            )
+        )(nominal_controls)
+        jacobian_host = np.asarray(jacobian, dtype=float)
+        if flight_effectiveness is None:
+            flight_effectiveness = jacobian_host[:, 0]
+        else:
+            np.testing.assert_allclose(
+                jacobian_host[:, 0],
+                flight_effectiveness,
+                rtol=2.0e-6,
+                atol=2.0e-8,
+            )
+        individual_control_effectiveness.append(jacobian_host[:, 1])
+
+    control_effectiveness_matrix = np.column_stack(
+        individual_control_effectiveness
+    )
+    allocation = allocate_control_authority(
+        flight_effectiveness,
+        control_effectiveness_matrix,
+        desired_moment_sign=desired_moment_sign,
+    )
+
+    control_basis = build_737_bwb_elevator_morph_basis(
+        vehicle_737, vehicle_bwb, transition,
+        source_wing_tag="horizontal_stabilizer",
+        target_wing_tag="main_wing",
+        control_surface_tag="elevator",
+        target_control_surface_tags=target_control_tags,
+        target_elevon_tags=target_elevon_tags,
+        target_control_sign=-1.0,
+        target_control_surface_weights=allocation.weights,
+        perturbation_degrees=1.0,
+        n_spanwise_panels=n_spanwise,
+        n_chordwise_panels=n_chordwise,
+    )
+    morph_problem = make_morph_problem(control_basis)
     calibrated_trim_problem = make_trim_problem(
-        cg_b_calibrated,
+        morph_problem,
         center_of_gravity_provider=center_of_gravity_provider,
     )
+    realized_control_jacobian = jax.jacfwd(
+        lambda controls: calibrated_trim_problem.residual(
+            controls, jnp.asarray(1.0)
+        )
+    )(nominal_controls)
+    realized_control_effectiveness = np.asarray(
+        realized_control_jacobian[:, 1], dtype=float
+    )
+    allocated_jacobian = np.column_stack(
+        (flight_effectiveness, realized_control_effectiveness)
+    )
+    allocation_condition_number = float(np.linalg.cond(allocated_jacobian))
     neutral_point_x = stability_schedule[-1]["neutral_point_x"]
     cl_alpha = stability_schedule[-1]["dCL_dalpha_per_radian"]
     cm_alpha = stability_schedule[-1]["dCM_dalpha_per_radian_about_source_CG"]
@@ -410,6 +507,20 @@ def main():
             "calibrated_CG": cg_b_calibrated.tolist(),
             "layout_dependent_CG_schedule": stability_schedule,
             "scheduled_CG_x": cg_schedule.tolist(),
+        },
+        "control_allocation": {
+            "target_surface_tags": list(target_control_tags),
+            "target_elevon_tags": list(target_elevon_tags),
+            "weights": allocation.weights.tolist(),
+            "source_737_control_effectiveness": source_control_effectiveness.tolist(),
+            "BWB_flight_effectiveness": flight_effectiveness.tolist(),
+            "BWB_individual_control_effectiveness": control_effectiveness_matrix.tolist(),
+            "BWB_predicted_allocated_effectiveness": allocation.combined_effectiveness.tolist(),
+            "BWB_realized_allocated_effectiveness": realized_control_effectiveness.tolist(),
+            "maximum_independent_authority": allocation.authority,
+            "predicted_trim_jacobian_determinant": allocation.determinant,
+            "predicted_trim_jacobian_condition_number": allocation.condition_number,
+            "realized_trim_jacobian_condition_number": allocation_condition_number,
         },
         "calibrated_layout_trim": endpoint_reports,
         "gradient_layout_fraction": float(layout),

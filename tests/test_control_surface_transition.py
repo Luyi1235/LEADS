@@ -72,3 +72,35 @@ def test_control_basis_records_composite_bwb_elevon_surface_mapping():
             target_modes={"wing": values},
             target_control_surface_tags=("elevator", "elevator"),
         )
+
+
+def test_control_surface_basis_records_valid_target_allocation_weights():
+    values = np.zeros((1, 3, 4, 3))
+    basis = ControlSurfaceMorphBasis(
+        source_modes={"wing": values},
+        target_modes={"wing": values},
+        target_control_surface_tags=("elevator", "flap", "aileron"),
+        target_control_surface_weights=(0.2, -0.6, 0.7745966692),
+    )
+    np.testing.assert_allclose(
+        basis.target_control_surface_weights,
+        (0.2, -0.6, 0.7745966692),
+    )
+
+
+def test_control_surface_basis_rejects_invalid_target_allocation_weights():
+    values = np.zeros((1, 3, 4, 3))
+    with pytest.raises(ValueError, match="one finite value"):
+        ControlSurfaceMorphBasis(
+            source_modes={"wing": values},
+            target_modes={"wing": values},
+            target_control_surface_tags=("elevator", "aileron"),
+            target_control_surface_weights=(1.0,),
+        )
+    with pytest.raises(ValueError, match="one finite value"):
+        ControlSurfaceMorphBasis(
+            source_modes={"wing": values},
+            target_modes={"wing": values},
+            target_control_surface_tags=("elevator",),
+            target_control_surface_weights=(1.2,),
+        )
