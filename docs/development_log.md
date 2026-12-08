@@ -108,3 +108,15 @@ deflection and experimental validation remain outside this milestone.
   solution and coefficient integration.
 - The automatic derivative is checked against a central finite difference.
 - GitHub Actions result for this milestone: 17 passed in 12.58 s.
+
+
+### Upstream mesher parity strengthened
+
+- Replaced the synthetic base-lattice fixture with a fixture passed through
+  the pinned upstream generate_wing_vortex_distribution implementation.
+- The endpoint test now compares the section injector against two independently
+  generated upstream endpoint lattices, including the mirrored-side ordering,
+  post-processed fields and full VLM outputs.
+- The same upstream-generated base lattice is used by the JAX full-solver
+  derivative test.
+- GitHub Actions: 17 passed in 13.35 s.

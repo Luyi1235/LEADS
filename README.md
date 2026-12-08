@@ -66,10 +66,10 @@ Two implementation milestones are present in `cross_layout_morphing/`:
    exposes `section_lattice_fields` in the exact `VLM.LATTICE_FIELDS` order
    for JAX-compiled closures.
 
-The test suite currently covers NumPy/JAX geometry, the pinned RCAIDE
-postprocessor, full VLM endpoint consistency, JAX derivatives through the
-actual VLM solve against finite differences, mirrored wings and multi-case
-broadcasting. Mission and optimization workflows have not yet been validated
+The test suite currently covers NumPy/JAX geometry, the pinned RCAIDE wing
+mesher and postprocessor, full VLM endpoint consistency against independently
+generated upstream endpoint lattices, JAX derivatives through the actual VLM
+solve against finite differences, mirrored wings and multi-case broadcasting. Mission and optimization workflows have not yet been validated
 with morphed layouts.
 
 See docs/architecture.md for the representation and integration contract.
