@@ -306,3 +306,67 @@ def test_section_mesh_fields_has_jax_gradient():
     automatic = float(jax.jit(jax.grad(objective))(fraction))
     finite_difference = float((objective(fraction + step) - objective(fraction - step)) / (2.0 * step))
     np.testing.assert_allclose(automatic, finite_difference, rtol=2e-5, atol=2e-4)
+
+
+
+def test_section_lattice_runs_pinned_rcaide_postprocessor(monkeypatch):
+    """Exercise the real upstream postprocessor without importing all RCAIDE dependencies."""
+    import importlib.util
+    import sys
+    import types
+    from pathlib import Path
+
+    from cross_layout_morphing import section_mesh_fields
+
+    core = types.ModuleType("RCAIDE.Framework.Core")
+    def array_namespace(*values):
+        for value in values:
+            if type(value).__module__.startswith(("jax", "jaxlib")):
+                import jax.numpy as jnp
+                return jnp
+        return np
+    core.array_namespace = array_namespace
+
+    for name in ("RCAIDE", "RCAIDE.Framework"):
+        package = types.ModuleType(name)
+        package.__path__ = []
+        monkeypatch.setitem(sys.modules, name, package)
+    monkeypatch.setitem(sys.modules, "RCAIDE.Framework.Core", core)
+
+    upstream_file = (
+        Path(__file__).parents[1]
+        / "upstream" / "RCAIDE_LEADS" / "RCAIDE" / "Library" / "Methods"
+        / "Aerodynamics" / "Vortex_Lattice_Method"
+        / "postprocess_vortex_distribution.py"
+    )
+    if not upstream_file.is_file():
+        pytest.skip("pinned RCAIDE submodule is not checked out")
+
+    spec = importlib.util.spec_from_file_location("leads_pinned_postprocess", upstream_file)
+    upstream = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(upstream)
+
+    class Data(dict):
+        __getattr__ = dict.__getitem__
+        __setattr__ = dict.__setitem__
+
+    layout = make_layout()
+    fields = section_mesh_fields(layout, symmetric=True)
+    vd = Data(fields)
+    n_panels = fields["XA1"].shape[0]
+    n_chordwise = layout.xi.shape[0] - 1
+    leading_edge = np.zeros(n_panels, dtype=bool)
+    trailing_edge = np.zeros(n_panels, dtype=bool)
+    leading_edge[::n_chordwise] = True
+    trailing_edge[n_chordwise - 1::n_chordwise] = True
+    vd.leading_edge_indices = leading_edge
+    vd.trailing_edge_indices = trailing_edge
+    vd.panels_per_strip = np.full(n_panels, n_chordwise, dtype=np.int16)
+
+    result = upstream.postprocess_vortex_distribution(vd, settings=types.SimpleNamespace())
+    assert result.normals.shape == (n_panels, 3)
+    assert result.chord_lengths.shape == (1, n_panels)
+    assert result.tangent_incidence_angle.shape == (n_panels,)
+    assert result.D.shape == (4,)
+    assert np.isfinite(result.normals).all()
+    np.testing.assert_allclose(np.linalg.norm(result.normals, axis=1), 1.0, atol=1e-10)

@@ -53,8 +53,11 @@
   per-side planform area, VLM chordwise grid validation, topology preservation,
   upstream post-processing invocation, and JAX derivatives through generated
   panel fields.
-- Tests have been authored but have not yet been run against the pinned RCAIDE
-  checkout in this environment.
+- GitHub Actions (Python 3.11, NumPy, JAX): 13 passed before adding the
+  pinned-postprocessor integration test.
+- A further test now loads the pinned upstream postprocess_vortex_distribution
+  implementation directly and checks finite unit normals, chord lengths and
+  strip incidence fields.
 
 ### Known limitations
 
