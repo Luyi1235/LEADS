@@ -223,3 +223,221 @@ def test_section_morph_runs_through_real_sequential_segments_and_vlm(monkeypatch
         assert np.all(lift > 0.0), f"{tag}: expected positive lift"
         assert np.all(induced_drag >= 0.0), f"{tag}: expected non-negative induced drag"
         assert segment.state.numerics.mission_solver.converged is True
+
+
+def _build_test_turbofan(fuel):
+    """Build and size a small real RCAIDE turbofan for the powered Mission test."""
+    from RCAIDE.Library.Methods.Powertrain.Propulsors.Turbofan import design_turbofan
+
+    turbofan = RCAIDE.Library.Components.Powertrain.Propulsors.Turbofan()
+    turbofan.tag = "test_turbofan"
+    turbofan.origin = [[0.0, 0.0, 0.0]]
+    turbofan.length = 1.6
+    turbofan.diameter = 1.0
+    turbofan.bypass_ratio = 2.0
+    turbofan.design_altitude = 400.0
+    turbofan.design_mach_number = 0.16
+    turbofan.design_thrust = 3000.0
+    turbofan.working_fluid = RCAIDE.Library.Attributes.Gases.Air()
+
+    ram = RCAIDE.Library.Components.Powertrain.Converters.Ram()
+    ram.tag = "test_ram"
+    turbofan.ram = ram
+
+    inlet_nozzle = RCAIDE.Library.Components.Powertrain.Converters.Compression_Nozzle()
+    inlet_nozzle.tag = "test_inlet_nozzle"
+    inlet_nozzle.polytropic_efficiency = 0.98
+    inlet_nozzle.pressure_ratio = 0.98
+    turbofan.inlet_nozzle = inlet_nozzle
+
+    fan = RCAIDE.Library.Components.Powertrain.Converters.Fan()
+    fan.tag = "test_fan"
+    fan.polytropic_efficiency = 0.93
+    fan.pressure_ratio = 1.7
+    turbofan.fan = fan
+
+    low_pressure_compressor = RCAIDE.Library.Components.Powertrain.Converters.Compressor()
+    low_pressure_compressor.tag = "test_lpc"
+    low_pressure_compressor.polytropic_efficiency = 0.91
+    low_pressure_compressor.pressure_ratio = 1.9
+    turbofan.low_pressure_compressor = low_pressure_compressor
+
+    high_pressure_compressor = RCAIDE.Library.Components.Powertrain.Converters.Compressor()
+    high_pressure_compressor.tag = "test_hpc"
+    high_pressure_compressor.polytropic_efficiency = 0.91
+    high_pressure_compressor.pressure_ratio = 10.0
+    turbofan.high_pressure_compressor = high_pressure_compressor
+
+    combustor = RCAIDE.Library.Components.Powertrain.Converters.Combustor()
+    combustor.tag = "test_combustor"
+    combustor.efficiency = 0.99
+    combustor.alphac = 1.0
+    combustor.turbine_inlet_temperature = 1550.0
+    combustor.pressure_ratio = 0.95
+    combustor.fuel_data = fuel
+    turbofan.combustor = combustor
+
+    high_pressure_turbine = RCAIDE.Library.Components.Powertrain.Converters.Turbine()
+    high_pressure_turbine.tag = "test_hpt"
+    high_pressure_turbine.mechanical_efficiency = 0.99
+    high_pressure_turbine.polytropic_efficiency = 0.93
+    turbofan.high_pressure_turbine = high_pressure_turbine
+
+    low_pressure_turbine = RCAIDE.Library.Components.Powertrain.Converters.Turbine()
+    low_pressure_turbine.tag = "test_lpt"
+    low_pressure_turbine.mechanical_efficiency = 0.99
+    low_pressure_turbine.polytropic_efficiency = 0.93
+    turbofan.low_pressure_turbine = low_pressure_turbine
+
+    core_nozzle = RCAIDE.Library.Components.Powertrain.Converters.Expansion_Nozzle()
+    core_nozzle.tag = "test_core_nozzle"
+    core_nozzle.polytropic_efficiency = 0.95
+    core_nozzle.pressure_ratio = 0.99
+    core_nozzle.diameter = 0.92
+    turbofan.core_nozzle = core_nozzle
+
+    fan_nozzle = RCAIDE.Library.Components.Powertrain.Converters.Expansion_Nozzle()
+    fan_nozzle.tag = "test_fan_nozzle"
+    fan_nozzle.polytropic_efficiency = 0.95
+    fan_nozzle.pressure_ratio = 0.99
+    fan_nozzle.diameter = 1.659
+    turbofan.fan_nozzle = fan_nozzle
+
+    # Use RCAIDE's thermodynamic cycle sizing and off-design matching; this is
+    # intentionally not a prescribed-thrust stub or a mocked propulsor.
+    design_turbofan(turbofan)
+    return turbofan
+
+
+def _attach_test_fuel_network(vehicle):
+    """Attach a real Jet-A fuel tank, fuel line and turbofan to the test vehicle."""
+    fuel = RCAIDE.Library.Attributes.Propellants.Jet_A()
+    fuel_line = RCAIDE.Library.Components.Powertrain.Distributors.Fuel_Line()
+    fuel_line.tag = "test_fuel_line"
+    fuel_line.length = 2.0
+    fuel_line.working_fluid = fuel
+    fuel_line.pipe.diameters.internal = 0.02
+
+    fuel_tank = RCAIDE.Library.Components.Powertrain.Sources.Fuel_Tanks.Non_Integral_Tank()
+    fuel_tank.tag = "test_fuel_tank"
+    fuel_tank.geometry_type = "prismatic"
+    fuel_tank.lengths.external = 1.0
+    fuel_tank.widths.external = 0.5
+    fuel_tank.heights.external = 0.5
+    fuel_tank.origin = [[0.0, 0.0, 0.0]]
+    fuel_tank.fuel = fuel
+    fuel_tank.fuel.mass_properties.mass = 100.0
+    fuel_tank.assigned_distributors = [[fuel_line.tag]]
+    fuel_tank.compute_volume(vehicle.wings, vehicle.fuselages, [fuel_tank])
+
+    turbofan = _build_test_turbofan(fuel)
+    turbofan.assigned_distributors = [[fuel_line.tag]]
+
+    network = RCAIDE.Framework.Networks.Fuel()
+    network.tag = "test_fuel_network"
+    network.propulsors.append(turbofan)
+    network.sources.append(fuel_tank)
+    network.distributors.append(fuel_line)
+    vehicle.networks.append(network)
+    return turbofan, fuel_tank
+
+
+def _build_powered_two_phase_mission(analyses, propulsor_tag):
+    """Build climb/cruise with throttle and both longitudinal/vertical force balance."""
+    mission = RCAIDE.Framework.Mission.Sequential_Segments()
+    mission.tag = "section_morph_powered_two_phase_mission"
+    segments = RCAIDE.Framework.Mission.Segments
+
+    base = segments.Segment()
+    base.state.numerics.number_of_control_points = 3
+    base.state.numerics.mission_solver.type = "root_finder"
+
+    climb = segments.Climb.Constant_Speed_Constant_Rate(base)
+    climb.tag = "powered_climb"
+    climb.analyses.extend(analyses)
+    climb.altitude_start = 0.0
+    climb.altitude_end = 800.0
+    climb.air_speed = 55.0
+    climb.climb_rate = 4.0
+    mission.append_segment(climb)
+
+    cruise = segments.Cruise.Constant_Speed_Constant_Altitude(base)
+    cruise.tag = "powered_cruise"
+    cruise.analyses.extend(analyses)
+    cruise.altitude = 800.0
+    cruise.air_speed = 55.0
+    cruise.distance = 2500.0
+    mission.append_segment(cruise)
+
+    for segment in mission.segments:
+        segment.flight_dynamics.force_x = True
+        segment.flight_dynamics.force_z = True
+        segment.assigned_control_variables.throttle.active = True
+        segment.assigned_control_variables.throttle.assigned_propulsors = [[propulsor_tag]]
+        segment.assigned_control_variables.throttle.initial_guess_values = [[0.65]]
+        segment.assigned_control_variables.pitch_angle.active = True
+        segment.assigned_control_variables.pitch_angle.initial_guess_values = [[np.deg2rad(4.0)]]
+
+    return mission
+
+
+def test_section_morph_runs_through_powered_mission_and_consumes_fuel(monkeypatch):
+    vehicle = _build_test_vehicle()
+    vehicle.mass_properties.operating_empty = 1100.0
+    vehicle.mass_properties.fuel = 100.0
+    vehicle.mass_properties.max_fuel = 100.0
+    vehicle.mass_properties.max_zero_fuel = 1100.0
+    turbofan, fuel_tank = _attach_test_fuel_network(vehicle)
+    analyses = _build_test_analyses(vehicle)
+    mission = _build_powered_two_phase_mission(analyses, turbofan.tag)
+
+    aero_analysis = mission.segments["powered_climb"].analyses.aerodynamics
+    attach_section_layouts_to_vlm_analysis(
+        aero_analysis, {"main_wing": _make_morphed_layout()}
+    )
+
+    evaluate_module = importlib.import_module(
+        "RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.evaluate_VLM"
+    )
+    original_vlm = evaluate_module.VLM
+    received_distributions = []
+
+    def counted_vlm(conditions, settings, geometry, VD=None):
+        assert VD is not None, "powered Mission VLM call bypassed section-lattice injection"
+        received_distributions.append(VD)
+        return original_vlm(conditions, settings, geometry, VD=VD)
+
+    monkeypatch.setattr(evaluate_module, "VLM", counted_vlm)
+
+    result = mission.evaluate()
+    assert result is mission
+    assert len(mission.segments) == 2
+    assert len(received_distributions) >= 4
+
+    initial_fuel_mass = float(fuel_tank.fuel.mass_properties.mass)
+    segment_fuel_masses = []
+    for tag, segment in mission.segments.items():
+        conditions = segment.state.conditions
+        solver = segment.state.numerics.mission_solver
+        assert solver.converged is True, f"{tag}: powered Mission did not converge"
+
+        propulsor_conditions = conditions.energy.propulsors[turbofan.tag]
+        thrust = np.asarray(propulsor_conditions.thrust)
+        fuel_flow = np.asarray(propulsor_conditions.fuel_mass_flow_rate)
+        tank_conditions = conditions.energy.sources[fuel_tank.tag]
+        fuel_mass = np.asarray(tank_conditions.fuel_mass).reshape(-1)
+
+        assert np.isfinite(thrust).all(), f"{tag}: non-finite turbofan thrust"
+        assert np.all(thrust[:, 0] > 0.0), f"{tag}: expected positive turbofan thrust"
+        assert np.isfinite(fuel_flow).all(), f"{tag}: non-finite turbofan fuel flow"
+        assert np.all(fuel_flow > 0.0), f"{tag}: expected positive fuel consumption"
+        assert np.isfinite(fuel_mass).all(), f"{tag}: non-finite tank fuel mass"
+        assert np.all(np.diff(fuel_mass) <= 1e-8), f"{tag}: tank fuel mass must not increase"
+        assert np.all(fuel_mass >= 0.0), f"{tag}: tank fuel mass became negative"
+        assert np.max(np.abs(segment.state.residuals.mission.force_x)) < 1e-4
+        assert np.max(np.abs(segment.state.residuals.mission.force_z)) < 1e-4
+        segment_fuel_masses.append(fuel_mass)
+
+    assert segment_fuel_masses[0][0] == pytest.approx(initial_fuel_mass)
+    assert segment_fuel_masses[-1][-1] < initial_fuel_mass
+    assert segment_fuel_masses[-1][-1] < segment_fuel_masses[0][-1]
