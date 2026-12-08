@@ -218,27 +218,31 @@ reference area, span and chord remain caller-managed.
 
 Limitations: use_surrogate must be False; target wings must be horizontal and
 have no moving control surfaces; the SectionLayout grid must match the static
-base lattice panel counts. The analysis-hook regression test exercises the
-hook and actual VLM solver, but a complete Sequential_Segments Mission has
-not yet been run with a morphed vehicle.
+base lattice panel counts. The hook is now exercised inside both kinematic and
+powered Sequential_Segments climb/cruise missions with the pinned RCAIDE VLM;
+see the end-to-end validation below.
 
 
 ## End-to-end Sequential_Segments smoke test
 
-The optional full-RCAIDE integration test
-tests/test_mission_integration.py installs the pinned RCAIDE submodule and
-runs a real two-phase Sequential_Segments mission: constant-rate climb
-followed by constant-speed, constant-altitude cruise. Both segments execute
-RCAIDE's actual preprocessing, state initialization, no-unknown convergence
-path, condition updates, aerodynamic analysis and post-processing. The
-section-morphed VLM dispatcher is instrumented at the upstream VLM boundary
-to verify that each solver call receives an injected and case-broadcast
-vortex distribution.
+The full-RCAIDE integration module tests/test_mission_integration.py installs
+the pinned RCAIDE submodule and runs two real two-phase Sequential_Segments
+missions, each with a constant-rate climb followed by constant-speed,
+constant-altitude cruise. Both use RCAIDE's actual preprocessing, state
+initialization, mission solver, aerodynamic analysis and post-processing.
+The section-morphed VLM dispatcher is instrumented at its persistent upstream
+VLM target to verify that every Mission VLM solve receives the injected,
+case-broadcast vortex distribution.
 
-This first complete-Mission fixture is deliberately kinematic and has no
-propulsion network or longitudinal thrust-balance unknown. It solves the
-vertical force balance through the pitch-angle unknown in both phases. It
-verifies that section morphing coexists with RCAIDE's real Mission
-orchestration and full VLM analysis; it is not yet a powered mission,
-fuel-burn prediction, full six-degree-of-freedom trim or aircraft-level
-performance validation.
+The kinematic fixture solves vertical force balance through pitch angle. The
+powered fixture adds a sized 3000 N RCAIDE Turbofan, Jet-A fuel, a Fuel_Line and
+a Non_Integral_Tank. It activates longitudinal and vertical force residuals
+and solves them with throttle and pitch angle in both phases. The test checks
+Mission convergence, finite positive thrust and fuel flow, tank fuel depletion,
+and longitudinal/vertical residual magnitudes below 1e-4.
+
+Scope: this validates one small turbofan-powered climb/cruise fixture and its
+fuel-tank depletion path, not a calibrated aircraft performance model. Full
+six-degree-of-freedom trim and moment balance, control-surface deflection,
+propulsion-system sizing trade studies, mission optimization and JAX
+derivatives through the complete engine/Mission stack remain future work.

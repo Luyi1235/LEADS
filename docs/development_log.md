@@ -191,3 +191,40 @@ derivatives remain future validation milestones.
 - Both climb and cruise segments converged their vertical force balance by
   solving pitch angle; the fixture intentionally has no propulsion network
   and does not claim longitudinal thrust balance or fuel-burn validation.
+
+
+## 2026-12-08 — Milestone 6: powered Mission and fuel-burn validation
+
+### Added
+
+- A real RCAIDE Turbofan fixture sized with the pinned upstream
+  `design_turbofan` cycle and off-design matching workflow (3000 N design
+  thrust); no prescribed-thrust mock is used.
+- A Jet-A `Non_Integral_Tank`, a real `Fuel_Line`, and a chemical
+  `RCAIDE.Framework.Networks.Fuel` network connected to the turbofan.
+- A powered two-phase climb/cruise Mission that activates both longitudinal
+  and vertical force residuals and solves throttle and pitch angle in both
+  phases.
+- VLM-dispatch instrumentation at the persistent upstream target, preserving
+  the ContextVar dispatcher while checking that all Mission aerodynamic
+  evaluations receive the morphed, case-broadcast lattice.
+- Assertions for Mission solver convergence, positive finite turbofan thrust,
+  positive finite fuel flow, monotonically decreasing tank fuel mass, positive
+  remaining fuel, and force residuals below 1e-4.
+
+### Validation
+
+- Lightweight NumPy/JAX suite: 20 passed, 1 skipped (12.45 s).
+- Full pinned-RCAIDE Mission integration suite: 2 passed (11.57 s).
+- The powered climb and cruise both converged with force_x and force_z active;
+  the fuel tank depleted across both phases while remaining non-empty.
+- The inlet-nozzle fixture uses a unit pressure ratio to avoid an artificial
+  static-pressure recovery warning at the low-Mach design point.
+
+### Scope and next boundary
+
+This validates a small single-turbofan climb/cruise fixture and real Jet-A tank
+depletion, not a calibrated aircraft performance model. Full six-degree-of-
+freedom trim and moment balance, moving control surfaces, propulsion sizing
+trade studies, Mission optimization and JAX derivatives through the complete
+engine/Mission stack remain future milestones.

@@ -66,17 +66,18 @@ Two implementation milestones are present in `cross_layout_morphing/`:
    exposes `section_lattice_fields` in the exact `VLM.LATTICE_FIELDS` order
    for JAX-compiled closures.
 
-The test suite currently covers NumPy/JAX geometry, the pinned RCAIDE wing
-mesher and postprocessor, full VLM endpoint consistency against independently
-generated upstream endpoint lattices, JAX derivatives through the actual VLM
-solve against finite differences, mirrored wings and multi-case broadcasting. A project-owned hook attaches section morphing to RCAIDE's non-surrogate VLM
-analysis and preserves its existing analysis process. An optional full-RCAIDE
-CI job runs a real two-phase Sequential_Segments climb/cruise mission and
-checks that each upstream VLM solve receives the injected lattice. This first
-Mission fixture is kinematic (no propulsion network; vertical force balance
-is solved through pitch angle, without longitudinal thrust balance); powered
-mission performance, fuel burn, full trim and optimization workflows remain
-to be validated.
+The test suite covers NumPy/JAX geometry, the pinned RCAIDE wing mesher and
+postprocessor, full VLM endpoint consistency, JAX derivatives through the
+actual VLM solve, mirrored wings and multi-case broadcasting. A project-owned
+hook attaches section morphing to RCAIDE's non-surrogate VLM analysis. The
+full-RCAIDE CI job now runs both kinematic and powered two-phase
+Sequential_Segments climb/cruise missions. The powered fixture uses a real
+sized RCAIDE turbofan, Jet-A fuel tank and fuel line; it solves longitudinal
+and vertical force balance through throttle and pitch angle, verifies morphed
+VLM injection at each solve, and checks positive fuel flow and tank depletion.
+Full six-degree-of-freedom trim, moment balance, propulsion sizing studies,
+mission optimization and JAX derivatives through the complete engine/Mission
+stack remain future validation milestones.
 
 See docs/architecture.md for the representation and integration contract.
 
