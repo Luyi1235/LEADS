@@ -370,3 +370,123 @@ def test_section_lattice_runs_pinned_rcaide_postprocessor(monkeypatch):
     assert result.D.shape == (4,)
     assert np.isfinite(result.normals).all()
     np.testing.assert_allclose(np.linalg.norm(result.normals, axis=1), 1.0, atol=1e-10)
+
+
+
+def test_section_lattice_fields_are_jittable_through_real_rcaide_postprocess(monkeypatch):
+    import importlib.util
+    import sys
+    import types
+    from pathlib import Path
+
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    import jax.numpy as jnp
+
+    from cross_layout_morphing import section_lattice_fields
+
+    class Data(dict):
+        __getattr__ = dict.__getitem__
+        __setattr__ = dict.__setitem__
+
+    def array_namespace(*values):
+        for value in values:
+            if type(value).__module__.startswith(("jax", "jaxlib")) or hasattr(value, "aval"):
+                return jnp
+        return np
+
+    core = types.ModuleType("RCAIDE.Framework.Core")
+    core.Data = Data
+    core.array_namespace = array_namespace
+    for name in [
+        "RCAIDE", "RCAIDE.Framework", "RCAIDE.Library",
+        "RCAIDE.Library.Methods", "RCAIDE.Library.Methods.Aerodynamics",
+        "RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method",
+    ]:
+        package = types.ModuleType(name)
+        package.__path__ = []
+        monkeypatch.setitem(sys.modules, name, package)
+    monkeypatch.setitem(sys.modules, "RCAIDE.Framework.Core", core)
+
+    upstream_file = (
+        Path(__file__).parents[1]
+        / "upstream" / "RCAIDE_LEADS" / "RCAIDE" / "Library" / "Methods"
+        / "Aerodynamics" / "Vortex_Lattice_Method"
+        / "postprocess_vortex_distribution.py"
+    )
+    if not upstream_file.is_file():
+        pytest.skip("pinned RCAIDE submodule is not checked out")
+    spec = importlib.util.spec_from_file_location(
+        "RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.postprocess_vortex_distribution",
+        upstream_file,
+    )
+    post_module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(post_module)
+    monkeypatch.setitem(sys.modules, spec.name, post_module)
+
+    def assemble(one_case, n_cases):
+        assembled = Data()
+        for key, value in one_case.items():
+            xp = array_namespace(value)
+            value = xp.asarray(value)
+            if key == "normals":
+                assembled[key] = xp.repeat(value[None, :, :], n_cases, axis=0)
+            elif value.ndim == 0:
+                assembled[key] = xp.repeat(value.reshape(1, 1), n_cases, axis=0)
+            else:
+                assembled[key] = xp.repeat(value[None, ...], n_cases, axis=0)
+        return assembled
+
+    generator_module = types.ModuleType(
+        "RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.generate_vortex_distribution"
+    )
+    generator_module.assemble_vortex_distribution = assemble
+    monkeypatch.setitem(sys.modules, generator_module.__name__, generator_module)
+
+    full_a, full_b = make_layout(), make_layout(1.2, 0.4)
+    def to_two_chord_panels(layout):
+        return layout._replace(
+            xi=np.array([0.0, 0.5, 1.0]),
+            camber=layout.camber[:, [0, 2, 4]],
+        )
+    a, b = to_two_chord_panels(full_a), to_two_chord_panels(full_b)
+    base_fields = section_mesh_fields(a, symmetric=True)
+    vd = Data(base_fields)
+    n_panels = base_fields["XA1"].shape[0]
+    n_chordwise = 2
+    leading_edge = np.zeros(n_panels, dtype=bool)
+    trailing_edge = np.zeros(n_panels, dtype=bool)
+    leading_edge[::n_chordwise] = True
+    trailing_edge[n_chordwise - 1::n_chordwise] = True
+    vd.leading_edge_indices = leading_edge
+    vd.trailing_edge_indices = trailing_edge
+    vd.panels_per_strip = np.full(n_panels, n_chordwise, dtype=np.int16)
+    vd.n_sw = np.array([[2, 2]])
+    vd.n_cw = np.array([[2, 2]])
+
+    wing = types.SimpleNamespace(
+        tag="main_wing", vertical=False, xz_plane_symmetric=True,
+        yz_plane_symmetric=False, xy_plane_symmetric=False, control_surfaces=[],
+    )
+    geometry = types.SimpleNamespace(wings=[wing])
+    settings = types.SimpleNamespace()
+
+    def objective(fraction):
+        current = blend_layouts(a, b, fraction, xp=jnp)
+        fields = section_lattice_fields(
+            vd, geometry, {"main_wing": current}, settings,
+            field_names=("XA1", "XCH", "normals", "wing_areas"),
+        )
+        return (
+            jnp.sum(fields[0] ** 2)
+            + jnp.sum(fields[1] ** 2)
+            + jnp.sum(fields[2] ** 2)
+            + jnp.sum(fields[3] ** 2)
+        )
+
+    fraction, step = 0.37, 1e-5
+    automatic = float(jax.jit(jax.grad(objective))(fraction))
+    finite_difference = float(
+        (objective(fraction + step) - objective(fraction - step)) / (2.0 * step)
+    )
+    np.testing.assert_allclose(automatic, finite_difference, rtol=3e-5, atol=3e-4)

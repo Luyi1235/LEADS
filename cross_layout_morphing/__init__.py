@@ -4,6 +4,7 @@ from .rcaide_adapter import from_rcaide_wing
 from .section_lattice import (
     generate_vortex_distribution_from_sections,
     inject_section_layouts_into_vortex_distribution,
+    section_lattice_fields,
     section_mesh_fields,
     section_reference_values,
     validate_section_layout_for_vlm,
@@ -27,6 +28,7 @@ __all__ = [
     "from_rcaide_wing",
     "generate_vortex_distribution_from_sections",
     "inject_section_layouts_into_vortex_distribution",
+    "section_lattice_fields",
     "section_mesh_fields",
     "section_reference_values",
     "validate_section_layout_for_vlm",

@@ -94,3 +94,14 @@ The injector updates the vortex distribution's per-side planform areas. It
 does not silently overwrite vehicle reference area/chord/span: callers must
 set the vehicle reference quantities consistently with the morphed geometry
 before comparing non-dimensional VLM coefficients.
+
+
+## JAX-facing VLM field tuple
+
+`section_lattice_fields` returns the updated lattice fields in the exact
+`VLM.LATTICE_FIELDS` order used by RCAIDE's `Compiled_Lattice_Cases.evaluate`.
+This avoids returning an RCAIDE `Data` object from a JAX-compiled function:
+the Data container is built internally during tracing, while the function's
+output is a tuple of array leaves. A typical integration captures a static
+base vortex distribution, geometry and settings in a closure and passes
+SectionLayout values as the dynamic JAX argument.

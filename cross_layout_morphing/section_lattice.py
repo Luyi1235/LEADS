@@ -329,3 +329,34 @@ def generate_vortex_distribution_from_sections(
     return inject_section_layouts_into_vortex_distribution(
         base, geometry, section_layouts, settings
     )
+
+
+
+def section_lattice_fields(
+    VD: Any,
+    geometry: Any,
+    section_layouts: Mapping[str, SectionLayout],
+    settings: Any,
+    *,
+    field_names: tuple[str, ...] | None = None,
+) -> tuple[Any, ...]:
+    """Return the dynamic RCAIDE VLM fields as a JAX-friendly tuple.
+
+    The default field order is RCAIDE VLM.LATTICE_FIELDS, exactly the order
+    consumed by Compiled_Lattice_Cases.evaluate. Pass field_names explicitly
+    only for focused tests or downstream solvers with a different field list.
+    This function is intended to be called from a jax.jit closure over the
+    static base VD, geometry and settings; SectionLayout leaves remain dynamic.
+    """
+    updated = inject_section_layouts_into_vortex_distribution(
+        VD, geometry, section_layouts, settings
+    )
+    if field_names is None:
+        try:
+            from RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.VLM import (
+                LATTICE_FIELDS,
+            )
+        except ImportError as exc:  # pragma: no cover - external submodule dependency
+            raise ImportError("default field order requires the pinned RCAIDE_LEADS package") from exc
+        field_names = LATTICE_FIELDS
+    return tuple(updated[name] for name in field_names)

@@ -65,3 +65,13 @@
 - Vehicle reference area, span and chord remain caller-managed; the helper
   section_reference_values returns consistent values.
 - Moving control surfaces, vertical tails and fuselage morphing are unsupported.
+
+
+### JAX-facing VLM interface
+
+- Added `section_lattice_fields`, which returns the dynamic lattice arrays in
+  the exact `VLM.LATTICE_FIELDS` order consumed by RCAIDE's compiled-case
+  evaluator.
+- Added a JIT/gradient test that runs the pinned upstream
+  `postprocess_vortex_distribution` during tracing and compares its geometry
+  derivative with a central finite difference.
