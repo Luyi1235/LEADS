@@ -32,6 +32,8 @@ jobs:
     timeout-minutes: 25
     env:
       RCAIDE_MISSION_TEST_REQUIRED: "1"
+      # RCAIDE turbofan callbacks declare float64 outputs; enable x64 before tracing.
+      JAX_ENABLE_X64: "true"
     steps:
       - uses: actions/checkout@v4
         with:

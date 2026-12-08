@@ -124,7 +124,10 @@ def _install_vlm_jax_rhs_compat() -> None:
         module = importlib.import_module(module_name)
         if getattr(module, "_section_morph_jax_compat_installed", False):
             continue
-        original_numpy = module.np
+        # Minimal test stubs may omit NumPy; only real RCAIDE modules need this proxy.
+        original_numpy = getattr(module, "np", None)
+        if original_numpy is None:
+            continue
         proxy_numpy = _NumpyDispatchProxy(
             original_numpy,
             tracer_all_is_false=module_name.endswith(".evaluate_VLM"),
