@@ -174,7 +174,7 @@ def test_section_mesh_fields_match_rcaide_panel_order_and_mirroring():
     references = section_reference_values(layout, symmetric=True)
     np.testing.assert_allclose(references["reference_area"], 36.0)
     np.testing.assert_allclose(references["reference_span"], 16.0)
-    assert float(references["reference_chord"]) > 0.0
+    np.testing.assert_allclose(references["reference_chord"], 7.0 / 3.0)
 
 
 def test_vlm_grid_validation_rejects_nonuniform_chordwise_spacing():

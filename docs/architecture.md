@@ -123,6 +123,7 @@ from RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.VLM import (
     LATTICE_FIELDS, VLM,
 )
 from RCAIDE.Framework.Core import Data
+from cross_layout_morphing import section_lattice_fields, section_reference_values
 import jax
 
 base_vd = generate_vortex_distribution(conditions, settings, vehicle, layouts)
@@ -142,6 +143,17 @@ for key, value in zip(LATTICE_FIELDS, fields):
     vd[key] = value
 
 results = VLM(conditions, settings, vehicle, VD=vd)
+```
+
+For a single symmetric reference wing, update the VLM normalization before
+solving:
+
+```python
+reference = section_reference_values(morphed_layout, symmetric=True)
+vehicle.reference_area = reference["reference_area"]
+vehicle.reference_span = reference["reference_span"]
+vehicle.reference_chord = reference["reference_chord"]
+vehicle.wings.main_wing.areas.reference = reference["reference_area"]
 ```
 
 Before comparing coefficients across layouts, update the vehicle's reference
