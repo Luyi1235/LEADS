@@ -359,9 +359,9 @@ def test_section_lattice_runs_pinned_rcaide_postprocessor(monkeypatch):
     trailing_edge = np.zeros(n_panels, dtype=bool)
     leading_edge[::n_chordwise] = True
     trailing_edge[n_chordwise - 1::n_chordwise] = True
-    vd.leading_edge_indices = leading_edge[None, :]
-    vd.trailing_edge_indices = trailing_edge[None, :]
-    vd.panels_per_strip = np.full((1, n_panels), n_chordwise, dtype=np.int16)
+    vd.leading_edge_indices = leading_edge
+    vd.trailing_edge_indices = trailing_edge
+    vd.panels_per_strip = np.full(n_panels, n_chordwise, dtype=np.int16)
 
     result = upstream.postprocess_vortex_distribution(vd, settings=types.SimpleNamespace())
     assert result.normals.shape == (n_panels, 3)
