@@ -1,9 +1,8 @@
 """Control allocation for well-conditioned cross-layout trim modes.
 
-The selected combination maximizes the trim-Jacobian determinant for a
-unit-norm actuator command. In the two-equation longitudinal trim problem,
-this makes the combined control-effect vector orthogonal to the flight-alpha
-effect vector in scaled residual space.
+The selected combination maximizes control authority inside the actuator
+subspace whose trim-residual response is orthogonal to flight-alpha response.
+This keeps the two columns of the longitudinal trim Jacobian independent.
 """
 from __future__ import annotations
 
@@ -60,11 +59,12 @@ def allocate_control_authority(
 
     Notes
     -----
-    For a unit actuator vector w, the determinant of the two-column trim
-    Jacobian is det([flight_effectiveness, control_effectiveness @ w]).
-    Its absolute maximum is attained by the normalized projection returned
-    here. This does not prove nonlinear trim feasibility; the resulting mode
-    must still be checked with the native solver and actuator bounds.
+    The returned unit-norm actuator vector maximizes the control-response
+    magnitude subject to flight_effectiveness.T @ control_effectiveness @ w
+    being zero. In the two-residual problem this makes the flight and control
+    columns orthogonal and maximizes the determinant within that feasible
+    actuator subspace. This does not prove nonlinear trim feasibility; the
+    resulting mode must still be checked with the native solver and bounds.
     """
     flight = np.asarray(flight_effectiveness, dtype=float)
     controls = np.asarray(control_effectiveness, dtype=float)
@@ -86,21 +86,45 @@ def allocate_control_authority(
     if flight_norm <= threshold:
         raise ValueError("Flight-alpha effectiveness is too small to define a trim direction.")
 
-    perpendicular = np.array([-flight[1], flight[0]], dtype=float) / flight_norm
-    projected_controls = controls.T @ perpendicular
-    authority = float(np.linalg.norm(projected_controls))
-    if authority <= threshold:
+    # A control mix is admissible only when its residual response is
+    # orthogonal to the flight-alpha response:
+    #     flight.T @ controls @ weights == 0.
+    # The nullspace basis spans all such actuator combinations.
+    coupling = controls.T @ flight
+    if float(np.linalg.norm(coupling)) <= threshold:
+        null_basis = np.eye(controls.shape[1], dtype=float)
+    else:
+        _, _, right_vectors = np.linalg.svd(
+            coupling.reshape(1, -1), full_matrices=True
+        )
+        null_basis = right_vectors[1:, :].T
+    if null_basis.shape[1] == 0:
         raise ValueError(
-            "Available control surfaces cannot generate a residual direction "
-            "independent of flight-alpha response."
+            "No nonzero actuator combination is orthogonal to flight-alpha response."
         )
 
-    weights = projected_controls / authority
+    restricted_controls = controls @ null_basis
+    _, singular_values, right_vectors = np.linalg.svd(
+        restricted_controls, full_matrices=False
+    )
+    authority = float(singular_values[0]) if singular_values.size else 0.0
+    if authority <= threshold:
+        raise ValueError(
+            "Available control surfaces have negligible authority independent "
+            "of flight-alpha response."
+        )
+
+    weights = null_basis @ right_vectors[0]
+    weights = weights / np.linalg.norm(weights)
     effectiveness = controls @ weights
     if abs(effectiveness[1]) <= threshold:
         raise ValueError(
             "The allocated control direction has negligible pitching-moment authority."
         )
+    if abs(float(np.dot(flight, effectiveness))) > 1.0e-8 * flight_norm * max(
+        float(np.linalg.norm(effectiveness)), 1.0
+    ):
+        raise ArithmeticError("Control allocation failed its orthogonality invariant.")
     if np.sign(effectiveness[1]) != sign:
         weights = -weights
         effectiveness = -effectiveness

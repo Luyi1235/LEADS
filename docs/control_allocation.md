@@ -17,15 +17,15 @@ sensitivities using the native RCAIDE VLM:
 - f = [dR_lift/dalpha, dR_moment/dalpha]
 - E[:, i] = [dR_lift/ddelta_i, dR_moment/ddelta_i]
 
-For a unit-norm actuator mix w, the trim Jacobian is [f, E w].
-allocate_control_authority chooses
-
-    w = E.T @ p / ||E.T @ p||, where p = [-f[1], f[0]] / ||f||.
-
-This maximizes the absolute determinant of the two-column trim Jacobian for
-unit actuator effort. The requested pitching-moment sign is taken from the
-source-layout elevator so that the control command retains its meaning through
-the morph. The resulting weights are applied to physical target surface
+For a unit-norm actuator mix w, the trim Jacobian is [f, E w]. The allocator
+first forms the actuator-space constraint c = E.T @ f and computes a basis N
+for its nullspace. It then chooses the leading right singular vector of E N
+and maps it back to actuator space, w = N v_max. Thus f.T @ E w = 0 and the
+control response has maximum magnitude among unit-norm mixes satisfying that
+orthogonality constraint. The two trim-Jacobian columns are orthogonal, which
+improves local conditioning. The requested pitching-moment sign is taken from
+the source-layout elevator so that the control command retains its meaning
+through the morph. The weights are applied to physical target surface
 deflections; they are not geometric scaling factors.
 
 ## Validation
