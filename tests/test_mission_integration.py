@@ -475,6 +475,9 @@ def test_powered_mission_compiled_jacobian_matches_finite_difference(monkeypatch
     finite_difference, fd_engine, fd_tank = build_case("finite_difference")
     finite_difference.evaluate()
 
+    import jax
+    jax.config.update("jax_enable_x64", True)
+
     solver_module = importlib.import_module("RCAIDE.Library.Mission.Solver.solver")
     original_compiled_jacobian = solver_module.compiled_root_finder_jacobian
     compiled_calls = []
