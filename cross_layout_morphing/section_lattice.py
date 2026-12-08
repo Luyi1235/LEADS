@@ -257,7 +257,7 @@ def inject_section_layouts_into_vortex_distribution(
     for key in VD.keys():
         one[key] = _first_case(VD[key], n_cases)
 
-    xp = _namespace(*[value for layout in section_layouts.values() for value in layout])
+    xp = _namespace(VD.XA1, *[value for layout in section_layouts.values() for value in layout])
     for wing_tag, layout in section_layouts.items():
         (
             wing, surface_start, surface_end, panel_start, panel_end,
