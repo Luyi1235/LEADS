@@ -176,5 +176,8 @@ lattice at morph fractions 0 and 1 reproduces the corresponding endpoint
 lattice, and that full VLM outputs (lift, induced drag, pitching moment,
 panel pressure and circulation) agree with direct endpoint solves. It also
 checks that an intermediate geometry produces finite aerodynamic results.
-This is a solver-level regression check, not a replacement for validation
+A second integration test differentiates the full pinned VLM lift solution
+through the section injector with JAX and compares its gradient against a
+central finite difference. The VLM endpoint and derivative tests use the
+actual upstream aerodynamic solve; they are not a replacement for validation
 against wind-tunnel data or a full aircraft mission.

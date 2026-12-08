@@ -67,9 +67,10 @@ Two implementation milestones are present in `cross_layout_morphing/`:
    for JAX-compiled closures.
 
 The test suite currently covers NumPy/JAX geometry, the pinned RCAIDE
-postprocessor, automatic derivatives against finite differences, mirrored
-wings and multi-case broadcasting. The full RCAIDE VLM solver, Mission and
-optimization workflows have not yet been validated with morphed layouts.
+postprocessor, full VLM endpoint consistency, JAX derivatives through the
+actual VLM solve against finite differences, mirrored wings and multi-case
+broadcasting. Mission and optimization workflows have not yet been validated
+with morphed layouts.
 
 See docs/architecture.md for the representation and integration contract.
 

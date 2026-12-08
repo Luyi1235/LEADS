@@ -97,3 +97,14 @@ The test uses the actual pinned upstream aerodynamic solver. Unused package
 imports for fuselage/rotor coupling are stubbed because this fixture contains
 one isolated symmetric wing. Mission, viscous drag, rotor wake, control-surface
 deflection and experimental validation remain outside this milestone.
+
+
+### Full-solver automatic differentiation
+
+- Added a JAX-jitted gradient test of the actual upstream VLM lift coefficient
+  with respect to the cross-layout morph fraction.
+- The test differentiates through section interpolation, lattice injection,
+  upstream post-processing, the aerodynamic influence matrix, circulation
+  solution and coefficient integration.
+- The automatic derivative is checked against a central finite difference.
+- GitHub Actions result for this milestone: 17 passed in 12.58 s.
