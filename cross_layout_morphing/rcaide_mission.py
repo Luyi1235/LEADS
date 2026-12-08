@@ -26,13 +26,57 @@ def _contains_jax_tracer(value: Any) -> bool:
     return False
 
 
-class _NumpyDispatchProxy:
-    """Keep RCAIDE's mixed NumPy/array-namespace VLM RHS JAX-traceable.
+class _UFuncDispatchProxy:
+    """Dispatch NumPy ufunc calls and reductions to JAX when their inputs are traced."""
 
-    The pinned RCAIDE RHS module uses NumPy for a few operations on values
-    that can be JAX tracers (e.g. ones_like, repeat, sin and cos). Dispatch
-    only those calls whose arguments contain JAX values to jax.numpy; all
-    ordinary NumPy calls retain their original implementation.
+    def __init__(self, ufunc: Any):
+        self._ufunc = ufunc
+        self.__name__ = ufunc.__name__
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        if _contains_jax_tracer(args) or _contains_jax_tracer(kwargs):
+            import jax.numpy as jnp
+            return getattr(jnp, self.__name__)(*args, **kwargs)
+        return self._ufunc(*args, **kwargs)
+
+    def __getattr__(self, method_name: str) -> Any:
+        value = getattr(self._ufunc, method_name)
+        if not callable(value):
+            return value
+
+        def dispatch(*args: Any, **kwargs: Any) -> Any:
+            if _contains_jax_tracer(args) or _contains_jax_tracer(kwargs):
+                import jax.numpy as jnp
+                jax_ufunc = getattr(jnp, self.__name__)
+                jax_method = getattr(jax_ufunc, method_name, None)
+                if jax_method is not None:
+                    return jax_method(*args, **kwargs)
+                if self.__name__ == "add" and method_name == "reduceat":
+                    array, indices = args[:2]
+                    axis = kwargs.get("axis", 0)
+                    # RCAIDE uses reduceat only with static VLM strip boundaries.
+                    import numpy as np
+                    starts = np.asarray(args[1], dtype=int).reshape(-1)
+                    pieces = []
+                    for i, start in enumerate(starts):
+                        end = starts[i + 1] if i + 1 < len(starts) else array.shape[axis]
+                        slices = [slice(None)] * array.ndim
+                        if start >= end:
+                            pieces.append(jnp.take(array, start, axis=axis))
+                        else:
+                            slices[axis] = slice(int(start), int(end))
+                            pieces.append(jnp.sum(array[tuple(slices)], axis=axis))
+                    return jnp.stack(pieces, axis=axis)
+            return value(*args, **kwargs)
+
+        return dispatch
+
+
+class _NumpyDispatchProxy:
+    """Keep RCAIDE's mixed NumPy/array-namespace VLM modules JAX-traceable.
+
+    Only calls whose arguments contain JAX values are dispatched to jax.numpy;
+    ordinary NumPy operations retain their original implementation.
     """
 
     def __init__(self, numpy_module: Any):
@@ -40,6 +84,8 @@ class _NumpyDispatchProxy:
 
     def __getattr__(self, name: str) -> Any:
         value = getattr(self._numpy, name)
+        if isinstance(value, self._numpy.ufunc):
+            return _UFuncDispatchProxy(value)
         if not callable(value):
             return value
 
@@ -67,8 +113,18 @@ def _install_vlm_jax_rhs_compat() -> None:
         module = importlib.import_module(module_name)
         if getattr(module, "_section_morph_jax_compat_installed", False):
             continue
-        module._section_morph_original_numpy = module.np
-        module.np = _NumpyDispatchProxy(module.np)
+        original_numpy = module.np
+        proxy_numpy = _NumpyDispatchProxy(original_numpy)
+        module._section_morph_original_numpy = original_numpy
+        module.np = proxy_numpy
+        if module_name.endswith(".VLM"):
+            original_array_namespace = module.array_namespace
+
+            def array_namespace_with_proxy(*values: Any, **kwargs: Any) -> Any:
+                namespace = original_array_namespace(*values, **kwargs)
+                return proxy_numpy if namespace is original_numpy else namespace
+
+            module.array_namespace = array_namespace_with_proxy
         module._section_morph_jax_compat_installed = True
 
 
