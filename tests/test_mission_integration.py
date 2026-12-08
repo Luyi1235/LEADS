@@ -74,6 +74,12 @@ def _build_test_vehicle():
     wing.segments.append(root)
     wing.segments.append(tip)
     vehicle.append_component(wing)
+
+    # RCAIDE's mission pre-processor records network topology even for a
+    # kinematic aircraft with no installed propulsors.
+    empty_network = RCAIDE.Framework.Networks.Network()
+    empty_network.tag = "empty_network"
+    vehicle.networks.append(empty_network)
     return vehicle
 
 
