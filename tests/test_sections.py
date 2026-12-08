@@ -255,7 +255,7 @@ def test_inject_section_layout_updates_geometry_but_preserves_vlm_topology(monke
     vd["wing_areas"] = np.zeros((2, 2))
     vd["normals"] = np.zeros((2, 8, 3))
     vd["n_sw"] = np.array([[2, 2], [2, 2]])
-    vd["n_cw"] = np.array([[2, 2]])
+    vd["n_cw"] = np.array([[2, 2], [2, 2]])
     vd["leading_edge_indices"] = np.array([[True, False, True, False, True, False, True, False]] * 2)
     vd["trailing_edge_indices"] = np.array([[False, True, False, True, False, True, False, True]] * 2)
     vd["panels_per_strip"] = np.full((2, 8), 2)
