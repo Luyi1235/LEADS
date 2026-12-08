@@ -113,6 +113,65 @@ class _NumpyDispatchProxy:
         return dispatch
 
 
+def _install_equilibrium_conditions_jax_compat(module: Any) -> None:
+    """Make RCAIDE VLM stability-derivative conditions traceable with JAX.
+
+    Upstream create_conditions writes traced atmosphere values into
+    preallocated NumPy arrays. Replace only the traced path with immutable
+    JAX array construction; keep the original NumPy path unchanged.
+    """
+    if getattr(module, "_section_morph_create_conditions_installed", False):
+        return
+    original = module.create_conditions
+
+    def create_conditions_with_jax(
+        n_cpts: int, altitude: Any, g: Any, V: Any, MAC: Any, energy_conditions: Any
+    ) -> Any:
+        if not _contains_jax_tracer((altitude, g, V, MAC, energy_conditions)):
+            return original(n_cpts, altitude, g, V, MAC, energy_conditions)
+
+        from copy import deepcopy
+        import jax.numpy as jnp
+        import RCAIDE
+
+        atmosphere = RCAIDE.Framework.Analyses.Atmospheric.US_Standard_1976()
+        atmo_data = atmosphere.compute_values(altitude=altitude)
+        conditions = RCAIDE.Framework.Mission.Common.Results()
+        conditions.expand_rows(n_cpts, override=False)
+        conditions.energy = deepcopy(energy_conditions)
+
+        # Replace whole arrays instead of assigning tracers into NumPy buffers.
+        conditions.freestream.density = jnp.asarray(atmo_data.density)
+        conditions.freestream.gravity = jnp.asarray(g)
+        conditions.freestream.speed_of_sound = jnp.asarray(atmo_data.speed_of_sound)
+        conditions.freestream.dynamic_viscosity = jnp.asarray(atmo_data.dynamic_viscosity)
+        conditions.aerodynamics.angles.alpha = jnp.full(
+            (n_cpts, 1), 1.0e-12, dtype=jnp.asarray(V).dtype
+        )
+        conditions.freestream.temperature = jnp.asarray(atmo_data.temperature)
+        conditions.freestream.velocity = jnp.asarray(V)
+
+        velocity_vector = jnp.asarray(conditions.frames.inertial.velocity_vector)
+        conditions.frames.inertial.velocity_vector = velocity_vector.at[:, 0].set(
+            jnp.asarray(V)[:, 0]
+        )
+        conditions.freestream.mach_number = (
+            conditions.freestream.velocity / conditions.freestream.speed_of_sound
+        )
+        conditions.freestream.dynamic_pressure = (
+            0.5 * conditions.freestream.density * conditions.freestream.velocity ** 2
+        )
+        conditions.freestream.reynolds_number = (
+            conditions.freestream.density * conditions.freestream.velocity * jnp.asarray(MAC)
+            / conditions.freestream.dynamic_viscosity
+        )
+        return conditions
+
+    module._section_morph_original_create_conditions = original
+    module.create_conditions = create_conditions_with_jax
+    module._section_morph_create_conditions_installed = True
+
+
 def _install_vlm_jax_rhs_compat() -> None:
     """Install scoped JAX-compatibility shims for RCAIDE's mixed-namespace VLM modules."""
     module_names = (
@@ -150,6 +209,8 @@ def _install_vlm_jax_rhs_compat() -> None:
                 return _proxy_numpy if namespace is _original_numpy else namespace
 
             module.array_namespace = array_namespace_with_proxy
+        if module_name.endswith(".evaluate_VLM") and hasattr(module, "create_conditions"):
+            _install_equilibrium_conditions_jax_compat(module)
         module._section_morph_jax_compat_installed = True
 
 
