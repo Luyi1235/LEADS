@@ -75,9 +75,13 @@ Sequential_Segments climb/cruise missions. The powered fixture uses a real
 sized RCAIDE turbofan, Jet-A fuel tank and fuel line; it solves longitudinal
 and vertical force balance through throttle and pitch angle, verifies morphed
 VLM injection at each solve, and checks positive fuel flow and tank depletion.
-Full six-degree-of-freedom trim, moment balance, propulsion sizing studies,
-mission optimization and JAX derivatives through the complete engine/Mission
-stack remain future validation milestones.
+The powered Mission also has a compiled-Jacobian path: its throttle/pitch
+solution and final fuel mass are checked against finite differences, and a
+section-layout twist derivative is checked through VLM and the powered Mission
+force residual. This validates a residual derivative, not yet a total
+fuel-burn derivative or an outer mission optimizer. Six-degree-of-freedom
+moment trim, control-surface design variables and calibrated performance
+validation remain future work.
 
 See docs/architecture.md for the representation and integration contract.
 

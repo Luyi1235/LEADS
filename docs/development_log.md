@@ -228,3 +228,36 @@ depletion, not a calibrated aircraft performance model. Full six-degree-of-
 freedom trim and moment balance, moving control surfaces, propulsion sizing
 trade studies, Mission optimization and JAX derivatives through the complete
 engine/Mission stack remain future milestones.
+
+
+## 2026-12-08 — Milestone 7: differentiable powered Mission
+
+### Added
+
+- The powered Mission fixture now runs with RCAIDE's compiled root-finder
+  Jacobian as well as the finite-difference Jacobian.
+- The compiled-Jacobian path explicitly enables JAX 64-bit arithmetic and
+  verifies that both climb and cruise converge.
+- Compiled and finite-difference solutions are compared for throttle/pitch
+  unknown vectors and final Jet-A tank mass.
+- A section-layout design input (the outboard twist value) is differentiated
+  through the compiled powered-cruise residual, including section geometry
+  injection, the upstream VLM solve, and longitudinal/vertical force balance.
+- The JAX directional derivative is compared with a central finite difference
+  of the same compiled residual input path.
+
+### Validation
+
+- Unit/JAX suite: 20 passed, 1 skipped (12.26 s).
+- Full pinned-RCAIDE Mission suite: 3 passed (58.21 s).
+- CI run: https://github.com/Luyi1235/LEADS/actions/runs/48013079499
+- Both CI jobs completed successfully.
+
+### Interpretation and limitations
+
+This is the first validated derivative from a section-layout design variable
+through the powered Mission force residual. It establishes differentiability
+of the residual path, not yet the total derivative of mission fuel burn or an
+optimized design. The current fixture is a small single-turbofan aircraft;
+six-degree-of-freedom moment trim, control-surface design variables, calibrated
+performance validation and an outer optimization driver remain open work.

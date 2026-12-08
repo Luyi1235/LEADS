@@ -241,8 +241,14 @@ and solves them with throttle and pitch angle in both phases. The test checks
 Mission convergence, finite positive thrust and fuel flow, tank fuel depletion,
 and longitudinal/vertical residual magnitudes below 1e-4.
 
-Scope: this validates one small turbofan-powered climb/cruise fixture and its
-fuel-tank depletion path, not a calibrated aircraft performance model. Full
-six-degree-of-freedom trim and moment balance, control-surface deflection,
-propulsion-system sizing trade studies, mission optimization and JAX
-derivatives through the complete engine/Mission stack remain future work.
+The powered fixture also validates RCAIDE's compiled Mission Jacobian:
+compiled and finite-difference climb/cruise solutions are compared, including
+final tank fuel mass. A directional derivative of the outboard section twist
+is traced through the VLM solve and powered-cruise force residual, then checked
+against a central finite difference of the same residual input path.
+
+Scope: this validates one small turbofan-powered climb/cruise fixture and a
+section-layout derivative of its force residual, not a calibrated aircraft
+performance model or a total derivative of mission fuel burn. Full
+six-degree-of-freedom moment trim, control-surface design variables, propulsion
+sizing trade studies and an outer mission optimizer remain future work.
