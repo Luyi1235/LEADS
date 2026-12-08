@@ -109,12 +109,16 @@ def align_737_bwb_whole_vehicle(
     wing_737_id: str = "wing:main_wing",
     wing_bwb_id: str = "wing:main_wing",
 ) -> WholeVehicleTransition:
-    """Align the pinned reference inventory without duplicating the central fin.
+    """Align the pinned reference inventory with an explicit vertical-tail split.
 
-    Absent components use stationary, noncollapsed proxies copied from their
-    present endpoint. Their weights, not coordinates, represent birth/death.
-    No new aerodynamic boundary conditions or physical attachments are implied.
-    Shared main-wing grids must already match; no silent resampling is allowed.
+    The 737 central fin is mapped into each BWB twin-fin root frame to form
+    source continuation proxies. The two target fins are mapped back into the
+    central-fin frame and blended to form its target continuation proxy.
+    Horizontal-tail and fuselage-plane birth/death still use noncollapsed
+    endpoint proxies; lifecycle weights, not coordinate collapse, represent
+    their participation. This is a geometric correspondence, not a structural
+    load path or a claim of physical attachment. Shared main-wing grids must
+    already match; no silent main-wing resampling is allowed.
     """
     sides = ("positive", "negative")
     wa = _select(native_737, "wing", sides, wing_737_id)

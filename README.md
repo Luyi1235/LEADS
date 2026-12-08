@@ -84,10 +84,11 @@ Implemented on feature/c1-seam-continuity:
 - Full-vehicle native VLM lattice assembly passes for both reference aircraft: 1,344 panels for the 737 (main wing, horizontal/vertical tails and simplified fuselage lifting plane) and 768 panels for the BWB (blended wing and twin vertical tails).
 - Full-vehicle native RCAIDE VLM coefficients match the sectioned multi-patch model to floating-point roundoff at Mach 0.30 and 3 degrees angle of attack for both aircraft, including the horizontal-tail dynamic-pressure flag.
 - Corrected the BWB twin vertical-tail symmetry transform to mirror the nonzero component Y origin together with the local coordinates.
+- Added an explicit local-frame split/merge correspondence from the 737 central fin to the BWB twin fins. Source proxies are transferred into each target root frame; target twins are merged into a central-fin continuation proxy, with fixed-grid resampling and chord/span scaling.
 - Identified and documented a pinned upstream fuseform area-accumulator defect: the negative-side fuselage lifting-plane area is doubled in native metadata. The project adapter retains the physically correct per-side area and the validation reports the discrepancy explicitly.
 - Native subsonic RCAIDE VLM geometry gradients passed central finite-difference checks at 80 panels, both with C0-only and dynamic-scale C1 projection active: relative errors about 1.2e-6 for CLift, 1.5e-6 for induced drag, and 2.6e-7 for CM.
 - The complete MorphOptimizationProblem -> native RCAIDE VLM scalar objective gradient also matches central finite differences at about 1.2e-6 relative error for the C1-projected morph.
-- Added endpoint sensitivity-based control allocation that selects a BWB elevator/flap/aileron mix to maximize linear independence from the flight-angle trim response. Native RCAIDE VLM control-surface displacement modes are coupled to the trim residual and differentiated; the stability-referenced 737-to-BWB trim still requires a well-conditioned target control allocation.
+- Added endpoint sensitivity-based control allocation for the BWB elevator/flap/aileron set. Native RCAIDE VLM measurements determine an orthogonal control mix; the 737/BWB endpoint and midpoint trims converge, and the trimmed induced-drag JAX gradient matches central finite differences with 3.95e-7 absolute error.
 - Native integration scripts initialize RCAIDE wing planforms before parity checks; auxiliary CS metadata is reported separately because the pinned upstream helper uses a root-chord averaging expression that is not consumed by VLM.
 
 Still pending:
@@ -97,6 +98,6 @@ Still pending:
 - Confirm that fuselage_section_3 is the physically correct BWB centerbody boundary; its geometric C1 metrics are promising, but component semantics and reference-aircraft design intent still need engineering review.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
 - Full-vehicle native VLM JAX gradients now pass central finite-difference checks for both 737 and BWB, including tails and the 737 simplified fuselage lifting plane. Relative coefficient-gradient errors are 1e-9 to 1e-11; the combined objective errors are 3.34e-8 (737) and 2.78e-9 (BWB).
-- Complete native stability-referenced 737-to-BWB trim using independently measured elevator/flap/aileron effectiveness and a bounded control allocation; then connect the converged trim constraints to the whole-aircraft optimizer and Mission analysis.
-- Develop a topology-transition model for the 737 horizontal tail and single vertical tail versus the tailless BWB and its twin vertical tails. The current fixed-topology common-core morph intentionally does not collapse or duplicate these appendages.
+- Connect the validated stability-referenced trim and control-allocation mode to the whole-aircraft optimizer and Mission analysis.
+- Extend the central-fin-to-twin-fin split/merge mapping to the horizontal-tail/centerbody transition, then validate topology-weighted VLM and surface-interaction constraints throughout the morph.
 - Extend the optimization design space to physical planform/section parameters and integrate validated whole-aircraft aerodynamics, trim, and Mission analysis.
