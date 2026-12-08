@@ -138,7 +138,7 @@ def _make_morphed_layout():
     )
 
 
-def _build_two_phase_mission(analyses):
+def _build_two_phase_mission(analyses, jacobian="finite_difference"):
     mission = RCAIDE.Framework.Mission.Sequential_Segments()
     mission.tag = "section_morph_two_phase_mission"
     segments = RCAIDE.Framework.Mission.Segments
@@ -354,6 +354,7 @@ def _build_powered_two_phase_mission(analyses, propulsor_tag, jacobian="finite_d
     base = segments.Segment()
     base.state.numerics.number_of_control_points = 3
     base.state.numerics.mission_solver.type = "root_finder"
+    base.state.numerics.mission_solver.jacobian = jacobian
 
     climb = segments.Climb.Constant_Speed_Constant_Rate(base)
     climb.tag = "powered_climb"
