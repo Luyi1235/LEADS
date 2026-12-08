@@ -146,6 +146,7 @@ def _build_two_phase_mission(analyses):
     base = segments.Segment()
     base.state.numerics.number_of_control_points = 3
     base.state.numerics.mission_solver.type = "root_finder"
+    base.state.numerics.mission_solver.jacobian = jacobian
 
     climb = segments.Climb.Constant_Speed_Constant_Rate(base)
     climb.tag = "climb"
@@ -344,7 +345,7 @@ def _attach_test_fuel_network(vehicle):
     return turbofan, fuel_tank
 
 
-def _build_powered_two_phase_mission(analyses, propulsor_tag):
+def _build_powered_two_phase_mission(analyses, propulsor_tag, jacobian="finite_difference"):
     """Build climb/cruise with throttle and both longitudinal/vertical force balance."""
     mission = RCAIDE.Framework.Mission.Sequential_Segments()
     mission.tag = "section_morph_powered_two_phase_mission"
@@ -449,3 +450,69 @@ def test_section_morph_runs_through_powered_mission_and_consumes_fuel(monkeypatc
     assert segment_fuel_masses[0][0] == pytest.approx(initial_fuel_mass)
     assert segment_fuel_masses[-1][-1] < initial_fuel_mass
     assert segment_fuel_masses[-1][-1] < segment_fuel_masses[0][-1]
+
+
+def test_powered_mission_compiled_jacobian_matches_finite_difference(monkeypatch):
+    """The compiled RCAIDE/JAX root Jacobian must solve the same powered mission."""
+    def build_case(jacobian):
+        vehicle = _build_test_vehicle()
+        vehicle.mass_properties.operating_empty = 1100.0
+        vehicle.mass_properties.fuel = 100.0
+        vehicle.mass_properties.max_fuel = 100.0
+        vehicle.mass_properties.max_zero_fuel = 1100.0
+        turbofan, fuel_tank = _attach_test_fuel_network(vehicle)
+        analyses = _build_test_analyses(vehicle)
+        mission = _build_powered_two_phase_mission(
+            analyses, turbofan.tag, jacobian=jacobian
+        )
+        aero_analysis = mission.segments["powered_climb"].analyses.aerodynamics
+        attach_section_layouts_to_vlm_analysis(
+            aero_analysis, {"main_wing": _make_morphed_layout()}
+        )
+        return mission, turbofan, fuel_tank
+
+    finite_difference, fd_engine, fd_tank = build_case("finite_difference")
+    finite_difference.evaluate()
+
+    solver_module = importlib.import_module("RCAIDE.Library.Mission.Solver.solver")
+    original_compiled_jacobian = solver_module.compiled_root_finder_jacobian
+    compiled_calls = []
+
+    def counted_compiled_jacobian(unknowns, segment, layout, unknown_scale, residual_scale):
+        compiled_calls.append(segment.tag)
+        return original_compiled_jacobian(
+            unknowns, segment, layout, unknown_scale, residual_scale
+        )
+
+    monkeypatch.setattr(
+        solver_module, "compiled_root_finder_jacobian", counted_compiled_jacobian
+    )
+    compiled, jax_engine, jax_tank = build_case("compiled")
+    compiled.evaluate()
+
+    assert set(compiled_calls) == {"powered_climb", "powered_cruise"}
+    for tag in ("powered_climb", "powered_cruise"):
+        fd_segment = finite_difference.segments[tag]
+        jax_segment = compiled.segments[tag]
+        assert jax_segment.state.numerics.mission_solver.jacobian == "compiled"
+        assert jax_segment.state.numerics.mission_solver.converged is True
+        np.testing.assert_allclose(
+            jax_segment.state.unknowns.pack_array(),
+            fd_segment.state.unknowns.pack_array(),
+            rtol=2e-4,
+            atol=2e-6,
+        )
+
+    fd_final_fuel = float(
+        finite_difference.segments["powered_cruise"].state.conditions.energy.sources[
+            fd_tank.tag
+        ].fuel_mass[-1, 0]
+    )
+    jax_final_fuel = float(
+        compiled.segments["powered_cruise"].state.conditions.energy.sources[
+            jax_tank.tag
+        ].fuel_mass[-1, 0]
+    )
+    assert jax_final_fuel < float(jax_tank.fuel.mass_properties.mass)
+    assert jax_final_fuel == pytest.approx(fd_final_fuel, rel=2e-4, abs=2e-5)
+    assert jax_engine.tag == fd_engine.tag
