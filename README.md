@@ -90,6 +90,7 @@ Implemented on feature/c1-seam-continuity:
 - The complete MorphOptimizationProblem -> native RCAIDE VLM scalar objective gradient also matches central finite differences at about 1.2e-6 relative error for the C1-projected morph.
 - Added endpoint sensitivity-based control allocation for the BWB elevator/flap/aileron set. Native RCAIDE VLM measurements determine an orthogonal control mix; the 737/BWB endpoint and midpoint trims converge, and the trimmed induced-drag JAX gradient matches central finite differences with 3.95e-7 absolute error.
 - Added a trim-coupled outer optimizer: flight alpha and the first elevator/elevon mode are solved implicitly at every objective evaluation, while layout fraction and additional geometry modes remain bounded design variables. Tanh parameterization enforces flight-alpha and control-mode bounds.
+- Added a host-side RCAIDE Mission evaluator that builds a fresh vehicle, analysis stack and sequential mission per candidate, then extracts validated scalar fuel/range metrics. A full-OML vehicle builder is still required before this can evaluate morphed designs.
 - Native integration scripts initialize RCAIDE wing planforms before parity checks; auxiliary CS metadata is reported separately because the pinned upstream helper uses a root-chord averaging expression that is not consumed by VLM.
 
 Still pending:
@@ -99,6 +100,6 @@ Still pending:
 - Confirm that fuselage_section_3 is the physically correct BWB centerbody boundary; its geometric C1 metrics are promising, but component semantics and reference-aircraft design intent still need engineering review.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
 - Full-vehicle native VLM JAX gradients now pass central finite-difference checks for both 737 and BWB, including tails and the 737 simplified fuselage lifting plane. Relative coefficient-gradient errors are 1e-9 to 1e-11; the combined objective errors are 3.34e-8 (737) and 2.78e-9 (BWB).
-- Connect the trim-coupled optimizer to RCAIDE Mission energy/fuel-burn outputs and validate mission-level gradients; the current inner trim objective is still subsonic VLM induced drag.
+- Implement and validate a physical full-OML vehicle builder (planform/sections, mass properties, propulsion and controls) for the Mission evaluator; then connect RCAIDE fuel-burn/range outputs to a mission-level optimizer.
 - Extend the central-fin-to-twin-fin split/merge mapping to the horizontal-tail/centerbody transition, then validate topology-weighted VLM and surface-interaction constraints throughout the morph.
 - Extend the optimization design space to physical planform/section parameters and integrate validated whole-aircraft aerodynamics, trim, and Mission analysis.
