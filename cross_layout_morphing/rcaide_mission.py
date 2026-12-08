@@ -145,9 +145,10 @@ def _install_equilibrium_conditions_jax_compat(module: Any) -> None:
         conditions.freestream.gravity = jnp.asarray(g)
         conditions.freestream.speed_of_sound = jnp.asarray(atmo_data.speed_of_sound)
         conditions.freestream.dynamic_viscosity = jnp.asarray(atmo_data.dynamic_viscosity)
-        conditions.aerodynamics.angles.alpha = jnp.full(
-            (n_cpts, 1), 1.0e-12, dtype=jnp.asarray(V).dtype
-        )
+        # Alpha is a static perturbation setting in RCAIDE's equilibrium
+        # derivative sweep; keep this one buffer mutable for its in-place
+        # +/- reference-angle assignment after create_conditions returns.
+        conditions.aerodynamics.angles.alpha[:, 0] = 1.0e-12
         conditions.freestream.temperature = jnp.asarray(atmo_data.temperature)
         conditions.freestream.velocity = jnp.asarray(V)
 
