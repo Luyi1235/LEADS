@@ -297,6 +297,27 @@ def evaluate_section_morphed_vlm_analysis(
         _ACTIVE_SECTION_VLM.reset(token)
 
 
+_SECTION_LAYOUT_FIELDS = (
+    "span", "root_chord", "origin", "eta", "xi", "chord_ratio",
+    "leading_edge_x", "leading_edge_z", "twist", "camber",
+)
+
+
+def _mutable_section_layouts(section_layouts: Mapping[str, Any]) -> Any:
+    """Copy layouts into RCAIDE Data containers so compiled Mission inputs can trace them."""
+    from RCAIDE.Framework.Core import Data
+
+    dynamic_layouts = Data()
+    for wing_tag, layout in section_layouts.items():
+        dynamic_layout = Data()
+        for field in _SECTION_LAYOUT_FIELDS:
+            dynamic_layout[field] = (
+                layout[field] if isinstance(layout, Mapping) else getattr(layout, field)
+            )
+        dynamic_layouts[wing_tag] = dynamic_layout
+    return dynamic_layouts
+
+
 def attach_section_layouts_to_vlm_analysis(
     analysis: Any,
     section_layouts: Mapping[str, Any],
@@ -321,6 +342,12 @@ def attach_section_layouts_to_vlm_analysis(
     if getattr(analysis, "_section_morph_attached", False):
         raise ValueError("section layouts are already attached to this analysis")
 
+    # Keep the numeric layout leaves in the analysis Data tree. RCAIDE's
+    # compiled Mission residual discovers float inputs by walking analyses;
+    # the VLM closure below references these same mutable Data objects.
+    dynamic_section_layouts = _mutable_section_layouts(section_layouts)
+    analysis._section_morph_layouts = dynamic_section_layouts
+
     original_initialize = analysis.initialize
 
     def initialize_with_sections(vehicle: Any) -> Any:
@@ -329,7 +356,7 @@ def attach_section_layouts_to_vlm_analysis(
                 "section-morphed Mission integration requires use_surrogate=False"
             )
         result = original_initialize(vehicle)
-        for wing_tag, layout in section_layouts.items():
+        for wing_tag, layout in dynamic_section_layouts.items():
             wing = next((item for item in vehicle.wings if item.tag == wing_tag), None)
             if wing is None:
                 raise KeyError(f"wing tag {wing_tag!r} was not found in vehicle.wings")
@@ -353,7 +380,7 @@ def attach_section_layouts_to_vlm_analysis(
         analysis.process.compute.lift.inviscid_wings = partial(
             evaluate_section_morphed_vlm_analysis,
             base_vd=base_vd,
-            section_layouts=section_layouts,
+            section_layouts=dynamic_section_layouts,
             static_leading_edge_suction_multiplier=static_leading_edge_suction_multiplier,
         )
         return result
