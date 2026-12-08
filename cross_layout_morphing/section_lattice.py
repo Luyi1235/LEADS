@@ -15,7 +15,7 @@ from .sections import SectionLayout, _namespace, surface_mesh
 PANEL_FIELDS = (
     "XA1", "YA1", "ZA1", "XA2", "YA2", "ZA2",
     "XB1", "YB1", "ZB1", "XB2", "YB2", "ZB2",
-    "XAH", "YAH", "ZAH", "XBH", "YBH", "ZBH",
+    "XAH", "YAH", "ZAH", "XBH", "YBH", "ZBH", "XCH", "YCH", "ZCH",
     "XAC", "YAC", "ZAC", "XBC", "YBC", "ZBC",
     "XC", "YC", "ZC",
 )
@@ -261,7 +261,7 @@ def inject_section_layouts_into_vortex_distribution(
     for key in VD.keys():
         one[key] = _first_case(VD[key], n_cases)
 
-    xp = _namespace(*[layout.span for layout in section_layouts.values()])
+    xp = _namespace(*[value for layout in section_layouts.values() for value in layout])
     for wing_tag, layout in section_layouts.items():
         (
             wing, surface_start, surface_end, panel_start, panel_end,

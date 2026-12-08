@@ -167,11 +167,12 @@ def test_section_mesh_fields_match_rcaide_panel_order_and_mirroring():
     assert fields["DY"].shape == (4,)
     np.testing.assert_allclose(fields["Y"][:9], np.repeat([2.0, 6.0, 10.0], 3))
     np.testing.assert_allclose(fields["Y"][9:], np.repeat([2.0, -2.0, -6.0], 3))
-    np.testing.assert_allclose(fields["wing_areas"], [6.0, 6.0])
-    np.testing.assert_allclose(fields["CS"], [2.625, 2.125, 2.625, 2.125])
+    np.testing.assert_allclose(fields["wing_areas"], [18.0, 18.0])
+    np.testing.assert_allclose(fields["CS"], [2.625, 1.875, 2.625, 1.875])
+    assert fields["XCH"].shape == (8,)
 
     references = section_reference_values(layout, symmetric=True)
-    np.testing.assert_allclose(references["reference_area"], 12.0)
+    np.testing.assert_allclose(references["reference_area"], 36.0)
     np.testing.assert_allclose(references["reference_span"], 16.0)
     assert float(references["reference_chord"]) > 0.0
 
@@ -240,7 +241,7 @@ def test_inject_section_layout_updates_geometry_but_preserves_vlm_topology(monke
     panel_fields = [
         "XA1", "YA1", "ZA1", "XA2", "YA2", "ZA2",
         "XB1", "YB1", "ZB1", "XB2", "YB2", "ZB2",
-        "XAH", "YAH", "ZAH", "XBH", "YBH", "ZBH",
+        "XAH", "YAH", "ZAH", "XBH", "YBH", "ZBH", "XCH", "YCH", "ZCH",
         "XAC", "YAC", "ZAC", "XBC", "YBC", "ZBC",
         "XC", "YC", "ZC",
     ]
@@ -276,7 +277,7 @@ def test_inject_section_layout_updates_geometry_but_preserves_vlm_topology(monke
     assert result["X"].shape == (1, 18)
     np.testing.assert_allclose(result["Y"][0, :9], np.repeat([2.0, 6.0, 10.0], 3))
     np.testing.assert_allclose(result["Y"][0, 9:], np.repeat([2.0, -2.0, -6.0], 3))
-    np.testing.assert_allclose(result["wing_areas"][0], [6.0, 6.0])
+    np.testing.assert_allclose(result["wing_areas"][0], [18.0, 18.0])
     np.testing.assert_array_equal(result["n_sw"], vd["n_sw"])
     np.testing.assert_array_equal(result["n_cw"], vd["n_cw"])
     np.testing.assert_array_equal(result["leading_edge_indices"], vd["leading_edge_indices"])
