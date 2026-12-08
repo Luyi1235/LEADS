@@ -477,3 +477,68 @@ def test_section_injection_targets_second_wing_without_shifting_first(monkeypatc
         np.testing.assert_allclose(value, base[name], rtol=1e-11, atol=1e-11)
     for name, value in zip(vlm.LATTICE_FIELDS, fields1):
         np.testing.assert_allclose(value, direct_b[name], rtol=1e-11, atol=1e-11)
+
+
+
+def test_rcaide_analysis_hook_routes_all_vlm_calls_through_section_injector(monkeypatch):
+    """The Mission analysis hook wraps RCAIDE's normal no-surrogate evaluator."""
+    from cross_layout_morphing import attach_section_layouts_to_vlm_analysis
+
+    Data, postprocess, generator, wing_generator, vlm = _load_pinned_vlm(monkeypatch)
+    a = _make_layout()
+    b = _make_layout(scale=1.12, camber_scale=0.4, x_offset=1.15, z_offset=0.58)
+    settings = Data(
+        use_surrogate=False,
+        leading_edge_suction_multiplier=1.0,
+        use_VORLAX_matrix_calculation=False,
+        horizontal_tail_dynamic_pressure_ratio=1.0,
+    )
+    geometry = _make_geometry(a, Data)
+    conditions = _conditions(Data)
+    base_vd = _base_vortex_distribution(
+        a, settings, Data, postprocess, generator, wing_generator
+    )
+
+    module_name = (
+        "RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.evaluate_VLM"
+    )
+    evaluate_module = types.ModuleType(module_name)
+    evaluate_module.VLM = vlm.VLM
+    evaluate_module.evaluate_no_surrogate = (
+        lambda state, active_settings, vehicle:
+        evaluate_module.VLM(state, active_settings, vehicle)
+    )
+    monkeypatch.setitem(sys.modules, module_name, evaluate_module)
+
+    analysis = Data()
+    analysis.settings = settings
+    analysis.process = Data(compute=Data(lift=Data(inviscid_wings=None)))
+
+    def initialize(vehicle):
+        analysis.vortex_distribution = base_vd
+        return "initialized"
+
+    analysis.initialize = initialize
+    attach_section_layouts_to_vlm_analysis(
+        analysis, {"main_wing": b}
+    )
+    assert analysis.initialize(geometry) == "initialized"
+    np.testing.assert_allclose(
+        geometry.wings["main_wing"].areas.reference,
+        section_reference_values(b, symmetric=True)["reference_area"],
+    )
+
+    mission_hook_result = analysis.process.compute.lift.inviscid_wings(
+        conditions, settings, geometry
+    )
+    expected_fields = section_lattice_fields(
+        base_vd, geometry, {"main_wing": b}, settings
+    )
+    expected_vd = _replace_lattice_fields(
+        base_vd, vlm.LATTICE_FIELDS, expected_fields, Data
+    )
+    direct_result = vlm.VLM(conditions, settings, geometry, VD=expected_vd)
+    for key in ("CLift", "CDrag_induced", "CM", "CP", "gamma"):
+        np.testing.assert_allclose(
+            mission_hook_result[key], direct_result[key], rtol=2e-10, atol=2e-11
+        )
