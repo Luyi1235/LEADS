@@ -113,66 +113,6 @@ class _NumpyDispatchProxy:
         return dispatch
 
 
-def _install_equilibrium_conditions_jax_compat(module: Any) -> None:
-    """Make RCAIDE VLM stability-derivative conditions traceable with JAX.
-
-    Upstream create_conditions writes traced atmosphere values into
-    preallocated NumPy arrays. Replace only the traced path with immutable
-    JAX array construction; keep the original NumPy path unchanged.
-    """
-    if getattr(module, "_section_morph_create_conditions_installed", False):
-        return
-    original = module.create_conditions
-
-    def create_conditions_with_jax(
-        n_cpts: int, altitude: Any, g: Any, V: Any, MAC: Any, energy_conditions: Any
-    ) -> Any:
-        if not _contains_jax_tracer((altitude, g, V, MAC, energy_conditions)):
-            return original(n_cpts, altitude, g, V, MAC, energy_conditions)
-
-        from copy import deepcopy
-        import jax.numpy as jnp
-        import RCAIDE
-
-        atmosphere = RCAIDE.Framework.Analyses.Atmospheric.US_Standard_1976()
-        atmo_data = atmosphere.compute_values(altitude=altitude)
-        conditions = RCAIDE.Framework.Mission.Common.Results()
-        conditions.expand_rows(n_cpts, override=False)
-        conditions.energy = deepcopy(energy_conditions)
-
-        # Replace whole arrays instead of assigning tracers into NumPy buffers.
-        conditions.freestream.density = jnp.asarray(atmo_data.density)
-        conditions.freestream.gravity = jnp.asarray(g)
-        conditions.freestream.speed_of_sound = jnp.asarray(atmo_data.speed_of_sound)
-        conditions.freestream.dynamic_viscosity = jnp.asarray(atmo_data.dynamic_viscosity)
-        # Alpha is a static perturbation setting in RCAIDE's equilibrium
-        # derivative sweep; keep this one buffer mutable for its in-place
-        # +/- reference-angle assignment after create_conditions returns.
-        conditions.aerodynamics.angles.alpha[:, 0] = 1.0e-12
-        conditions.freestream.temperature = jnp.asarray(atmo_data.temperature)
-        conditions.freestream.velocity = jnp.asarray(V)
-
-        velocity_vector = jnp.asarray(conditions.frames.inertial.velocity_vector)
-        conditions.frames.inertial.velocity_vector = velocity_vector.at[:, 0].set(
-            jnp.asarray(V)[:, 0]
-        )
-        conditions.freestream.mach_number = (
-            conditions.freestream.velocity / conditions.freestream.speed_of_sound
-        )
-        conditions.freestream.dynamic_pressure = (
-            0.5 * conditions.freestream.density * conditions.freestream.velocity ** 2
-        )
-        conditions.freestream.reynolds_number = (
-            conditions.freestream.density * conditions.freestream.velocity * jnp.asarray(MAC)
-            / conditions.freestream.dynamic_viscosity
-        )
-        return conditions
-
-    module._section_morph_original_create_conditions = original
-    module.create_conditions = create_conditions_with_jax
-    module._section_morph_create_conditions_installed = True
-
-
 def _install_vlm_jax_rhs_compat() -> None:
     """Install scoped JAX-compatibility shims for RCAIDE's mixed-namespace VLM modules."""
     module_names = (
@@ -210,8 +150,6 @@ def _install_vlm_jax_rhs_compat() -> None:
                 return _proxy_numpy if namespace is _original_numpy else namespace
 
             module.array_namespace = array_namespace_with_proxy
-        if module_name.endswith(".evaluate_VLM") and hasattr(module, "create_conditions"):
-            _install_equilibrium_conditions_jax_compat(module)
         module._section_morph_jax_compat_installed = True
 
 
@@ -262,6 +200,43 @@ def _install_vlm_dispatcher() -> Any:
     return module
 
 
+def _evaluate_jax_mission_aerodynamics(
+    module: Any, state: Any, settings: Any, vehicle: Any
+) -> None:
+    """Evaluate only mission-relevant VLM forces on JAX arrays.
+
+    RCAIDE's full non-surrogate evaluator additionally finite-differences
+    stability derivatives by mutating preallocated NumPy condition arrays.
+    Mission force residuals consume the primary aerodynamic forces, not those
+    derivatives. This trace-safe path therefore keeps the same main VLM solve
+    and drag buildup while omitting the unused stability-derivative sweep.
+    """
+    conditions = state.conditions
+    results = module.VLM(conditions, settings, vehicle)
+
+    conditions.aerodynamics.coefficients.lift.inviscid.wings = results.CLift_wings
+    conditions.aerodynamics.coefficients.lift.inviscid.total = results.CLift
+    conditions.aerodynamics.coefficients.lift.spanwise = results.sectional_CLift
+    conditions.aerodynamics.coefficients.drag.induced.wings = results.CDrag_induced_wings
+    conditions.aerodynamics.coefficients.drag.induced.spanwise = results.sectional_CDrag_induced
+    conditions.aerodynamics.coefficients.drag.induced.inviscid = results.CDrag_induced
+    conditions.aerodynamics.coefficients.differential_surface_pressure = results.CP
+    conditions.aerodynamics.angles.induced = results.alpha_induced
+    conditions.aerodynamics.spanwise_stations = results.spanwise_stations
+    conditions.aerodynamics.gamma = results.gamma
+
+    # Same RCAIDE drag buildup used by evaluate_no_surrogate for the main state.
+    module.apply_drag_corrections(state, settings, vehicle)
+
+    stability = conditions.static_stability.coefficients
+    stability.X = results.CX
+    stability.Y = results.CY
+    stability.Z = results.CZ
+    stability.L = results.CL
+    stability.M = results.CM
+    stability.N = results.CN
+
+
 def evaluate_section_morphed_vlm_analysis(
     state: Any,
     settings: Any,
@@ -271,11 +246,13 @@ def evaluate_section_morphed_vlm_analysis(
     section_layouts: Mapping[str, Any],
     static_leading_edge_suction_multiplier: float | None = None,
 ) -> Any:
-    """Run RCAIDE's complete non-surrogate VLM analysis with section injection.
+    """Run RCAIDE's non-surrogate VLM analysis with section injection.
 
-    This preserves RCAIDE's existing drag corrections, equilibrium solve and
-    finite-difference stability derivatives. Every VLM call made inside that
-    analysis is routed through the same fixed-topology section geometry.
+    NumPy evaluations delegate to RCAIDE's complete evaluator, including its
+    stability-derivative sweep. During JAX tracing, use the mission-force path:
+    the same primary VLM solve and drag buildup, without finite-difference
+    stability perturbations that mutate NumPy condition arrays. Mission force
+    residuals do not consume those stability derivatives.
     """
     module = _install_vlm_dispatcher()
     token = _ACTIVE_SECTION_VLM.set((base_vd, section_layouts))
@@ -290,6 +267,10 @@ def evaluate_section_morphed_vlm_analysis(
             # a mutable host array; it is not a mission design variable.
             settings.leading_edge_suction_multiplier = (
                 static_leading_edge_suction_multiplier
+            )
+        if _contains_jax_tracer((state, settings, vehicle)):
+            return _evaluate_jax_mission_aerodynamics(
+                module, state, settings, vehicle
             )
         return module.evaluate_no_surrogate(state, settings, vehicle)
     finally:
