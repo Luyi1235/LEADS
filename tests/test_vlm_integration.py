@@ -381,3 +381,99 @@ def test_full_vlm_morphed_lattice_broadcasts_across_multiple_flight_cases(monkey
     assert np.isfinite(result.CLift).all()
     assert np.isfinite(result.CDrag_induced).all()
     assert np.all(np.diff(result.CLift[:, 0]) > 0.0)
+
+
+
+def _combine_two_symmetric_wing_vds(vd_a, vd_b, Data, postprocess, assemble):
+    """Combine two one-case upstream wing lattices in RCAIDE surface order."""
+    panel_fields = [
+        "XA1", "YA1", "ZA1", "XA2", "YA2", "ZA2",
+        "XB1", "YB1", "ZB1", "XB2", "YB2", "ZB2",
+        "XAH", "YAH", "ZAH", "XBH", "YBH", "ZBH", "XCH", "YCH", "ZCH",
+        "XAC", "YAC", "ZAC", "XBC", "YBC", "ZBC", "XC", "YC", "ZC",
+    ]
+    node_fields = ["X", "Y", "Z"]
+    strip_fields = ["CS", "DY"]
+    one = Data()
+    for name in panel_fields + node_fields + strip_fields:
+        one[name] = np.concatenate((vd_a[name][0], vd_b[name][0]))
+    for name in (
+        "leading_edge_indices", "trailing_edge_indices", "panels_per_strip",
+        "chordwise_panel_number", "exposed_leading_edge_flag",
+    ):
+        one[name] = np.concatenate((vd_a[name][0], vd_b[name][0]))
+    one.n_sw = np.concatenate((vd_a.n_sw[0], vd_b.n_sw[0]))
+    one.n_cw = np.concatenate((vd_a.n_cw[0], vd_b.n_cw[0]))
+    panel_offset = vd_a.XA1.shape[1]
+    strip_offset = vd_a.CS.shape[1]
+    one.chordwise_breaks = np.concatenate((
+        vd_a.chordwise_breaks[0],
+        vd_b.chordwise_breaks[0] + panel_offset,
+    ))
+    one.spanwise_breaks = np.concatenate((
+        vd_a.spanwise_breaks[0],
+        vd_b.spanwise_breaks[0] + strip_offset,
+    ))
+    one.wing_areas = np.concatenate((vd_a.wing_areas[0], vd_b.wing_areas[0]))
+    one.horizontal_tail = np.concatenate((vd_a.horizontal_tail[0], vd_b.horizontal_tail[0]))
+    one.vortex_lift = np.concatenate((vd_a.vortex_lift[0], vd_b.vortex_lift[0]))
+    one.surface_ID = np.concatenate((vd_a.surface_ID[0], 2 * vd_b.surface_ID[0]))
+    one.surface_ID_full = np.concatenate((vd_a.surface_ID_full[0], 2 * vd_b.surface_ID_full[0]))
+    one.symmetric_wings = np.array([1, 1], dtype=np.int32)
+    one.vertical_wing = np.array([0, 0], dtype=np.int32)
+    one.n_cp = int(np.ravel(vd_a.n_cp)[0] + np.ravel(vd_b.n_cp)[0])
+    one.n_w = int(np.ravel(vd_a.n_w)[0] + np.ravel(vd_b.n_w)[0])
+    one.n_f = 0
+    one = postprocess.postprocess_vortex_distribution(one, Data())
+    return assemble.assemble_vortex_distribution(one, 1)
+
+
+def test_section_injection_targets_second_wing_without_shifting_first(monkeypatch):
+    """The target wing's panel, strip and node slices account for prior surfaces."""
+    Data, postprocess, generator, wing_generator, vlm = _load_pinned_vlm(monkeypatch)
+    main_layout = _make_layout()
+    tail_a = _make_layout(scale=0.8, camber_scale=0.7, x_offset=4.0, z_offset=1.0)
+    tail_b = _make_layout(scale=0.9, camber_scale=0.3, x_offset=4.2, z_offset=1.1)
+    settings = Data(
+        leading_edge_suction_multiplier=1.0,
+        use_surrogate=False,
+        use_VORLAX_matrix_calculation=False,
+        horizontal_tail_dynamic_pressure_ratio=1.0,
+    )
+    main_vd = _base_vortex_distribution(
+        main_layout, settings, Data, postprocess, generator, wing_generator
+    )
+    tail_vd_a = _base_vortex_distribution(
+        tail_a, settings, Data, postprocess, generator, wing_generator
+    )
+    tail_vd_b = _base_vortex_distribution(
+        tail_b, settings, Data, postprocess, generator, wing_generator
+    )
+    base = _combine_two_symmetric_wing_vds(
+        main_vd, tail_vd_a, Data, postprocess, generator
+    )
+    direct_b = _combine_two_symmetric_wing_vds(
+        main_vd, tail_vd_b, Data, postprocess, generator
+    )
+
+    geometry = _make_geometry(main_layout, Data)
+    tail_reference = section_reference_values(tail_a, symmetric=True)
+    tail = Data()
+    tail.tag = "horizontal_tail"
+    tail.xz_plane_symmetric = True
+    tail.vertical = False
+    tail.yz_plane_symmetric = False
+    tail.xy_plane_symmetric = False
+    tail.areas = Data(reference=tail_reference["reference_area"])
+    geometry.wings["horizontal_tail"] = tail
+
+    fields0 = section_lattice_fields(
+        base, geometry, {"horizontal_tail": tail_a}, settings
+    )
+    fields1 = section_lattice_fields(
+        base, geometry, {"horizontal_tail": tail_b}, settings
+    )
+    for name, value in zip(vlm.LATTICE_FIELDS, fields0):
+        np.testing.assert_allclose(value, base[name], rtol=1e-11, atol=1e-11)
+    for name, value in zip(vlm.LATTICE_FIELDS, fields1):
+        np.testing.assert_allclose(value, direct_b[name], rtol=1e-11, atol=1e-11)
