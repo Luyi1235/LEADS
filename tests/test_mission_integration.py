@@ -396,10 +396,11 @@ def test_section_morph_runs_through_powered_mission_and_consumes_fuel(monkeypatc
         aero_analysis, {"main_wing": _make_morphed_layout()}
     )
 
-    evaluate_module = importlib.import_module(
-        "RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.evaluate_VLM"
-    )
-    original_vlm = evaluate_module.VLM
+    # Instrument the dispatcher's upstream VLM target, not evaluate_VLM.VLM:
+    # replacing the latter would bypass the ContextVar dispatcher itself.
+    adapter_module = importlib.import_module("cross_layout_morphing.rcaide_mission")
+    adapter_module._install_vlm_dispatcher()
+    original_vlm = adapter_module._ORIGINAL_VLM
     received_distributions = []
 
     def counted_vlm(conditions, settings, geometry, VD=None):
@@ -407,7 +408,7 @@ def test_section_morph_runs_through_powered_mission_and_consumes_fuel(monkeypatc
         received_distributions.append(VD)
         return original_vlm(conditions, settings, geometry, VD=VD)
 
-    monkeypatch.setattr(evaluate_module, "VLM", counted_vlm)
+    monkeypatch.setattr(adapter_module, "_ORIGINAL_VLM", counted_vlm)
 
     result = mission.evaluate()
     assert result is mission
