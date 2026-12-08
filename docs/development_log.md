@@ -180,3 +180,13 @@ This is the first full Mission orchestration smoke test. The fixture is
 kinematic, has no propulsion network and has no force-balance unknowns.
 Powered mission performance, fuel burn, trim and optimizer-level mission
 derivatives remain future validation milestones.
+
+
+### Mission integration CI result
+
+- Full pinned-RCAIDE installation succeeded in the dedicated CI job.
+- Real two-segment climb/cruise Mission test: 1 passed in 7.86 s.
+- Existing NumPy/JAX unit and solver tests: 20 passed.
+- Both climb and cruise segments converged their vertical force balance by
+  solving pitch angle; the fixture intentionally has no propulsion network
+  and does not claim longitudinal thrust balance or fuel-burn validation.
