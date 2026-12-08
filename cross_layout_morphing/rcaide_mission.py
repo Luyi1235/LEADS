@@ -137,9 +137,17 @@ def _install_vlm_jax_rhs_compat() -> None:
         if module_name.endswith(".VLM"):
             original_array_namespace = module.array_namespace
 
-            def array_namespace_with_proxy(*values: Any, **kwargs: Any) -> Any:
-                namespace = original_array_namespace(*values, **kwargs)
-                return proxy_numpy if namespace is original_numpy else namespace
+            # Bind this module namespace as defaults so the loop cannot
+            # leak a later module's NumPy proxy into this closure.
+            def array_namespace_with_proxy(
+                *values: Any,
+                _original_array_namespace: Any = original_array_namespace,
+                _original_numpy: Any = original_numpy,
+                _proxy_numpy: Any = proxy_numpy,
+                **kwargs: Any,
+            ) -> Any:
+                namespace = _original_array_namespace(*values, **kwargs)
+                return _proxy_numpy if namespace is _original_numpy else namespace
 
             module.array_namespace = array_namespace_with_proxy
         module._section_morph_jax_compat_installed = True
