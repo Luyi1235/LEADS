@@ -79,10 +79,11 @@ def _load_pinned_vlm(monkeypatch):
     def assemble(one_case, n_cases):
         assembled = _Data()
         for key, value in one_case.items():
-            value = np.asarray(value)
-            value = value[None, :, :] if key == "normals" else np.atleast_2d(value)
+            xp = array_namespace(value)
+            value = xp.asarray(value)
+            value = value[None, :, :] if key == "normals" else xp.atleast_2d(value)
             if n_cases > 1:
-                value = np.tile(value, (n_cases,) + (1,) * (value.ndim - 1))
+                value = xp.tile(value, (n_cases,) + (1,) * (value.ndim - 1))
             assembled[key] = value
         return assembled
     generator.assemble_vortex_distribution = assemble
@@ -210,3 +211,41 @@ def test_morph_endpoints_match_full_pinned_vlm_solution(monkeypatch):
         assert np.isfinite(np.asarray(midpoint_result[key])).all()
     assert float(np.asarray(midpoint_result.CLift).ravel()[0]) > 0.0
     assert float(np.asarray(midpoint_result.CDrag_induced).ravel()[0]) >= 0.0
+
+
+
+def test_full_vlm_lift_gradient_matches_finite_difference(monkeypatch):
+    """Differentiate the actual upstream VLM solve through the injected lattice."""
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    import jax.numpy as jnp
+
+    Data, postprocess, generator, vlm = _load_pinned_vlm(monkeypatch)
+    a = _make_layout()
+    b = _make_layout(scale=1.15, camber_scale=0.45, x_offset=1.2, z_offset=0.6)
+    settings = Data(
+        leading_edge_suction_multiplier=1.0,
+        use_surrogate=False,
+        use_VORLAX_matrix_calculation=False,
+        horizontal_tail_dynamic_pressure_ratio=1.0,
+    )
+    conditions = _conditions(Data)
+    base_a = _base_vortex_distribution(a, settings, Data, postprocess, generator)
+
+    def objective(fraction):
+        layout = blend_layouts(a, b, fraction, xp=jnp)
+        geometry = _make_geometry(layout, Data)
+        fields = section_lattice_fields(
+            base_a, geometry, {"main_wing": layout}, settings
+        )
+        vd = _replace_lattice_fields(base_a, vlm.LATTICE_FIELDS, fields, Data)
+        result = vlm.VLM(conditions, settings, geometry, VD=vd)
+        return result.CLift[0, 0]
+
+    fraction, step = 0.37, 1e-4
+    automatic = float(jax.jit(jax.grad(objective))(jnp.asarray(fraction)))
+    finite_difference = float(
+        (objective(fraction + step) - objective(fraction - step)) / (2.0 * step)
+    )
+    assert np.isfinite(automatic)
+    np.testing.assert_allclose(automatic, finite_difference, rtol=2e-3, atol=2e-5)
