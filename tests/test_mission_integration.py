@@ -187,10 +187,12 @@ def test_section_morph_runs_through_real_sequential_segments_and_vlm(monkeypatch
 
     # Count calls at the original upstream VLM boundary. The section-morph
     # dispatcher must pass an injected, case-broadcast vortex distribution.
+    adapter_module = importlib.import_module("cross_layout_morphing.rcaide_mission")
     evaluate_module = importlib.import_module(
         "RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.evaluate_VLM"
     )
-    original_vlm = evaluate_module.VLM
+    adapter_module._install_vlm_dispatcher()
+    original_vlm = evaluate_module._section_morph_original_vlm
     received_distributions = []
 
     def counted_vlm(conditions, settings, geometry, VD=None):
@@ -198,7 +200,7 @@ def test_section_morph_runs_through_real_sequential_segments_and_vlm(monkeypatch
         received_distributions.append(VD)
         return original_vlm(conditions, settings, geometry, VD=VD)
 
-    monkeypatch.setattr(evaluate_module, "VLM", counted_vlm)
+    monkeypatch.setattr(evaluate_module, "_section_morph_original_vlm", counted_vlm)
 
     result = mission.evaluate()
     assert result is mission
