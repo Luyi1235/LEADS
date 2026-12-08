@@ -169,7 +169,7 @@ def test_section_mesh_fields_match_rcaide_panel_order_and_mirroring():
     np.testing.assert_allclose(fields["Y"][15:], np.repeat([2.0, -2.0, -6.0], 5))
     np.testing.assert_allclose(fields["wing_areas"], [18.0, 18.0])
     np.testing.assert_allclose(fields["CS"], [2.625, 1.875, 2.625, 1.875])
-    assert fields["XCH"].shape == (8,)
+    assert fields["XCH"].shape == (16,)
 
     references = section_reference_values(layout, symmetric=True)
     np.testing.assert_allclose(references["reference_area"], 36.0)
