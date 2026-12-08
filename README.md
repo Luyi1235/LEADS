@@ -9,7 +9,7 @@ Research workspace for developing differentiable cross-layout aircraft geometry 
 - Pinned upstream commit: `32a9bb151816f8a9dbcd70f6c340fe9fbb8d4469`
 - Pinned source: [RCAIDE at the selected commit](https://github.com/leadsgroup/RCAIDE_LEADS/tree/32a9bb151816f8a9dbcd70f6c340fe9fbb8d4469)
 
-The baseline is pinned to make local validation reproducible. Do not silently advance it. Any baseline update must be reviewed and recorded.
+The baseline is pinned to make local validation reproducible. Do not silently advance it. Any baseline update must be reviewed and recorded. The source is tracked as a Git submodule at `upstream/RCAIDE_LEADS`.
 
 ## Research objective
 
@@ -21,14 +21,27 @@ Develop a fixed-topology, section-based morphing representation that can:
 4. Pass the resulting geometry into RCAIDE's VLM/JAX pathway.
 5. Progressively connect geometry and aerodynamic derivatives to Mission and optimization workflows.
 
-The initial implementation will **not** depend on Signed Distance Functions (SDF). SDF may be evaluated later as an optional geometry/constraint tool if section-based morphing proves insufficient.
+The initial implementation does **not** depend on Signed Distance Functions (SDF). SDF may be evaluated later as an optional geometry/constraint tool if section-based morphing proves insufficient.
 
-## Planned repository structure
+## Implemented foundation
 
-- `upstream/RCAIDE_LEADS/`: pinned upstream RCAIDE source (Git submodule).
-- `cross_layout_morphing/`: project-owned implementation and adapters.
-- `tests/`: unit, numerical, geometry, and JAX derivative tests.
-- `docs/`: architecture notes, assumptions, validation protocol, and development log.
+The first code increment is in `cross_layout_morphing/`:
+
+- `geometry.py`: validated section geometry, canonical resampling, fixed-shape layout morphing, geometric validity flags, planform area, and mean aerodynamic chord.
+- `rcaide_adapter.py`: conversion to a fixed-segment RCAIDE `Main_Wing` and numeric updates that preserve segment topology.
+- `tests/`: NumPy geometry tests and optional JAX gradient/JIT tests.
+- `docs/cross_layout_morphing.md`: representation, workflow, RCAIDE interface notes, and current limitations.
+
+The implementation currently morphs planform section fields (leading-edge coordinates, chord, twist, thickness ratio, span, and origin). Airfoil coordinate morphing, control surfaces, fuselage geometry, structural analysis, Mission integration, and aerodynamic validation remain future work. The adapter's default airfoil is the RCAIDE flat-plate fallback; airfoil objects may be supplied as fixed per-section assignments.
+
+## Install and test
+
+```bash
+python -m pip install -e '.[test,ad]'
+python -m pytest -q
+```
+
+The JAX extra is optional. NumPy-only geometry and validation do not require JAX.
 
 ## Clone
 
@@ -54,7 +67,3 @@ git submodule update --init --recursive
 - Do not claim aerodynamic or mission-level validity from geometry-only tests.
 - Record test commands, environment, results, and known limitations.
 - Keep all development on feature branches; do not develop directly on `main`.
-
-## Initial status
-
-Repository bootstrap. The upstream source is pinned; the cross-layout implementation has not yet been added or validated.
