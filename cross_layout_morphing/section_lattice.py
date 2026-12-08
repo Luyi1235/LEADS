@@ -101,8 +101,10 @@ def section_mesh_fields(
         if side_sign == 1:
             side_mesh = mesh
         else:
+            # RCAIDE reflects both the local span coordinate and wing-origin
+            # offset about the aircraft XZ plane (global y = 0).
             side_mesh = xp.stack(
-                (mesh[..., 0], 2.0 * origin[1] - mesh[..., 1], mesh[..., 2]),
+                (mesh[..., 0], -mesh[..., 1], mesh[..., 2]),
                 axis=-1,
             )
 

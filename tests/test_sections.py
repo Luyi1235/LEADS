@@ -166,7 +166,7 @@ def test_section_mesh_fields_match_rcaide_panel_order_and_mirroring():
     assert fields["CS"].shape == (4,)
     assert fields["DY"].shape == (4,)
     np.testing.assert_allclose(fields["Y"][:15], np.repeat([2.0, 6.0, 10.0], 5))
-    np.testing.assert_allclose(fields["Y"][15:], np.repeat([2.0, -2.0, -6.0], 5))
+    np.testing.assert_allclose(fields["Y"][15:], np.repeat([-2.0, -6.0, -10.0], 5))
     np.testing.assert_allclose(fields["wing_areas"], [18.0, 18.0])
     np.testing.assert_allclose(fields["CS"], [2.625, 1.875, 2.625, 1.875])
     assert fields["XCH"].shape == (16,)
@@ -282,7 +282,7 @@ def test_inject_section_layout_updates_geometry_but_preserves_vlm_topology(monke
     assert result["X"].shape == (2, 18)
     for case in range(2):
         np.testing.assert_allclose(result["Y"][case, :9], np.repeat([2.0, 6.0, 10.0], 3))
-        np.testing.assert_allclose(result["Y"][case, 9:], np.repeat([2.0, -2.0, -6.0], 3))
+        np.testing.assert_allclose(result["Y"][case, 9:], np.repeat([-2.0, -6.0, -10.0], 3))
         np.testing.assert_allclose(result["wing_areas"][case], [18.0, 18.0])
     assert np.any(result["XCH"] != 0.0)
     np.testing.assert_array_equal(result["n_sw"], vd["n_sw"])

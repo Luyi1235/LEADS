@@ -68,7 +68,9 @@ structure frozen.
 points, three-quarter-chord control points, strip chord widths and spanwise
 widths directly from the canonical SectionLayout. Its flattening and side
 ordering match the pinned upstream `generate_wing_vortex_distribution`
-implementation: positive-y side first, mirrored negative-y side second.
+implementation: positive-y side first, mirrored negative-y side second, with
+the mirror taken about the aircraft XZ plane at global y = 0 (including the
+wing-origin offset).
 
 `inject_section_layouts_into_vortex_distribution` accepts an assembled
 RCAIDE vortex distribution and a mapping from wing tags to SectionLayout
