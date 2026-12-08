@@ -120,3 +120,14 @@ deflection and experimental validation remain outside this milestone.
 - The same upstream-generated base lattice is used by the JAX full-solver
   derivative test.
 - GitHub Actions: 17 passed in 13.35 s.
+
+
+### Multi-case VLM solve
+
+- Added a three-condition angle-of-attack sweep using one section-morphed
+  geometry and the pinned upstream VLM solver.
+- The injected one-case lattice is repeated across the flight cases using the
+  same leading-case convention as RCAIDE.
+- Verified output shapes, finite lift/induced drag and increasing lift across
+  the sweep.
+- GitHub Actions: 18 passed in 14.28 s.

@@ -178,6 +178,8 @@ lattice at morph fractions 0 and 1 reproduces the corresponding endpoint
 lattice, and that full VLM outputs (lift, induced drag, pitching moment,
 panel pressure and circulation) agree with direct endpoint solves. It also
 checks that an intermediate geometry produces finite aerodynamic results.
+A multi-case test also repeats one injected geometry across a three-point
+angle-of-attack sweep at fixed Mach and checks finite, increasing lift.
 A second integration test differentiates the full pinned VLM lift solution
 through the section injector with JAX and compares its gradient against a
 central finite difference. Both endpoint and derivative tests now start from
