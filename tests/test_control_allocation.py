@@ -25,11 +25,19 @@ def test_allocation_maximizes_independence_from_flight_alpha():
     assert allocation.combined_effectiveness[1] < 0.0
     assert allocation.authority > 0.0
 
+    # Random unit commands in the same admissible nullspace cannot produce
+    # a larger determinant than the leading singular direction.
     rng = np.random.default_rng(7)
+    coupling = controls.T @ flight
     for _ in range(100):
         candidate = rng.normal(size=3)
+        candidate -= coupling * (
+            np.dot(coupling, candidate) / np.dot(coupling, coupling)
+        )
         candidate /= np.linalg.norm(candidate)
-        determinant = abs(np.linalg.det(np.column_stack((flight, controls @ candidate))))
+        determinant = abs(
+            np.linalg.det(np.column_stack((flight, controls @ candidate)))
+        )
         assert determinant <= abs(allocation.determinant) + 1e-12
 
 
