@@ -154,3 +154,148 @@ def test_rcaide_adapter_rejects_unrepresented_control_surfaces():
     )
     with pytest.raises(NotImplementedError, match="control surfaces"):
         from_rcaide_wing(wing, eta=[0.0, 1.0], xi=[0.0, 1.0])
+
+
+def test_section_mesh_fields_match_rcaide_panel_order_and_mirroring():
+    from cross_layout_morphing import section_mesh_fields, section_reference_values
+
+    layout = make_layout(scale=1.0)
+    fields = section_mesh_fields(layout, symmetric=True)
+    assert fields["XA1"].shape == (8,)
+    assert fields["X"].shape == (18,)
+    assert fields["CS"].shape == (4,)
+    assert fields["DY"].shape == (4,)
+    np.testing.assert_allclose(fields["Y"][:9], np.repeat([2.0, 6.0, 10.0], 3))
+    np.testing.assert_allclose(fields["Y"][9:], np.repeat([2.0, -2.0, -6.0], 3))
+    np.testing.assert_allclose(fields["wing_areas"], [6.0, 6.0])
+    np.testing.assert_allclose(fields["CS"], [2.625, 2.125, 2.625, 2.125])
+
+    references = section_reference_values(layout, symmetric=True)
+    np.testing.assert_allclose(references["reference_area"], 12.0)
+    np.testing.assert_allclose(references["reference_span"], 16.0)
+    assert float(references["reference_chord"]) > 0.0
+
+
+def test_vlm_grid_validation_rejects_nonuniform_chordwise_spacing():
+    from cross_layout_morphing import validate_section_layout_for_vlm
+
+    layout = make_layout()
+    bad = layout._replace(xi=np.array([0.0, 0.2, 0.55, 1.0, 1.0]))
+    with pytest.raises(ValueError, match="uniform"):
+        validate_section_layout_for_vlm(bad)
+
+
+def test_inject_section_layout_updates_geometry_but_preserves_vlm_topology(monkeypatch):
+    import sys
+    import types
+    from types import SimpleNamespace
+
+    from cross_layout_morphing import inject_section_layouts_into_vortex_distribution
+
+    class Data(dict):
+        __getattr__ = dict.__getitem__
+        __setattr__ = dict.__setitem__
+
+    calls = []
+    def postprocess(one_case, settings):
+        calls.append((one_case, settings))
+        one_case["postprocessed_marker"] = np.array([1])
+        return one_case
+
+    def assemble(one_case, n_cases):
+        assembled = Data()
+        for key, value in one_case.items():
+            array = np.asarray(value)
+            if key == "normals":
+                assembled[key] = np.repeat(array[None, :, :], n_cases, axis=0)
+            elif array.ndim == 0:
+                assembled[key] = np.repeat(array.reshape(1, 1), n_cases, axis=0)
+            else:
+                assembled[key] = np.repeat(array[None, ...], n_cases, axis=0)
+        return assembled
+
+    for name in [
+        "RCAIDE", "RCAIDE.Framework", "RCAIDE.Framework.Core",
+        "RCAIDE.Library", "RCAIDE.Library.Methods",
+        "RCAIDE.Library.Methods.Aerodynamics",
+        "RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method",
+    ]:
+        module = types.ModuleType(name)
+        module.__path__ = []
+        monkeypatch.setitem(sys.modules, name, module)
+    sys.modules["RCAIDE.Framework.Core"].Data = Data
+
+    generator_module = types.ModuleType(
+        "RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.generate_vortex_distribution"
+    )
+    generator_module.assemble_vortex_distribution = assemble
+    monkeypatch.setitem(sys.modules, generator_module.__name__, generator_module)
+
+    post_module = types.ModuleType(
+        "RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.postprocess_vortex_distribution"
+    )
+    post_module.postprocess_vortex_distribution = postprocess
+    monkeypatch.setitem(sys.modules, post_module.__name__, post_module)
+
+    panel_fields = [
+        "XA1", "YA1", "ZA1", "XA2", "YA2", "ZA2",
+        "XB1", "YB1", "ZB1", "XB2", "YB2", "ZB2",
+        "XAH", "YAH", "ZAH", "XBH", "YBH", "ZBH",
+        "XAC", "YAC", "ZAC", "XBC", "YBC", "ZBC",
+        "XC", "YC", "ZC",
+    ]
+    vd = Data()
+    for name in panel_fields:
+        vd[name] = np.zeros((1, 8))
+    for name in ("X", "Y", "Z"):
+        vd[name] = np.zeros((1, 18))
+    for name in ("CS", "DY"):
+        vd[name] = np.zeros((1, 4))
+    vd["wing_areas"] = np.zeros((1, 2))
+    vd["normals"] = np.zeros((1, 8, 3))
+    vd["n_sw"] = np.array([[2, 2]])
+    vd["n_cw"] = np.array([[2, 2]])
+    vd["leading_edge_indices"] = np.array([[True, False, True, False, True, False, True, False]])
+    vd["trailing_edge_indices"] = np.array([[False, True, False, True, False, True, False, True]])
+    vd["panels_per_strip"] = np.full((1, 8), 2)
+    vd["chordwise_breaks"] = np.array([[0, 2, 4, 6]])
+    vd["spanwise_breaks"] = np.array([[0, 2]])
+
+    wing = SimpleNamespace(
+        tag="main_wing", vertical=False, xz_plane_symmetric=True,
+        yz_plane_symmetric=False, xy_plane_symmetric=False, control_surfaces=[],
+    )
+    geometry = SimpleNamespace(wings=[wing])
+    settings = SimpleNamespace()
+    result = inject_section_layouts_into_vortex_distribution(
+        vd, geometry, {"main_wing": make_layout()}, settings
+    )
+
+    assert len(calls) == 1
+    assert result["XA1"].shape == (1, 8)
+    assert result["X"].shape == (1, 18)
+    np.testing.assert_allclose(result["Y"][0, :9], np.repeat([2.0, 6.0, 10.0], 3))
+    np.testing.assert_allclose(result["Y"][0, 9:], np.repeat([2.0, -2.0, -6.0], 3))
+    np.testing.assert_allclose(result["wing_areas"][0], [6.0, 6.0])
+    np.testing.assert_array_equal(result["n_sw"], vd["n_sw"])
+    np.testing.assert_array_equal(result["n_cw"], vd["n_cw"])
+    np.testing.assert_array_equal(result["leading_edge_indices"], vd["leading_edge_indices"])
+    assert result["postprocessed_marker"][0, 0] == 1
+
+
+def test_section_mesh_fields_has_jax_gradient():
+    jax = pytest.importorskip("jax")
+    jax.config.update("jax_enable_x64", True)
+    import jax.numpy as jnp
+    from cross_layout_morphing import section_mesh_fields
+
+    a, b = make_layout(), make_layout(1.2, 0.4)
+    def objective(fraction):
+        layout = blend_layouts(a, b, fraction, xp=jnp)
+        fields = section_mesh_fields(layout, symmetric=True, xp=jnp)
+        return jnp.sum(fields["XA1"] ** 2) + jnp.sum(fields["YAH"] ** 2)
+
+    fraction, step = 0.37, 1e-5
+    automatic = float(jax.jit(jax.grad(objective))(fraction))
+    finite_difference = float((objective(fraction + step) - objective(fraction - step)) / (2.0 * step))
+    np.testing.assert_allclose(automatic, finite_difference, rtol=2e-5, atol=2e-4)

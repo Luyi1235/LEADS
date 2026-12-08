@@ -63,3 +63,13 @@ into RCAIDE's compiled VLM lattice is the next integration milestone; aerodynami
 and mission-level validity have not yet been established.
 
 See docs/architecture.md for the representation and integration contract.
+
+
+## Current VLM integration
+
+The project now provides `section_mesh_fields` and
+`inject_section_layouts_into_vortex_distribution` to replace the geometry
+coordinates of selected wing slices while retaining RCAIDE's panel topology.
+`generate_vortex_distribution_from_sections` wraps the upstream generator
+and performs this injection. See `docs/architecture.md` for the static grid
+contract and reference-quantity requirements.

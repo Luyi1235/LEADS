@@ -60,3 +60,37 @@ structure frozen.
   does not claim VLM, mission or optimization validity.
 - Upstream RCAIDE is pinned to commit 32a9bb151816f8a9dbcd70f6c340fe9fbb8d4469;
   do not silently advance it.
+
+
+## Dynamic RCAIDE vortex-lattice injection
+
+`section_mesh_fields` constructs panel corners, quarter-chord bound-vortex
+points, three-quarter-chord control points, strip chord widths and spanwise
+widths directly from the canonical SectionLayout. Its flattening and side
+ordering match the pinned upstream `generate_wing_vortex_distribution`
+implementation: positive-y side first, mirrored negative-y side second.
+
+`inject_section_layouts_into_vortex_distribution` accepts an assembled
+RCAIDE vortex distribution and a mapping from wing tags to SectionLayout
+objects. It locates each wing's panel, strip and node slices from the static
+`n_sw`/`n_cw` metadata, replaces only geometry fields, calls upstream
+`postprocess_vortex_distribution` on a one-case lattice, then broadcasts the
+recomputed fields to the original number of flow cases. Panel counts, leading
+and trailing edge flags, chordwise breaks, spanwise breaks, surface IDs and
+other topology metadata are preserved.
+
+`generate_vortex_distribution_from_sections` wraps the standard RCAIDE
+generator and applies one or more section layouts. For JAX traces, provide
+static NumPy `wing_lattice_layout` objects through the `layouts` argument;
+the SectionLayout numeric fields can be JAX values.
+
+The current VLM force reconstruction assumes uniform chordwise panel
+fractions, so `xi` must be uniformly spaced. Spanwise `eta` may be
+nonuniform. Run `validate_section_layout_for_vlm` before tracing to validate
+the static grid. Control surfaces and vertical lifting surfaces are not yet
+supported by the section injector.
+
+The injector updates the vortex distribution's per-side planform areas. It
+does not silently overwrite vehicle reference area/chord/span: callers must
+set the vehicle reference quantities consistently with the morphed geometry
+before comparing non-dimensional VLM coefficients.

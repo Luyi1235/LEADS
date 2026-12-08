@@ -28,3 +28,37 @@
 - Dynamic section-field injection into generate_vortex_distribution and
   Compiled_Lattice_Cases is not implemented yet.
 - No VLM, mission or optimization results are claimed by this milestone.
+
+
+## 2026-12-08 — Milestone 2: dynamic RCAIDE VLM lattice injection
+
+### Added
+
+- NumPy/JAX section mesh builder for RCAIDE panel corners, bound vortices,
+  control points, mesh nodes, strip chords and spanwise widths.
+- Exact RCAIDE side ordering for XZ-symmetric wings (positive-y then mirrored
+  negative-y side).
+- Section-to-VLM reference area, span and mean aerodynamic chord calculations.
+- Static grid validation for the current VLM chordwise-spacing assumption.
+- Injection into selected wing slices of an assembled RCAIDE vortex
+  distribution, retaining all topology/index metadata.
+- Recalculation through upstream postprocess_vortex_distribution followed by
+  broadcast to the original flow-case count.
+- Wrapper that generates a standard RCAIDE vortex distribution and then
+  injects one or more SectionLayout objects.
+
+### Validation
+
+- Added tests for panel/node/strip counts, mirrored-side coordinates,
+  per-side planform area, VLM chordwise grid validation, topology preservation,
+  upstream post-processing invocation, and JAX derivatives through generated
+  panel fields.
+- Tests have been authored but have not yet been run against the pinned RCAIDE
+  checkout in this environment.
+
+### Known limitations
+
+- The full RCAIDE VLM solver has not yet been executed with an injected layout.
+- Vehicle reference area, span and chord remain caller-managed; the helper
+  section_reference_values returns consistent values.
+- Moving control surfaces, vertical tails and fuselage morphing are unsupported.
