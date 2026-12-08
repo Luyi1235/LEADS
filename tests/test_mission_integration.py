@@ -520,3 +520,40 @@ def test_powered_mission_compiled_jacobian_matches_finite_difference(monkeypatch
     assert jax_final_fuel < float(jax_tank.fuel.mass_properties.mass)
     assert jax_final_fuel == pytest.approx(fd_final_fuel, rel=2e-4, abs=2e-5)
     assert jax_engine.tag == fd_engine.tag
+
+    # Section geometry is a real compiled Mission input, not a closure-only
+    # constant. Verify its residual derivative through VLM and the powered
+    # force-balance equations against a central finite difference.
+    compiled_residual = importlib.import_module(
+        "RCAIDE.Library.Mission.Solver.compiled_residual"
+    )
+    cruise_segment = compiled.segments["powered_cruise"]
+    compiled_segment, inputs = compiled_residual.compile_segment(cruise_segment)
+    twist_path_index = next(
+        index for index, path in enumerate(compiled_segment.paths)
+        if "section_morph_layouts" in path and path.endswith(".twist")
+    )
+    x = compiled_residual.unknowns_vector(cruise_segment.state.unknowns)
+    direction = [np.zeros_like(np.asarray(value)) for value in inputs]
+    direction[twist_path_index][-1] = 1.0
+    automatic = np.asarray(
+        compiled_segment.input_derivative(x, inputs, tuple(direction))
+    )
+
+    step = 1.0e-4
+    inputs_plus = [np.array(value, copy=True) for value in inputs]
+    inputs_minus = [np.array(value, copy=True) for value in inputs]
+    inputs_plus[twist_path_index][-1] += step
+    inputs_minus[twist_path_index][-1] -= step
+    residual_plus = compiled_residual.residual_of_inputs(
+        cruise_segment, x, compiled_segment.paths, inputs_plus
+    )
+    residual_minus = compiled_residual.residual_of_inputs(
+        cruise_segment, x, compiled_segment.paths, inputs_minus
+    )
+    finite_difference_gradient = (residual_plus - residual_minus) / (2.0 * step)
+    assert np.isfinite(automatic).all()
+    assert np.linalg.norm(automatic) > 1e-8
+    np.testing.assert_allclose(
+        automatic, finite_difference_gradient, rtol=5e-3, atol=2e-6
+    )

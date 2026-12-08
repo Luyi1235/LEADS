@@ -328,7 +328,9 @@ def attach_section_layouts_to_vlm_analysis(
     # compiled Mission residual discovers float inputs by walking analyses;
     # the VLM closure below references these same mutable Data objects.
     dynamic_section_layouts = _mutable_section_layouts(section_layouts)
-    analysis._section_morph_layouts = dynamic_section_layouts
+    # Public, mutable layout leaves are available to design studies and
+    # are also discovered by RCAIDE's compiled Mission input walker.
+    analysis.section_morph_layouts = dynamic_section_layouts
 
     original_initialize = analysis.initialize
 
