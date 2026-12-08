@@ -413,7 +413,7 @@ def main():
             lambda raw: bounded_residual(raw, layout_fraction)
         )(root_result.controls)
         return {
-            "drag": evaluation.induced_drag_coefficient,
+            "drag": float(np.asarray(evaluation.induced_drag_coefficient)),
             "converged": bool(np.asarray(root_result.converged)),
             "raw_controls": np.asarray(root_result.controls).tolist(),
             "physical_controls_degrees": np.rad2deg(
