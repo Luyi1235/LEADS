@@ -58,15 +58,18 @@ class _NumpyDispatchProxy:
 
 
 def _install_vlm_jax_rhs_compat() -> None:
-    """Install a local, scoped JAX-compatibility shim for RCAIDE's VLM RHS module."""
-    module = importlib.import_module(
-        "RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.compute_RHS_matrix"
+    """Install scoped JAX-compatibility shims for RCAIDE's mixed-namespace VLM modules."""
+    module_names = (
+        "RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.compute_RHS_matrix",
+        "RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.VLM",
     )
-    if getattr(module, "_section_morph_jax_compat_installed", False):
-        return
-    module._section_morph_original_numpy = module.np
-    module.np = _NumpyDispatchProxy(module.np)
-    module._section_morph_jax_compat_installed = True
+    for module_name in module_names:
+        module = importlib.import_module(module_name)
+        if getattr(module, "_section_morph_jax_compat_installed", False):
+            continue
+        module._section_morph_original_numpy = module.np
+        module.np = _NumpyDispatchProxy(module.np)
+        module._section_morph_jax_compat_installed = True
 
 
 _ACTIVE_SECTION_VLM: ContextVar[Any] = ContextVar("active_section_vlm", default=None)
