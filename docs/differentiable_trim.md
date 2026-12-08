@@ -42,9 +42,9 @@ used inside a larger differentiable objective.
 - The implicit derivative solves the linearized trim equations at the root.
 - A singular or poorly conditioned control-effectiveness matrix may fail to
   converge; callers must check `result.converged`.
-- The solver does not silently clip control limits. Control bounds must be
-  enforced by the caller or by a bounded trim parameterization.
-- This is a generic equilibrium solver, not yet a coupled RCAIDE trim analysis.
+- The generic solve_trim function does not impose physical bounds. NativeVLMTrimProblem now wraps its unknowns in a smooth tanh parameterization, enforcing declared flight-alpha and control-mode bounds without clipping the implicit root.
+- NativeVLMTrimProblem supports one implicit control mode plus additional outer-design shape modes; these are passed separately so the trim solver never overwrites geometry-design coefficients.
+- This remains a subsonic VLM trim model, not a full mission or propulsion trim analysis.
 
 ## Validation
 
@@ -55,13 +55,17 @@ residual system also verifies that non-convergence is reported.
 
 ## Next integration gate
 
-Connect the solver to the complete-vehicle native VLM using each layout's
-actual control architecture: 737 elevator on the horizontal tail, and BWB
-elevon/elevator control surfaces on the blended wing. The two configurations
-must retain their own control-effectiveness maps; a nonexistent BWB horizontal
-tail must not be fabricated to force identical topology. Then validate trim
-residuals, control deflection limits, and implicit gradients against finite
-differences before adding Mission constraints.
+The complete-vehicle native VLM and layout-specific control architectures are
+now connected. The 737 horizontal-tail elevator is transported to the BWB
+main-wing elevator/elevon mix using measured control effectiveness; no BWB
+horizontal tail is fabricated. Endpoint and midpoint trims, bounded control
+commands, and implicit induced-drag gradients are validated against native
+RCAIDE and central finite differences.
+
+The next gate is Mission integration: carry the converged geometry, CG,
+control schedule and mass state into RCAIDE's sequential mission analyses,
+then validate fuel burn, range, reserve/fuel margin and mission convergence
+before treating mission outputs as optimization objectives or constraints.
 
 
 ## Native RCAIDE VLM integration
@@ -98,3 +102,50 @@ controls through a smooth bounded parameterization (for example tanh) before
 passing them to the residual. Validate convergence and control-limit margins
 for every layout. This is a subsonic VLM trim model, not a full mission or
 propulsion trim analysis.
+
+
+## Trim-coupled layout and shape optimization
+
+NativeVLMTrimProblem now reserves shape mode zero for the longitudinal
+elevator/elevon command and permits additional shape modes as outer-design
+parameters. The additional coefficients are passed with design_parameters;
+they are not replaced by the implicit trim solve.
+
+Flight alpha and the control-mode coefficient are bounded smoothly with a
+tanh transform. The physical values returned in TrimResult.controls remain
+inside the declared limits. Bounds default to the morph problem's flight-alpha
+and first shape-mode bounds, and can be narrowed explicitly.
+
+TrimmedMorphOptimizationProblem wraps this implicit trim solve in a bounded
+outer optimizer. Its design vector is
+
+    [layout_fraction, shape_mode_1, ..., shape_mode_n]
+
+For every objective evaluation it:
+1. builds the layout-dependent geometry with the selected outer shape modes;
+2. solves lift/weight and pitching-moment equilibrium for flight alpha and
+   the control-mode coefficient;
+3. evaluates native VLM induced drag at the converged trim state;
+4. adds optional control-effort and normalized shape-mode regularization;
+5. adds an explicit failure penalty if the inner trim does not converge.
+
+The optimizer returns both outer design variables and the physical trim
+controls, along with separate outer-optimizer and trim convergence flags.
+The implicit root derivative propagates sensitivities through the trim solve
+to layout and additional shape parameters.
+
+When extra design parameters are present, the native VLM design passed to
+conditions/reference/CG providers is ordered as
+
+    [layout_fraction, control_mode_coefficient, flight_alpha, shape_mode_1, ...]
+
+Therefore use make_alpha_conditions_provider(..., design_index=2) rather
+than relying on the final array entry. Reference-area and CG providers should
+continue to use index zero for layout fraction.
+
+This is a trim-constrained aerodynamic optimization layer, not yet a Mission
+optimizer. Layout fraction is a continuation coordinate between the selected
+reference geometries; it must not be interpreted as a free physical aircraft
+design variable unless the corresponding geometry and systems design are
+independently defined. Mission fuel burn, range and reserve constraints remain
+the next integration gate.

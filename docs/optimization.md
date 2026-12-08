@@ -341,3 +341,26 @@ flight alpha through the optional flight-alpha slot in `MorphOptimizationProblem
 so the shape-mode coefficient offset remains consistent. Do not optimize a
 second flight-alpha variable in an outer objective while using this implicit
 trim layer.
+
+
+## Exact trim inside the outer design loop
+
+For studies where lift and pitch equilibrium must be solved rather than
+penalized, use NativeVLMTrimProblem with
+TrimmedMorphOptimizationProblem. The first shape mode is reserved for the
+implicit elevator/elevon control. Further modes are outer design variables.
+The inner root solves flight alpha and the first mode coefficient at every
+outer objective evaluation; the objective then uses induced drag from that
+trimmed native VLM result.
+
+This differs from make_trim_objective_scalarizer, which is a soft merit
+function over a single untrimmed VLM evaluation. Use the exact-trim path when
+reporting trimmed drag or when the design is subject to hard lift/pitch
+equilibrium. Flight-alpha and control-mode limits are enforced through a
+smooth tanh parameterization. Check both the optimizer's convergence flag
+and the returned trim_converged flag.
+
+See docs/differentiable_trim.md for the design-vector contract, additional
+shape-mode handling, provider indices and limitations. This outer optimizer
+does not yet evaluate a full RCAIDE Mission; Mission energy/fuel-burn
+integration remains separate.
