@@ -236,7 +236,9 @@ to verify that each solver call receives an injected and case-broadcast
 vortex distribution.
 
 This first complete-Mission fixture is deliberately kinematic and has no
-propulsion network or force-balance unknowns. It verifies that section
-morphing coexists with RCAIDE's real Mission orchestration and full VLM
-analysis; it is not yet a powered mission, fuel-burn prediction, trim
-convergence or aircraft-level performance validation.
+propulsion network or longitudinal thrust-balance unknown. It solves the
+vertical force balance through the pitch-angle unknown in both phases. It
+verifies that section morphing coexists with RCAIDE's real Mission
+orchestration and full VLM analysis; it is not yet a powered mission,
+fuel-burn prediction, full six-degree-of-freedom trim or aircraft-level
+performance validation.

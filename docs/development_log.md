@@ -177,8 +177,9 @@ deflection and experimental validation remain outside this milestone.
 ### Scope
 
 This is the first full Mission orchestration smoke test. The fixture is
-kinematic, has no propulsion network and has no force-balance unknowns.
-Powered mission performance, fuel burn, trim and optimizer-level mission
+kinematic and has no propulsion network or longitudinal thrust-balance
+unknown. Both phases solve vertical force balance through pitch angle.
+Powered mission performance, fuel burn, full trim and optimizer-level mission
 derivatives remain future validation milestones.
 
 

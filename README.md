@@ -73,8 +73,9 @@ solve against finite differences, mirrored wings and multi-case broadcasting. A 
 analysis and preserves its existing analysis process. An optional full-RCAIDE
 CI job runs a real two-phase Sequential_Segments climb/cruise mission and
 checks that each upstream VLM solve receives the injected lattice. This first
-Mission fixture is kinematic (no propulsion network or force-balance unknowns);
-powered mission performance, fuel burn, trim and optimization workflows remain
+Mission fixture is kinematic (no propulsion network; vertical force balance
+is solved through pitch angle, without longitudinal thrust balance); powered
+mission performance, fuel burn, full trim and optimization workflows remain
 to be validated.
 
 See docs/architecture.md for the representation and integration contract.
