@@ -161,3 +161,20 @@ area, span, chord and the target wing's `areas.reference` using
 `section_reference_values`. For a multi-wing vehicle, preserve the chosen
 aircraft reference convention rather than blindly replacing the global
 reference area with every morphing surface's area.
+
+
+## Full VLM endpoint verification
+
+The integration test tests/test_vlm_integration.py loads the pinned upstream
+RCAIDE postprocessor, influence-coefficient solver, RHS builder and VLM
+implementation. Only unused RCAIDE package glue (rotor wake and fuselage
+collocation imports) is stubbed; the aerodynamic solve itself is the upstream
+implementation.
+
+For two layouts on the same static grid, the test checks that the section
+lattice at morph fractions 0 and 1 reproduces the corresponding endpoint
+lattice, and that full VLM outputs (lift, induced drag, pitching moment,
+panel pressure and circulation) agree with direct endpoint solves. It also
+checks that an intermediate geometry produces finite aerodynamic results.
+This is a solver-level regression check, not a replacement for validation
+against wind-tunnel data or a full aircraft mission.

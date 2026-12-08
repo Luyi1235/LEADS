@@ -76,3 +76,24 @@
 - Added a JIT/gradient test that runs the pinned upstream
   `postprocess_vortex_distribution` during tracing and compares its geometry
   derivative with a central finite difference.
+
+
+## 2026-12-08 — Milestone 3: full VLM endpoint consistency
+
+### Added
+
+- A solver integration test that imports the pinned RCAIDE VLM,
+  influence-coefficient, RHS and post-processing source files.
+- Endpoint comparisons at morph fractions 0 and 1 for all RCAIDE
+  LATTICE_FIELDS.
+- Full VLM comparisons for lift, induced drag, pitching moment, panel
+  pressure coefficient and circulation at both endpoints.
+- An intermediate-layout finite-result check.
+- SciPy as an explicit test dependency for the upstream NumPy VLM factorization.
+
+### Validation scope
+
+The test uses the actual pinned upstream aerodynamic solver. Unused package
+imports for fuselage/rotor coupling are stubbed because this fixture contains
+one isolated symmetric wing. Mission, viscous drag, rotor wake, control-surface
+deflection and experimental validation remain outside this milestone.
