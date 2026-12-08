@@ -161,12 +161,12 @@ def test_section_mesh_fields_match_rcaide_panel_order_and_mirroring():
 
     layout = make_layout(scale=1.0)
     fields = section_mesh_fields(layout, symmetric=True)
-    assert fields["XA1"].shape == (8,)
-    assert fields["X"].shape == (18,)
+    assert fields["XA1"].shape == (16,)
+    assert fields["X"].shape == (30,)
     assert fields["CS"].shape == (4,)
     assert fields["DY"].shape == (4,)
-    np.testing.assert_allclose(fields["Y"][:9], np.repeat([2.0, 6.0, 10.0], 3))
-    np.testing.assert_allclose(fields["Y"][9:], np.repeat([2.0, -2.0, -6.0], 3))
+    np.testing.assert_allclose(fields["Y"][:15], np.repeat([2.0, 6.0, 10.0], 5))
+    np.testing.assert_allclose(fields["Y"][15:], np.repeat([2.0, -2.0, -6.0], 5))
     np.testing.assert_allclose(fields["wing_areas"], [18.0, 18.0])
     np.testing.assert_allclose(fields["CS"], [2.625, 1.875, 2.625, 1.875])
     assert fields["XCH"].shape == (8,)
@@ -181,7 +181,7 @@ def test_vlm_grid_validation_rejects_nonuniform_chordwise_spacing():
     from cross_layout_morphing import validate_section_layout_for_vlm
 
     layout = make_layout()
-    bad = layout._replace(xi=np.array([0.0, 0.2, 0.55, 1.0, 1.0]))
+    bad = layout._replace(xi=np.array([0.0, 0.15, 0.55, 0.8, 1.0]))
     with pytest.raises(ValueError, match="uniform"):
         validate_section_layout_for_vlm(bad)
 
@@ -268,8 +268,13 @@ def test_inject_section_layout_updates_geometry_but_preserves_vlm_topology(monke
     )
     geometry = SimpleNamespace(wings=[wing])
     settings = SimpleNamespace()
+    full_layout = make_layout()
+    two_panel_layout = full_layout._replace(
+        xi=np.array([0.0, 0.5, 1.0]),
+        camber=full_layout.camber[:, [0, 2, 4]],
+    )
     result = inject_section_layouts_into_vortex_distribution(
-        vd, geometry, {"main_wing": make_layout()}, settings
+        vd, geometry, {"main_wing": two_panel_layout}, settings
     )
 
     assert len(calls) == 1
@@ -278,6 +283,7 @@ def test_inject_section_layout_updates_geometry_but_preserves_vlm_topology(monke
     np.testing.assert_allclose(result["Y"][0, :9], np.repeat([2.0, 6.0, 10.0], 3))
     np.testing.assert_allclose(result["Y"][0, 9:], np.repeat([2.0, -2.0, -6.0], 3))
     np.testing.assert_allclose(result["wing_areas"][0], [18.0, 18.0])
+    assert np.any(result["XCH"] != 0.0)
     np.testing.assert_array_equal(result["n_sw"], vd["n_sw"])
     np.testing.assert_array_equal(result["n_cw"], vd["n_cw"])
     np.testing.assert_array_equal(result["leading_edge_indices"], vd["leading_edge_indices"])
