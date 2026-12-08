@@ -9,7 +9,7 @@ from typing import Any, Mapping
 
 import numpy as np
 
-from .sections import SectionLayout, _namespace, surface_mesh
+from .sections import SectionLayout, _namespace, assert_geometry_valid, surface_mesh
 
 
 PANEL_FIELDS = (
@@ -50,19 +50,14 @@ def validate_section_layout_for_vlm(
             f"xi has {layout.xi.shape[0] - 1} panels; RCAIDE lattice requires {n_chordwise_panels}"
         )
 
-    if hasattr(layout.eta, "aval") or hasattr(layout.xi, "aval"):
+    # Numeric geometry can be validated on the host before tracing. If any
+    # leaf is a JAX tracer, retain only static shape checks in this function;
+    # callers can use geometry_validity inside the compiled objective.
+    if any(hasattr(value, "aval") for value in layout):
         return
 
-    eta = np.asarray(layout.eta, dtype=float)
+    assert_geometry_valid(layout)
     xi = np.asarray(layout.xi, dtype=float)
-    if not np.all(np.isfinite(eta)) or not np.all(np.diff(eta) > 0.0):
-        raise ValueError("eta must be finite and strictly increasing")
-    if not np.all(np.isfinite(xi)) or not np.all(np.diff(xi) > 0.0):
-        raise ValueError("xi must be finite and strictly increasing")
-    if not np.isclose(eta[0], 0.0, atol=atol) or not np.isclose(eta[-1], 1.0, atol=atol):
-        raise ValueError("eta must span [0, 1]")
-    if not np.isclose(xi[0], 0.0, atol=atol) or not np.isclose(xi[-1], 1.0, atol=atol):
-        raise ValueError("xi must span [0, 1]")
     increments = np.diff(xi)
     if not np.allclose(increments, increments[0], rtol=0.0, atol=atol):
         raise ValueError(
@@ -86,7 +81,6 @@ def section_mesh_fields(
     validate_section_layout_for_vlm(layout)
     xp = _namespace(layout.span, layout.eta, layout.camber, xp=xp)
     mesh = surface_mesh(layout, xp=xp)
-    origin = xp.asarray(layout.origin, dtype=float)
     chord = xp.asarray(layout.root_chord, dtype=float) * xp.asarray(layout.chord_ratio, dtype=float)
     span = xp.asarray(layout.span, dtype=float)
     eta = xp.asarray(layout.eta, dtype=float)

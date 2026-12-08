@@ -89,7 +89,8 @@ the SectionLayout numeric fields can be JAX values.
 The current VLM force reconstruction assumes uniform chordwise panel
 fractions, so `xi` must be uniformly spaced. Spanwise `eta` may be
 nonuniform. Run `validate_section_layout_for_vlm` before tracing to validate
-the static grid. Control surfaces and vertical lifting surfaces are not yet
+the static grid and host-side geometry validity. Inside a trace, use
+`geometry_validity` to form differentiable or constraint checks. Control surfaces and vertical lifting surfaces are not yet
 supported by the section injector.
 
 The injector updates the vortex distribution's per-side planform areas. It

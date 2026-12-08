@@ -185,6 +185,10 @@ def test_vlm_grid_validation_rejects_nonuniform_chordwise_spacing():
     with pytest.raises(ValueError, match="uniform"):
         validate_section_layout_for_vlm(bad)
 
+    invalid_chord = layout._replace(chord_ratio=np.array([1.0, 0.5, -0.1]))
+    with pytest.raises(ValueError, match="positive_chord"):
+        validate_section_layout_for_vlm(invalid_chord)
+
 
 def test_inject_section_layout_updates_geometry_but_preserves_vlm_topology(monkeypatch):
     import sys
