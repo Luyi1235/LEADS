@@ -249,7 +249,7 @@ def _build_test_turbofan(fuel):
     inlet_nozzle = RCAIDE.Library.Components.Powertrain.Converters.Compression_Nozzle()
     inlet_nozzle.tag = "test_inlet_nozzle"
     inlet_nozzle.polytropic_efficiency = 0.98
-    inlet_nozzle.pressure_ratio = 0.98
+    inlet_nozzle.pressure_ratio = 1.0
     turbofan.inlet_nozzle = inlet_nozzle
 
     fan = RCAIDE.Library.Components.Powertrain.Converters.Fan()
