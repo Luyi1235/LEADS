@@ -154,6 +154,9 @@ def _build_two_phase_mission(analyses):
     climb.altitude_end = 800.0
     climb.air_speed = 55.0
     climb.climb_rate = 4.0
+    climb.flight_dynamics.force_z = True
+    climb.assigned_control_variables.pitch_angle.active = True
+    climb.assigned_control_variables.pitch_angle.initial_guess_values = [[np.deg2rad(4.0)]]
     mission.append_segment(climb)
 
     cruise = segments.Cruise.Constant_Speed_Constant_Altitude(base)
@@ -162,6 +165,9 @@ def _build_two_phase_mission(analyses):
     cruise.altitude = 800.0
     cruise.air_speed = 55.0
     cruise.distance = 2500.0
+    cruise.flight_dynamics.force_z = True
+    cruise.assigned_control_variables.pitch_angle.active = True
+    cruise.assigned_control_variables.pitch_angle.initial_guess_values = [[np.deg2rad(4.0)]]
     mission.append_segment(cruise)
     return mission
 
