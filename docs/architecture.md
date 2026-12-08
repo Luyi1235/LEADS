@@ -105,3 +105,44 @@ the Data container is built internally during tracing, while the function's
 output is a tuple of array leaves. A typical integration captures a static
 base vortex distribution, geometry and settings in a closure and passes
 SectionLayout values as the dynamic JAX argument.
+
+
+### Minimal integration pattern
+
+Build the base RCAIDE lattice once so its topology and metadata stay static.
+Then compile only the section-driven fields:
+
+```python
+from RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method import (
+    generate_vortex_distribution,
+)
+from RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.VLM import (
+    LATTICE_FIELDS, VLM,
+)
+from RCAIDE.Framework.Core import Data
+import jax
+
+base_vd = generate_vortex_distribution(conditions, settings, vehicle, layouts)
+
+def lattice_fields(layout):
+    return section_lattice_fields(
+        base_vd, vehicle, {"main_wing": layout}, settings
+    )
+
+compiled_lattice_fields = jax.jit(lattice_fields)
+fields = compiled_lattice_fields(morphed_layout)
+
+vd = Data()
+for key in base_vd.keys():
+    vd[key] = base_vd[key]
+for key, value in zip(LATTICE_FIELDS, fields):
+    vd[key] = value
+
+results = VLM(conditions, settings, vehicle, VD=vd)
+```
+
+Before comparing coefficients across layouts, update the vehicle's reference
+area, span, chord and the target wing's `areas.reference` using
+`section_reference_values`. For a multi-wing vehicle, preserve the chosen
+aircraft reference convention rather than blindly replacing the global
+reference area with every morphing surface's area.

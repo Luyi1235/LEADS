@@ -53,11 +53,12 @@
   per-side planform area, VLM chordwise grid validation, topology preservation,
   upstream post-processing invocation, and JAX derivatives through generated
   panel fields.
-- GitHub Actions (Python 3.11, NumPy, JAX): 13 passed before adding the
-  pinned-postprocessor integration test.
-- A further test now loads the pinned upstream postprocess_vortex_distribution
-  implementation directly and checks finite unit normals, chord lengths and
-  strip incidence fields.
+- GitHub Actions (Python 3.11, NumPy, JAX): 15 passed.
+- Tests load the pinned upstream postprocess_vortex_distribution implementation
+  directly, check finite unit normals/chord lengths/strip incidence, and verify
+  JAX derivatives through the complete injection and post-processing path.
+- The injection fixture also checks that geometry is broadcast back to multiple
+  flow cases without changing the static topology.
 
 ### Known limitations
 

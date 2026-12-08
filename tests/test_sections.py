@@ -247,20 +247,20 @@ def test_inject_section_layout_updates_geometry_but_preserves_vlm_topology(monke
     ]
     vd = Data()
     for name in panel_fields:
-        vd[name] = np.zeros((1, 8))
+        vd[name] = np.zeros((2, 8))
     for name in ("X", "Y", "Z"):
-        vd[name] = np.zeros((1, 18))
+        vd[name] = np.zeros((2, 18))
     for name in ("CS", "DY"):
-        vd[name] = np.zeros((1, 4))
-    vd["wing_areas"] = np.zeros((1, 2))
-    vd["normals"] = np.zeros((1, 8, 3))
-    vd["n_sw"] = np.array([[2, 2]])
+        vd[name] = np.zeros((2, 4))
+    vd["wing_areas"] = np.zeros((2, 2))
+    vd["normals"] = np.zeros((2, 8, 3))
+    vd["n_sw"] = np.array([[2, 2], [2, 2]])
     vd["n_cw"] = np.array([[2, 2]])
-    vd["leading_edge_indices"] = np.array([[True, False, True, False, True, False, True, False]])
-    vd["trailing_edge_indices"] = np.array([[False, True, False, True, False, True, False, True]])
-    vd["panels_per_strip"] = np.full((1, 8), 2)
-    vd["chordwise_breaks"] = np.array([[0, 2, 4, 6]])
-    vd["spanwise_breaks"] = np.array([[0, 2]])
+    vd["leading_edge_indices"] = np.array([[True, False, True, False, True, False, True, False]] * 2)
+    vd["trailing_edge_indices"] = np.array([[False, True, False, True, False, True, False, True]] * 2)
+    vd["panels_per_strip"] = np.full((2, 8), 2)
+    vd["chordwise_breaks"] = np.array([[0, 2, 4, 6]] * 2)
+    vd["spanwise_breaks"] = np.array([[0, 2]] * 2)
 
     wing = SimpleNamespace(
         tag="main_wing", vertical=False, xz_plane_symmetric=True,
@@ -278,11 +278,12 @@ def test_inject_section_layout_updates_geometry_but_preserves_vlm_topology(monke
     )
 
     assert len(calls) == 1
-    assert result["XA1"].shape == (1, 8)
-    assert result["X"].shape == (1, 18)
-    np.testing.assert_allclose(result["Y"][0, :9], np.repeat([2.0, 6.0, 10.0], 3))
-    np.testing.assert_allclose(result["Y"][0, 9:], np.repeat([2.0, -2.0, -6.0], 3))
-    np.testing.assert_allclose(result["wing_areas"][0], [18.0, 18.0])
+    assert result["XA1"].shape == (2, 8)
+    assert result["X"].shape == (2, 18)
+    for case in range(2):
+        np.testing.assert_allclose(result["Y"][case, :9], np.repeat([2.0, 6.0, 10.0], 3))
+        np.testing.assert_allclose(result["Y"][case, 9:], np.repeat([2.0, -2.0, -6.0], 3))
+        np.testing.assert_allclose(result["wing_areas"][case], [18.0, 18.0])
     assert np.any(result["XCH"] != 0.0)
     np.testing.assert_array_equal(result["n_sw"], vd["n_sw"])
     np.testing.assert_array_equal(result["n_cw"], vd["n_cw"])
