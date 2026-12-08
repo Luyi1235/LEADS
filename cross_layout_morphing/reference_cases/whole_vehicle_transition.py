@@ -11,6 +11,7 @@ from types import MappingProxyType
 from typing import Any
 
 from ..adapters.rcaide_vehicle import rcaide_vehicle_to_vlm_geometry
+from ..geometry.appendage_mapping import SplitMergeSurfaceCorrespondence
 from ..geometry.aircraft import AircraftGeometry, SurfacePatch
 from ..geometry.sections import SectionedSurface, assert_compatible_surfaces
 from ..geometry.topology import (
@@ -30,6 +31,7 @@ class WholeVehicleTransition:
     native_target: AircraftGeometry
     source_ids: Mapping[str, str]
     target_ids: Mapping[str, str]
+    appendage_correspondences: Mapping[str, SplitMergeSurfaceCorrespondence] | None = None
 
     def __post_init__(self):
         assert_topology_transition_compatible(self.source, self.target, self.transition)
@@ -44,6 +46,19 @@ class WholeVehicleTransition:
                     or set(ids.values()) != set(native.patch_ids)):
                 raise ValueError("Endpoint mapping must cover each native patch exactly once.")
             object.__setattr__(self, field, MappingProxyType(ids))
+
+        correspondences = dict(self.appendage_correspondences or {})
+        for source_id, correspondence in correspondences.items():
+            if not isinstance(correspondence, SplitMergeSurfaceCorrespondence):
+                raise TypeError("appendage_correspondences values must be SplitMergeSurfaceCorrespondence objects.")
+            if source_id != correspondence.source_patch_id:
+                raise ValueError("Appendage correspondence key must match its source patch ID.")
+            if source_id not in self.transition.patch_ids or any(
+                target_id not in self.transition.patch_ids
+                for target_id in correspondence.target_patch_ids
+            ):
+                raise ValueError("Appendage correspondence references a patch outside the canonical inventory.")
+        object.__setattr__(self, "appendage_correspondences", MappingProxyType(correspondences))
 
     def evaluate(self, alpha: Any, *, xp: Any = None) -> TopologyMorphState:
         return topology_aware_morph_aircraft_points(
@@ -110,10 +125,21 @@ def align_737_bwb_whole_vehicle(
     fa = _select(native_737, "fuselage_vlm_surface", sides)
     a, b, lives, aid, bid = {}, {}, {}, {}, {}
 
-    def add(key, pa, pb, role, component, side, symmetric):
+    def add(
+        key, pa, pb, role, component, side, symmetric,
+        *, source_proxy=None, target_proxy=None,
+    ):
         template = pa if pa is not None else pb
-        sa = pa.surface if pa is not None else template.surface
-        sb = pb.surface if pb is not None else template.surface
+        sa = (
+            pa.surface if pa is not None
+            else source_proxy if source_proxy is not None
+            else template.surface
+        )
+        sb = (
+            pb.surface if pb is not None
+            else target_proxy if target_proxy is not None
+            else template.surface
+        )
         assert_compatible_surfaces(sa, sb)
         kwargs = dict(patch_id=key, role=role, component_id=component,
                       side=side, symmetric=symmetric, vortex_lift=template.vortex_lift)
@@ -125,20 +151,46 @@ def align_737_bwb_whole_vehicle(
         if pb is not None:
             bid[key] = pb.patch_id
 
+    vertical_tail_split = SplitMergeSurfaceCorrespondence(
+        source_patch_id="central_fin:positive",
+        target_patch_ids=("twin_fin:positive", "twin_fin:negative"),
+        scale_to_reference=True,
+    )
+    twin_fin_surfaces = {
+        f"twin_fin:{side}": vb[side].surface for side in sides
+    }
+    twin_fin_source_proxies = vertical_tail_split.split_source_surface(
+        va["positive"].surface,
+        twin_fin_surfaces,
+    )
+    central_fin_target_proxy = vertical_tail_split.merge_target_surfaces(
+        twin_fin_surfaces,
+        va["positive"].surface,
+    )
+
     for side in sides:
         add(f"main:{side}", wa[side], wb[side], "wing", "main", side, True)
         add(f"horizontal_tail:{side}", ha[side], None, "horizontal_tail",
             "horizontal_tail", side, True)
-        add(f"twin_fin:{side}", None, vb[side], "vertical_tail", "twin_fin", side, True)
+        add(
+            f"twin_fin:{side}", None, vb[side], "vertical_tail", "twin_fin", side, True,
+            source_proxy=twin_fin_source_proxies[f"twin_fin:{side}"],
+        )
         add(f"body_plane:{side}", fa[side], None, "fuselage_vlm_surface",
             "body_plane", side, True)
-    add("central_fin:positive", va["positive"], None, "vertical_tail",
-        "central_fin", "positive", False)
+    add(
+        "central_fin:positive", va["positive"], None, "vertical_tail",
+        "central_fin", "positive", False,
+        target_proxy=central_fin_target_proxy,
+    )
     return WholeVehicleTransition(
         AircraftGeometry(a, name="737-canonical"),
         AircraftGeometry(b, name="BWB-canonical"),
         TopologyTransition(lives, name="737-to-BWB-whole-vehicle"),
         native_737, native_bwb, aid, bid,
+        appendage_correspondences={
+            "central_fin:positive": vertical_tail_split,
+        },
     )
 
 

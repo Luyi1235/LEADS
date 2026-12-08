@@ -39,6 +39,9 @@ def test_whole_inventory_and_native_recovery():
     a, b = inventory(), inventory(True)
     pair = align_737_bwb_whole_vehicle(a, b)
     assert len(pair.source.patch_ids) == 9
+    assert pair.appendage_correspondences["central_fin:positive"].target_patch_ids == (
+        "twin_fin:positive", "twin_fin:negative"
+    )
     assert pair.source.patch_ids == pair.target.patch_ids
     for layout, original in (("737", a), ("BWB", b)):
         recovered = pair.native_endpoint(layout)
@@ -61,7 +64,27 @@ def test_birth_death_without_duplicate_fin_or_coordinate_collapse():
         assert [x.activation_weights[key] for x in (a, mid, b)] == [0, .5, 1]
     for key in ("central_fin:positive", "horizontal_tail:positive", "body_plane:negative"):
         assert [x.activation_weights[key] for x in (a, mid, b)] == [1, .5, 0]
-        np.testing.assert_array_equal(a.points[key], b.points[key])
+
+    # The central fin fades into a target proxy blended from the twin fins.
+    np.testing.assert_allclose(
+        a.points["central_fin:positive"][0, 0],
+        b.points["central_fin:positive"][0, 0],
+    )
+    # Each twin-fin source proxy is transferred into its target root frame.
+    for side in ("positive", "negative"):
+        key = f"twin_fin:{side}"
+        np.testing.assert_allclose(a.points[key][0, 0], b.points[key][0, 0])
+
+    from cross_layout_morphing.geometry.quality import surface_quality_metrics
+    from cross_layout_morphing.geometry.sections import SectionedSurface
+    for state in (a, mid, b):
+        for key, points in state.points.items():
+            grid = pair.source.patches[key].surface
+            metrics = surface_quality_metrics(
+                SectionedSurface(grid.span_eta, grid.curve_eta, points)
+            )
+            assert metrics.is_valid, f"degenerate proxy {key}"
+
     np.testing.assert_allclose(mid.points["main:positive"],
                                (a.points["main:positive"] + b.points["main:positive"])/2)
 

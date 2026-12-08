@@ -1,5 +1,11 @@
 """Geometry representations and morphing kernels."""
 
+from .appendage_mapping import (
+    SplitMergeSurfaceCorrespondence,
+    map_surface_to_reference_frame,
+    merge_surfaces_to_reference_frame,
+    split_surface_to_reference_frames,
+)
 from .aircraft import (
     AircraftGeometry,
     SurfacePatch,
@@ -83,6 +89,7 @@ __all__ = [
     "PatchSource",
     "SectionedSurface",
     "SurfacePatch",
+    "SplitMergeSurfaceCorrespondence",
     "TopologyMorphState",
     "TopologyTransition",
     "TriangleIntersection",
@@ -109,6 +116,8 @@ __all__ = [
     "constrain_aircraft_seams",
     "project_aircraft_seam_tangents",
     "morph_aircraft_points",
+    "map_surface_to_reference_frame",
+    "merge_surfaces_to_reference_frame",
     "morphed_aircraft_seam_penalty",
     "morphed_aircraft_quality_metrics",
     "morphed_aircraft_intersection_report",
@@ -120,6 +129,7 @@ __all__ = [
     "resample_aircraft_geometry",
     "resample_sectioned_surface",
     "slice_sectioned_surface",
+    "split_surface_to_reference_frames",
     "seam_constrained_morph_points",
     "seam_c1_constrained_morph_points",
     "seam_constraint_correction_metrics",
