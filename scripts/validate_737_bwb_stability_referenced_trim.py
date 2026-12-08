@@ -243,7 +243,8 @@ def main():
 
     # Measure each BWB surface independently about the calibrated CG.
     # The source elevator supplies the sign convention for the transported
-    # control command; the target mix maximizes independence from flight alpha.
+    # control command; the target mix is constrained orthogonal to the
+    # flight-alpha residual response and maximizes authority in that subspace.
     target_control_tags = ("elevator", "flap", "aileron")
     target_elevon_tags = ("flap", "aileron")
     nominal_controls = jnp.asarray([np.deg2rad(3.0), 0.0])
@@ -509,6 +510,7 @@ def main():
             "scheduled_CG_x": cg_schedule.tolist(),
         },
         "control_allocation": {
+            "strategy": "maximum-authority actuator mix constrained orthogonal to flight-alpha trim response",
             "target_surface_tags": list(target_control_tags),
             "target_elevon_tags": list(target_elevon_tags),
             "weights": allocation.weights.tolist(),
