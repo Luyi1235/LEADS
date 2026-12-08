@@ -303,7 +303,7 @@ def test_full_vlm_lift_gradient_matches_finite_difference(monkeypatch):
     jax.config.update("jax_enable_x64", True)
     import jax.numpy as jnp
 
-    Data, postprocess, generator, vlm = _load_pinned_vlm(monkeypatch)
+    Data, postprocess, generator, wing_generator, vlm = _load_pinned_vlm(monkeypatch)
     a = _make_layout()
     b = _make_layout(scale=1.15, camber_scale=0.45, x_offset=1.2, z_offset=0.6)
     settings = Data(
@@ -313,7 +313,7 @@ def test_full_vlm_lift_gradient_matches_finite_difference(monkeypatch):
         horizontal_tail_dynamic_pressure_ratio=1.0,
     )
     conditions = _conditions(Data)
-    base_a = _base_vortex_distribution(a, settings, Data, postprocess, generator)
+    base_a = _base_vortex_distribution(a, settings, Data, postprocess, generator, wing_generator)
 
     def objective(fraction):
         layout = blend_layouts(a, b, fraction, xp=jnp)
