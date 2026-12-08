@@ -59,6 +59,18 @@ def _load_pinned_vlm(monkeypatch):
         Horizontal_Tail=type("Horizontal_Tail", (), {}),
     )
     library.Components = components
+
+    geometry_methods = package("RCAIDE.Library.Methods.Geometry")
+    airfoil_module = package("RCAIDE.Library.Methods.Geometry.Airfoil")
+    airfoil_module.compute_naca_4series = lambda *args, **kwargs: None
+    airfoil_module.import_airfoil_geometry = lambda *args, **kwargs: None
+    planform_module = package("RCAIDE.Library.Methods.Geometry.Planform")
+    convert_sweep_module = package("RCAIDE.Library.Methods.Geometry.Planform.convert_sweep")
+    convert_sweep_module.convert_sweep_segments = lambda *args, **kwargs: None
+    methods.Geometry = geometry_methods
+    geometry_methods.Airfoil = airfoil_module
+    geometry_methods.Planform = planform_module
+    planform_module.convert_sweep = convert_sweep_module
     extract_module = package("RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.extract_wing_collocation_points")
     extract_module.extract_wing_collocation_points = lambda *args, **kwargs: None
     for name in ("RCAIDE.Library.Methods.Powertrain", "RCAIDE.Library.Methods.Powertrain.Converters", "RCAIDE.Library.Methods.Powertrain.Converters.Rotor"):
@@ -88,8 +100,9 @@ def _load_pinned_vlm(monkeypatch):
         return assembled
     generator.assemble_vortex_distribution = assemble
     generator.generate_vortex_distribution = lambda *args, **kwargs: None
+    wing_generator = load_source(prefix + ".generate_wing_vortex_distribution", "generate_wing_vortex_distribution.py")
     vlm = load_source(prefix + ".VLM", "VLM.py")
-    return _Data, postprocess, generator, vlm
+    return _Data, postprocess, generator, wing_generator, vlm
 
 def _make_layout(scale=1.0, camber_scale=1.0, x_offset=1.0, z_offset=0.5):
     eta = np.array([0.0, 0.5, 1.0])
@@ -102,36 +115,106 @@ def _make_layout(scale=1.0, camber_scale=1.0, x_offset=1.0, z_offset=0.5):
         twist=np.deg2rad(np.array([2.0, 0.0, -1.0])), camber=camber,
     )
 
-def _base_vortex_distribution(layout, settings, Data, postprocess, assemble):
-    fields = section_mesh_fields(layout, symmetric=True)
+def _base_vortex_distribution(layout, settings, Data, postprocess, assemble, wing_generator):
+    """Generate the reference lattice with the pinned upstream wing mesher."""
     n_sw, n_cw = layout.eta.size - 1, layout.xi.size - 1
-    n_strips, n_panels = 2 * n_sw, 2 * n_sw * n_cw
-    n_nodes = 2 * (n_sw + 1) * (n_cw + 1)
+    reference = section_reference_values(layout, symmetric=True)
+
+    segments = _WingContainer()
+    for i, eta_i in enumerate(layout.eta):
+        segment = Data()
+        segment.root_chord_percent = float(layout.chord_ratio[i])
+        segment.twist = float(layout.twist[i])
+        segment.percent_span_location = float(eta_i)
+        segment.origin = [[
+            float(layout.span * layout.leading_edge_x[i]),
+            0.0,
+            float(layout.span * layout.leading_edge_z[i]),
+        ]]
+        if i < n_sw:
+            delta_eta = float(layout.eta[i + 1] - eta_i)
+            segment.sweeps = Data(leading_edge=float(np.arctan(
+                (layout.leading_edge_x[i + 1] - layout.leading_edge_x[i]) / delta_eta
+            )))
+            segment.dihedral_outboard = float(np.arctan(
+                (layout.leading_edge_z[i + 1] - layout.leading_edge_z[i]) / delta_eta
+            ))
+        else:
+            segment.sweeps = Data(leading_edge=0.0)
+            segment.dihedral_outboard = 0.0
+        segments[f"section_{i}"] = segment
+
+    wing = Data()
+    wing.tag = "main_wing"
+    wing.spans = Data(projected=2.0 * layout.span)
+    wing.chords = Data(root=layout.root_chord)
+    wing.areas = Data(projected=reference["reference_area"])
+    wing.origin = np.asarray(layout.origin, dtype=float).reshape(1, 3)
+    wing.xz_plane_symmetric = True
+    wing.yz_plane_symmetric = False
+    wing.xy_plane_symmetric = False
+    wing.vertical = False
+    wing.vortex_lift = False
+    wing.segments = segments
+    wing.control_surfaces = _WingContainer()
+
+    bounds = np.concatenate((
+        layout.eta[:1],
+        0.5 * (layout.eta[:-1] + layout.eta[1:]),
+        layout.eta[-1:],
+    ))
+    station_layout = Data()
+    station_layout.stations = []
+    for i in range(n_sw + 1):
+        station = Data()
+        station.segment = max(0, min(i - 1, n_sw - 1))
+        station.airfoil_x = np.asarray(layout.xi, dtype=float)
+        station.airfoil_z = np.asarray(layout.camber[i], dtype=float)
+        station.span_fraction_start = bounds[i]
+        station.span_fraction_end = bounds[i + 1]
+        station.control_surfaces = []
+        station.starts_strip = i < n_sw
+        station_layout.stations.append(station)
+
+    case_fields = [
+        "XAH", "YAH", "ZAH", "XBH", "YBH", "ZBH", "XCH", "YCH", "ZCH",
+        "XA1", "YA1", "ZA1", "XA2", "YA2", "ZA2",
+        "XB1", "YB1", "ZB1", "XB2", "YB2", "ZB2",
+        "XAC", "YAC", "ZAC", "XBC", "YBC", "ZBC", "XC", "YC", "ZC",
+        "X", "Y", "Z", "CS", "DY", "surface_ID", "surface_ID_full",
+        "panels_per_strip", "chordwise_panel_number", "leading_edge_indices",
+        "trailing_edge_indices", "exposed_leading_edge_flag",
+    ]
     one = Data()
-    for key, value in fields.items():
-        one[key] = np.asarray(value)
-    leading_edge = np.zeros(n_panels, dtype=bool)
-    trailing_edge = np.zeros(n_panels, dtype=bool)
-    strip_starts = np.arange(n_strips) * n_cw
-    leading_edge[strip_starts] = True
-    trailing_edge[strip_starts + n_cw - 1] = True
-    one.leading_edge_indices = leading_edge
-    one.trailing_edge_indices = trailing_edge
-    one.panels_per_strip = np.full(n_panels, n_cw, dtype=np.int16)
-    one.chordwise_panel_number = np.tile(np.arange(1, n_cw + 1), n_strips).astype(np.int16)
-    one.exposed_leading_edge_flag = np.ones(n_strips, dtype=np.int8)
-    one.chordwise_breaks = strip_starts.astype(np.int32)
-    one.spanwise_breaks = np.array([0, n_sw], dtype=np.int32)
-    one.n_sw = np.array([n_sw, n_sw], dtype=np.int16)
-    one.n_cw = np.array([n_cw, n_cw], dtype=np.int16)
-    one.n_cp = n_panels
-    one.n_w, one.n_f = 2, 0
-    one.symmetric_wings = np.array([1], dtype=np.int32)
-    one.vertical_wing = np.array([0], dtype=np.int32)
-    one.horizontal_tail = np.zeros(2, dtype=np.int8)
-    one.vortex_lift = np.zeros(2, dtype=np.int8)
-    one.surface_ID = np.concatenate((np.ones(n_panels // 2), -np.ones(n_panels // 2)))
-    one.surface_ID_full = np.concatenate((np.ones(n_nodes // 2), -np.ones(n_nodes // 2)))
+    for field in case_fields:
+        one[field] = []
+    for field in ("XC_TE", "YC_TE", "ZC_TE", "XA_TE", "YA_TE", "ZA_TE",
+                  "XB_TE", "YB_TE", "ZB_TE", "Y_SW"):
+        one[field] = np.empty((0, 1))
+    one.n_w = 0
+    one.n_f = 0
+    one.n_cp = 0
+    one.n_sw = np.array([], dtype=np.int16)
+    one.n_cw = np.array([], dtype=np.int16)
+    one.chordwise_breaks = np.array([], dtype=np.int32)
+    one.spanwise_breaks = np.array([], dtype=np.int32)
+    one.symmetric_wings = np.array([], dtype=np.int32)
+    one.vertical_wing = np.array([], dtype=np.int32)
+    one.horizontal_tail = np.array([], dtype=np.int32)
+    one.leading_edge_sweeps = np.array([], dtype=bool)
+    one.chord_lengths = np.array([])
+    one.tangent_incidence_angle = np.array([])
+    one.chord_widths = np.array([])
+    one.wing_areas = []
+    one.vortex_lift = []
+    one.counter = 0
+
+    one = wing_generator.generate_wing_vortex_distribution(
+        one, wing, n_cw, n_sw, False, station_layout
+    )
+    for field in case_fields:
+        one[field] = np.concatenate(one[field])
+    one.wing_areas = np.stack(one.wing_areas)
     one = postprocess.postprocess_vortex_distribution(one, settings)
     return assemble.assemble_vortex_distribution(one, 1)
 
@@ -177,7 +260,7 @@ def _replace_lattice_fields(base, field_names, values, Data):
 def test_morph_endpoints_match_full_pinned_vlm_solution(monkeypatch):
     """The real upstream VLM gives the same solution at both exact morph endpoints."""
     pytest.importorskip("scipy")
-    Data, postprocess, generator, vlm = _load_pinned_vlm(monkeypatch)
+    Data, postprocess, generator, wing_generator, vlm = _load_pinned_vlm(monkeypatch)
     a = _make_layout()
     b = _make_layout(scale=1.15, camber_scale=0.45, x_offset=1.2, z_offset=0.6)
     settings = Data(
@@ -186,8 +269,8 @@ def test_morph_endpoints_match_full_pinned_vlm_solution(monkeypatch):
     )
     geometry = _make_geometry(a, Data)
     conditions = _conditions(Data)
-    base_a = _base_vortex_distribution(a, settings, Data, postprocess, generator)
-    direct_b = _base_vortex_distribution(b, settings, Data, postprocess, generator)
+    base_a = _base_vortex_distribution(a, settings, Data, postprocess, generator, wing_generator)
+    direct_b = _base_vortex_distribution(b, settings, Data, postprocess, generator, wing_generator)
     fields0 = section_lattice_fields(base_a, geometry, {"main_wing": blend_layouts(a, b, 0.0)}, settings)
     fields1 = section_lattice_fields(base_a, geometry, {"main_wing": blend_layouts(a, b, 1.0)}, settings)
     for name, value in zip(vlm.LATTICE_FIELDS, fields0):
