@@ -99,6 +99,14 @@ def _load_pinned_vlm(monkeypatch):
             assembled[key] = value
         return assembled
     generator.assemble_vortex_distribution = assemble
+    def repeat_vortex_distribution(vd, n_cases):
+        repeated = _Data()
+        for key, value in vd.items():
+            value = value[:1]
+            xp = array_namespace(value)
+            repeated[key] = xp.tile(value, (n_cases,) + (1,) * (value.ndim - 1)) if n_cases > 1 else value
+        return repeated
+    generator.repeat_vortex_distribution = repeat_vortex_distribution
     generator.generate_vortex_distribution = lambda *args, **kwargs: None
     wing_generator = load_source(prefix + ".generate_wing_vortex_distribution", "generate_wing_vortex_distribution.py")
     vlm = load_source(prefix + ".VLM", "VLM.py")
@@ -332,3 +340,44 @@ def test_full_vlm_lift_gradient_matches_finite_difference(monkeypatch):
     )
     assert np.isfinite(automatic)
     np.testing.assert_allclose(automatic, finite_difference, rtol=2e-3, atol=2e-5)
+
+
+
+def test_full_vlm_morphed_lattice_broadcasts_across_multiple_flight_cases(monkeypatch):
+    """The same injected geometry supports a multi-alpha VLM solve at one Mach."""
+    pytest.importorskip("scipy")
+    Data, postprocess, generator, wing_generator, vlm = _load_pinned_vlm(monkeypatch)
+    layout_a = _make_layout()
+    layout_b = _make_layout(scale=1.1, camber_scale=0.6, x_offset=1.1, z_offset=0.55)
+    layout = blend_layouts(layout_a, layout_b, 0.4)
+    settings = Data(
+        leading_edge_suction_multiplier=1.0,
+        use_surrogate=False,
+        use_VORLAX_matrix_calculation=False,
+        horizontal_tail_dynamic_pressure_ratio=1.0,
+    )
+    geometry = _make_geometry(layout, Data)
+    base_vd = _base_vortex_distribution(
+        layout_a, settings, Data, postprocess, generator, wing_generator
+    )
+    fields = section_lattice_fields(
+        base_vd, geometry, {"main_wing": layout}, settings
+    )
+    one_case = _replace_lattice_fields(base_vd, vlm.LATTICE_FIELDS, fields, Data)
+    vd = generator.repeat_vortex_distribution(one_case, 3)
+
+    conditions = _conditions(Data)
+    conditions.aerodynamics.angles.alpha = np.deg2rad(np.array([[0.0], [4.0], [8.0]]))
+    conditions.freestream.mach_number = np.full((3, 1), 0.15)
+    conditions.freestream.velocity = np.full((3, 1), 50.0)
+    conditions.aerodynamics.angles.beta = np.zeros((3, 1))
+    conditions.static_stability.pitch_rate = np.zeros((3, 1))
+    conditions.static_stability.roll_rate = np.zeros((3, 1))
+    conditions.static_stability.yaw_rate = np.zeros((3, 1))
+
+    result = vlm.VLM(conditions, settings, geometry, VD=vd)
+    assert result.CLift.shape == (3, 1)
+    assert result.CDrag_induced.shape == (3, 1)
+    assert np.isfinite(result.CLift).all()
+    assert np.isfinite(result.CDrag_induced).all()
+    assert np.all(np.diff(result.CLift[:, 0]) > 0.0)
