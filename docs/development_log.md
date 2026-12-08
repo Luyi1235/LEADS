@@ -157,3 +157,26 @@ deflection and experimental validation remain outside this milestone.
 - The hook has been tested with the actual pinned VLM solver, but a complete
   Sequential_Segments Mission has not yet been executed with the morphed layout.
 - GitHub Actions: 20 passed in 13.24 s.
+
+
+## 2026-12-08 — Milestone 5: real Sequential_Segments mission
+
+### Added
+
+- A separate CI job that installs the exact pinned RCAIDE submodule and its
+  declared dependencies, keeping the lightweight NumPy/JAX job unchanged.
+- An end-to-end two-phase Sequential_Segments fixture: constant-rate climb
+  followed by constant-speed, constant-altitude cruise.
+- Real RCAIDE geometry, weights, atmosphere, planet, energy and VLM analyses.
+- Instrumentation at the upstream VLM function boundary to assert that Mission
+  evaluation passes the morphed lattice, repeated to the active control-point
+  count, into every aerodynamic solve.
+- Per-segment checks for converged Mission solver state, finite positive lift
+  and finite non-negative induced drag.
+
+### Scope
+
+This is the first full Mission orchestration smoke test. The fixture is
+kinematic, has no propulsion network and has no force-balance unknowns.
+Powered mission performance, fuel burn, trim and optimizer-level mission
+derivatives remain future validation milestones.

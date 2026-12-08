@@ -69,10 +69,13 @@ Two implementation milestones are present in `cross_layout_morphing/`:
 The test suite currently covers NumPy/JAX geometry, the pinned RCAIDE wing
 mesher and postprocessor, full VLM endpoint consistency against independently
 generated upstream endpoint lattices, JAX derivatives through the actual VLM
-solve against finite differences, mirrored wings and multi-case broadcasting. A project-owned hook now attaches section morphing to RCAIDE's non-surrogate
-VLM analysis and preserves its existing analysis process. The hook is tested
-against the actual VLM solver, but a complete Sequential_Segments Mission and
-optimization workflow have not yet been validated with morphed layouts.
+solve against finite differences, mirrored wings and multi-case broadcasting. A project-owned hook attaches section morphing to RCAIDE's non-surrogate VLM
+analysis and preserves its existing analysis process. An optional full-RCAIDE
+CI job runs a real two-phase Sequential_Segments climb/cruise mission and
+checks that each upstream VLM solve receives the injected lattice. This first
+Mission fixture is kinematic (no propulsion network or force-balance unknowns);
+powered mission performance, fuel burn, trim and optimization workflows remain
+to be validated.
 
 See docs/architecture.md for the representation and integration contract.
 

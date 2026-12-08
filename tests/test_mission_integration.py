@@ -1,0 +1,213 @@
+"""End-to-end Sequential_Segments smoke test with the pinned RCAIDE VLM."""
+
+from __future__ import annotations
+
+import importlib
+import os
+
+import numpy as np
+import pytest
+
+try:
+    import RCAIDE
+except ImportError:
+    if os.environ.get("RCAIDE_MISSION_TEST_REQUIRED") == "1":
+        raise
+    pytest.skip("the optional full RCAIDE installation is not available", allow_module_level=True)
+
+from cross_layout_morphing import (
+    attach_section_layouts_to_vlm_analysis,
+    make_section_layout,
+)
+
+
+def _build_test_vehicle():
+    vehicle = RCAIDE.Vehicle()
+    vehicle.tag = "section_morph_mission_test"
+    vehicle.mass_properties.max_takeoff = 1200.0
+    vehicle.mass_properties.takeoff = 1200.0
+    vehicle.mass_properties.operating_empty = 1200.0
+    vehicle.mass_properties.payload = 0.0
+    vehicle.mass_properties.fuel = 0.0
+    vehicle.mass_properties.max_payload = 0.0
+    vehicle.mass_properties.max_fuel = 0.0
+    vehicle.mass_properties.max_zero_fuel = 1200.0
+    vehicle.mass_properties.center_of_gravity = [[1.0, 0.0, 0.0]]
+    vehicle.mass_properties.moments_of_inertia.tensor = np.diag([1000.0, 2000.0, 3000.0])
+
+    wing = RCAIDE.Library.Components.Wings.Main_Wing()
+    wing.tag = "main_wing"
+    wing.origin = [[0.0, 0.0, 0.0]]
+    wing.spans.projected = 16.0
+    wing.chords.root = 3.0
+    wing.areas.reference = 36.0
+    wing.aspect_ratio = 16.0**2 / 36.0
+    wing.taper = 0.5
+    wing.sweeps.quarter_chord = 0.0
+    wing.dihedral = 0.0
+    wing.thickness_to_chord = 0.12
+    wing.vertical = False
+    wing.xz_plane_symmetric = True
+    wing.yz_plane_symmetric = False
+    wing.xy_plane_symmetric = False
+    wing.twists.root = np.deg2rad(2.0)
+    wing.twists.tip = np.deg2rad(-1.0)
+
+    root = RCAIDE.Library.Components.Wings.Segments.Segment()
+    root.tag = "root"
+    root.percent_span_location = 0.0
+    root.root_chord_percent = 1.0
+    root.twist = wing.twists.root
+    root.dihedral_outboard = 0.0
+    root.sweeps.quarter_chord = 0.0
+    root.thickness_to_chord = 0.12
+
+    tip = RCAIDE.Library.Components.Wings.Segments.Segment()
+    tip.tag = "tip"
+    tip.percent_span_location = 1.0
+    tip.root_chord_percent = 0.5
+    tip.twist = wing.twists.tip
+    tip.dihedral_outboard = 0.0
+    tip.sweeps.quarter_chord = 0.0
+    tip.thickness_to_chord = 0.12
+
+    wing.segments.append(root)
+    wing.segments.append(tip)
+    vehicle.append_component(wing)
+    return vehicle
+
+
+def _build_test_analyses(vehicle):
+    analyses = RCAIDE.Framework.Analyses.Vehicle()
+    analyses.vehicle = vehicle
+
+    geometry = RCAIDE.Framework.Analyses.Geometry.Geometry()
+    geometry.settings.overwrite_reference = True
+    analyses.append(geometry)
+
+    weights = RCAIDE.Framework.Analyses.Weights.Weights()
+    weights.settings.run_weights_analysis = False
+    weights.settings.run_center_of_gravity_analysis = False
+    weights.settings.run_moments_of_inertia_analysis = False
+    weights.settings.update_fuel_mass = False
+    weights.print_weight_analysis_report = False
+    analyses.append(weights)
+
+    aerodynamics = RCAIDE.Framework.Analyses.Aerodynamics.Vortex_Lattice_Method()
+    aerodynamics.settings.use_surrogate = False
+    aerodynamics.settings.train_surrogates = False
+    aerodynamics.settings.model_fuselage = False
+    aerodynamics.settings.number_of_spanwise_vortices = 4
+    aerodynamics.settings.number_of_chordwise_vortices = 3
+    aerodynamics.settings.spanwise_cosine_spacing = False
+    aerodynamics.settings.use_VORLAX_matrix_calculation = False
+    aerodynamics.settings.leading_edge_suction_multiplier = 1.0
+    aerodynamics.settings.horizontal_tail_dynamic_pressure_ratio = 1.0
+    analyses.append(aerodynamics)
+
+    energy = RCAIDE.Framework.Analyses.Energy.Energy()
+    energy.verbose = False
+    analyses.append(energy)
+
+    analyses.append(RCAIDE.Framework.Analyses.Planets.Earth())
+    analyses.append(RCAIDE.Framework.Analyses.Atmospheric.US_Standard_1976())
+    return analyses
+
+
+def _make_morphed_layout():
+    eta = np.linspace(0.0, 1.0, 5)  # four spanwise panels per side
+    xi = np.linspace(0.0, 1.0, 4)   # three chordwise panels
+    camber = np.tile(0.018 * np.sin(np.pi * xi), (eta.size, 1))
+    return make_section_layout(
+        span=8.6,
+        root_chord=3.1,
+        origin=[0.08, 0.0, 0.04],
+        eta=eta,
+        xi=xi,
+        chord_ratio=np.array([1.0, 0.86, 0.72, 0.59, 0.48]),
+        leading_edge_x=np.array([0.0, 0.012, 0.027, 0.045, 0.065]),
+        leading_edge_z=np.array([0.0, 0.001, 0.003, 0.006, 0.01]),
+        twist=np.deg2rad(np.array([2.0, 1.2, 0.2, -0.4, -1.0])),
+        camber=camber,
+    )
+
+
+def _build_two_phase_mission(analyses):
+    mission = RCAIDE.Framework.Mission.Sequential_Segments()
+    mission.tag = "section_morph_two_phase_mission"
+    segments = RCAIDE.Framework.Mission.Segments
+
+    base = segments.Segment()
+    base.state.numerics.number_of_control_points = 3
+    base.state.numerics.mission_solver.type = "root_finder"
+
+    climb = segments.Climb.Constant_Speed_Constant_Rate(base)
+    climb.tag = "climb"
+    climb.analyses.extend(analyses)
+    climb.altitude_start = 0.0
+    climb.altitude_end = 800.0
+    climb.air_speed = 55.0
+    climb.climb_rate = 4.0
+    mission.append_segment(climb)
+
+    cruise = segments.Cruise.Constant_Speed_Constant_Altitude(base)
+    cruise.tag = "cruise"
+    cruise.analyses.extend(analyses)
+    cruise.altitude = 800.0
+    cruise.air_speed = 55.0
+    cruise.distance = 2500.0
+    mission.append_segment(cruise)
+    return mission
+
+
+def test_section_morph_runs_through_real_sequential_segments_and_vlm(monkeypatch):
+    vehicle = _build_test_vehicle()
+    analyses = _build_test_analyses(vehicle)
+    mission = _build_two_phase_mission(analyses)
+
+    # The mission owns the actual analysis instance used by its first segment.
+    first_segment = mission.segments["climb"]
+    aero_analysis = first_segment.analyses.aerodynamics
+    layout = _make_morphed_layout()
+    attach_section_layouts_to_vlm_analysis(
+        aero_analysis, {"main_wing": layout}
+    )
+
+    # Count calls at the original upstream VLM boundary. The section-morph
+    # dispatcher must pass an injected, case-broadcast vortex distribution.
+    evaluate_module = importlib.import_module(
+        "RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.evaluate_VLM"
+    )
+    original_vlm = evaluate_module.VLM
+    received_distributions = []
+
+    def counted_vlm(conditions, settings, geometry, VD=None):
+        assert VD is not None, "the mission VLM call bypassed section-lattice injection"
+        received_distributions.append(VD)
+        return original_vlm(conditions, settings, geometry, VD=VD)
+
+    monkeypatch.setattr(evaluate_module, "VLM", counted_vlm)
+
+    result = mission.evaluate()
+    assert result is mission
+    assert len(mission.segments) == 2
+    assert aero_analysis.vortex_distribution is not None
+    assert len(received_distributions) >= 4
+
+    base_x = np.asarray(aero_analysis.vortex_distribution.XA1)[0]
+    first_injected_x = np.asarray(received_distributions[0].XA1)[0]
+    assert not np.allclose(first_injected_x, base_x)
+
+    for tag, segment in mission.segments.items():
+        conditions = segment.state.conditions
+        lift = np.asarray(conditions.aerodynamics.coefficients.lift.inviscid.total)
+        induced_drag = np.asarray(
+            conditions.aerodynamics.coefficients.drag.induced.inviscid
+        )
+        assert lift.shape[0] == 3
+        assert induced_drag.shape[0] == 3
+        assert np.isfinite(lift).all(), f"{tag}: non-finite lift in mission results"
+        assert np.isfinite(induced_drag).all(), f"{tag}: non-finite induced drag"
+        assert np.all(lift > 0.0), f"{tag}: expected positive lift"
+        assert np.all(induced_drag >= 0.0), f"{tag}: expected non-negative induced drag"
+        assert segment.state.numerics.mission_solver.converged is True

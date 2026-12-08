@@ -221,3 +221,22 @@ have no moving control surfaces; the SectionLayout grid must match the static
 base lattice panel counts. The analysis-hook regression test exercises the
 hook and actual VLM solver, but a complete Sequential_Segments Mission has
 not yet been run with a morphed vehicle.
+
+
+## End-to-end Sequential_Segments smoke test
+
+The optional full-RCAIDE integration test
+tests/test_mission_integration.py installs the pinned RCAIDE submodule and
+runs a real two-phase Sequential_Segments mission: constant-rate climb
+followed by constant-speed, constant-altitude cruise. Both segments execute
+RCAIDE's actual preprocessing, state initialization, no-unknown convergence
+path, condition updates, aerodynamic analysis and post-processing. The
+section-morphed VLM dispatcher is instrumented at the upstream VLM boundary
+to verify that each solver call receives an injected and case-broadcast
+vortex distribution.
+
+This first complete-Mission fixture is deliberately kinematic and has no
+propulsion network or force-balance unknowns. It verifies that section
+morphing coexists with RCAIDE's real Mission orchestration and full VLM
+analysis; it is not yet a powered mission, fuel-burn prediction, trim
+convergence or aircraft-level performance validation.
