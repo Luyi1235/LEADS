@@ -79,18 +79,28 @@ class _NumpyDispatchProxy:
     ordinary NumPy operations retain their original implementation.
     """
 
-    def __init__(self, numpy_module: Any):
+    def __init__(self, numpy_module: Any, *, tracer_all_is_false: bool = False):
         self._numpy = numpy_module
+        self._tracer_all_is_false = tracer_all_is_false
 
     def __getattr__(self, name: str) -> Any:
         value = getattr(self._numpy, name)
-        if isinstance(value, self._numpy.ufunc):
+        if name == "linalg":
+            return _NumpyDispatchProxy(value)
+        ufunc_type = getattr(self._numpy, "ufunc", None)
+        if ufunc_type is not None and isinstance(value, ufunc_type):
             return _UFuncDispatchProxy(value)
         if not callable(value):
             return value
 
         def dispatch(*args: Any, **kwargs: Any) -> Any:
-            if _contains_jax_tracer(args) or _contains_jax_tracer(kwargs):
+            has_jax_values = _contains_jax_tracer(args) or _contains_jax_tracer(kwargs)
+            if name == "all" and self._tracer_all_is_false and has_jax_values:
+                # evaluate_no_surrogate only uses this boolean to zero CY when
+                # all lateral states are identically zero. During a trace that
+                # predicate is dynamic, so conservatively retain computed CY.
+                return False
+            if has_jax_values:
                 try:
                     import jax.numpy as jnp
                     jax_function = getattr(jnp, name, None)
@@ -108,13 +118,17 @@ def _install_vlm_jax_rhs_compat() -> None:
     module_names = (
         "RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.compute_RHS_matrix",
         "RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.VLM",
+        "RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.evaluate_VLM",
     )
     for module_name in module_names:
         module = importlib.import_module(module_name)
         if getattr(module, "_section_morph_jax_compat_installed", False):
             continue
         original_numpy = module.np
-        proxy_numpy = _NumpyDispatchProxy(original_numpy)
+        proxy_numpy = _NumpyDispatchProxy(
+            original_numpy,
+            tracer_all_is_false=module_name.endswith(".evaluate_VLM"),
+        )
         module._section_morph_original_numpy = original_numpy
         module.np = proxy_numpy
         if module_name.endswith(".VLM"):
