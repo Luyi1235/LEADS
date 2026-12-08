@@ -399,8 +399,11 @@ def test_section_morph_runs_through_powered_mission_and_consumes_fuel(monkeypatc
     # Instrument the dispatcher's upstream VLM target, not evaluate_VLM.VLM:
     # replacing the latter would bypass the ContextVar dispatcher itself.
     adapter_module = importlib.import_module("cross_layout_morphing.rcaide_mission")
+    evaluate_module = importlib.import_module(
+        "RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.evaluate_VLM"
+    )
     adapter_module._install_vlm_dispatcher()
-    original_vlm = adapter_module._ORIGINAL_VLM
+    original_vlm = evaluate_module._section_morph_original_vlm
     received_distributions = []
 
     def counted_vlm(conditions, settings, geometry, VD=None):
@@ -408,7 +411,9 @@ def test_section_morph_runs_through_powered_mission_and_consumes_fuel(monkeypatc
         received_distributions.append(VD)
         return original_vlm(conditions, settings, geometry, VD=VD)
 
-    monkeypatch.setattr(adapter_module, "_ORIGINAL_VLM", counted_vlm)
+    # _install_vlm_dispatcher refreshes its module-global target from this
+    # attribute each time the analysis runs, so instrument the stable source.
+    monkeypatch.setattr(evaluate_module, "_section_morph_original_vlm", counted_vlm)
 
     result = mission.evaluate()
     assert result is mission
