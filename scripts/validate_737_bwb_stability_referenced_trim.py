@@ -168,6 +168,7 @@ def main():
             dynamic_pressure=dynamic_pressure,
             lift_residual_scale=1.0,
             moment_residual_scale=1.0,
+            flight_alpha_bounds=(np.deg2rad(-2.0), np.deg2rad(14.0)),
         )
 
     # A probe basis is sufficient for the source neutral-point schedule:

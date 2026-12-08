@@ -14,7 +14,10 @@ from cross_layout_morphing.adapters.rcaide_vlm_objective import (
 from cross_layout_morphing.geometry.aircraft import AircraftGeometry, SurfacePatch
 from cross_layout_morphing.geometry.sections import SectionedSurface
 from cross_layout_morphing.optimization import MorphOptimizationProblem
-from cross_layout_morphing.trim import NativeVLMTrimProblem
+from cross_layout_morphing.trim import (
+    NativeVLMTrimProblem,
+    TrimmedMorphOptimizationProblem,
+)
 
 
 class FakeData(dict):
@@ -44,16 +47,20 @@ def make_aircraft(sweep, twist):
     })
 
 
-def make_morph_problem(*, flight_alpha=False):
+def make_morph_problem(*, flight_alpha=False, n_modes=1):
     aircraft_a = make_aircraft(.08, .01)
     aircraft_b = make_aircraft(.24, .08)
     surface = aircraft_a.patches["wing"].surface
-    mode = np.zeros((1,) + surface.points.shape)
-    mode[0, :, :, 2] = .05 * surface.span_eta[:, None] * surface.curve_eta[None, :]
+    modes = np.zeros((n_modes,) + surface.points.shape)
+    modes[0, :, :, 2] = .05 * surface.span_eta[:, None] * surface.curve_eta[None, :]
+    if n_modes > 1:
+        modes[1, :, :, 0] = (
+            .025 * surface.span_eta[:, None] * surface.curve_eta[None, :]
+        )
     return MorphOptimizationProblem(
         aircraft_a, aircraft_b,
         aerodynamic_objective=lambda lattice, design: jnp.asarray(0.0),
-        shape_modes={"wing": mode},
+        shape_modes={"wing": modes},
         coefficient_bounds=(-.12, .12),
         initial_alpha=.4,
         flight_alpha_bounds=(-.1, .2) if flight_alpha else None,
@@ -64,11 +71,15 @@ def make_morph_problem(*, flight_alpha=False):
 
 class FakeNativeVLM:
     def evaluate(self, distribution, design):
-        layout, elevator, flight_alpha = design
+        layout, elevator, flight_alpha = design[:3]
+        extra = design[3] if len(design) > 3 else 0.0
         mean_x = jnp.mean(distribution.XC)
-        lift = .2 + 1.5 * flight_alpha + .1 * elevator + .02 * layout + .01 * mean_x
-        moment = .02 + .1 * flight_alpha - .4 * elevator - .01 * layout + .002 * mean_x
-        drag = .02 + .003 * layout + .001 * flight_alpha**2 + .002 * elevator**2
+        lift = .2 + 1.5 * flight_alpha + .1 * elevator + .02 * layout + .01 * mean_x + .08 * extra
+        moment = .02 + .1 * flight_alpha - .4 * elevator - .01 * layout + .002 * mean_x + .04 * extra
+        drag = (
+            .02 + .003 * layout + .001 * flight_alpha**2 + .002 * elevator**2
+            + .03 * (extra - .04) ** 2
+        )
         return types.SimpleNamespace(
             CLift=jnp.reshape(lift, (1, 1)),
             CM=jnp.reshape(moment, (1, 1)),
@@ -183,9 +194,9 @@ def test_weight_based_native_trim_uses_layout_dependent_reference_area():
     np.testing.assert_allclose(float(result.target_lift_coefficient), expected)
 
 
-def test_native_trim_rejects_multiple_modes_and_invalid_target_configuration():
+def test_native_trim_rejects_missing_control_mode_and_invalid_target_configuration():
     morph = make_morph_problem()
-    with pytest.raises(ValueError, match="exactly one shape mode"):
+    with pytest.raises(ValueError, match="at least one shape mode"):
         NativeVLMTrimProblem(
             MorphOptimizationProblem(
                 morph.aircraft_a, morph.aircraft_b,
@@ -249,3 +260,100 @@ def test_native_vlm_objective_supports_differentiable_center_of_gravity_provider
     value = jnp.asarray(0.4)
     np.testing.assert_allclose(float(moment_at_layout(value)), 0.16)
     np.testing.assert_allclose(float(jax.grad(moment_at_layout)(value)), 0.8)
+
+
+def test_native_trim_accepts_outer_shape_parameters_and_enforces_control_bounds():
+    morph = make_morph_problem(n_modes=2)
+    problem = NativeVLMTrimProblem(
+        morph,
+        FakeNativeVLM(),
+        target_lift_coefficient=.35,
+        flight_alpha_bounds=(-.1, .2),
+    )
+    initial = jnp.asarray([.08, .06])
+    parameters = jnp.asarray([.025])
+
+    solution = problem.evaluate_trimmed(
+        jnp.asarray(.43),
+        initial,
+        design_parameters=parameters,
+        tolerance=1.e-11,
+        damping=1.e-10,
+    )
+    assert bool(solution.trim.converged)
+    assert float(solution.trim.residual_norm) < 1.e-10
+    assert -.1 < float(solution.trim.controls[0]) < .2
+    assert -.12 < float(solution.trim.controls[1]) < .12
+
+    objective = lambda value: problem.trimmed_induced_drag(
+        jnp.asarray(.43),
+        initial,
+        design_parameters=value,
+        tolerance=1.e-11,
+        damping=1.e-10,
+    )
+    automatic = jax.grad(objective)(parameters)
+    step = 1.e-4
+    direction = jnp.asarray([step])
+    finite = (objective(parameters + direction) - objective(parameters - direction)) / (2 * step)
+    np.testing.assert_allclose(
+        np.asarray(automatic), np.asarray([finite]), rtol=3.e-4, atol=2.e-6
+    )
+
+
+def test_native_trim_rejects_initial_controls_outside_declared_bounds():
+    problem = NativeVLMTrimProblem(
+        make_morph_problem(),
+        FakeNativeVLM(),
+        target_lift_coefficient=.35,
+        flight_alpha_bounds=(-.1, .2),
+    )
+    with pytest.raises(ValueError, match="outside its declared trim bounds"):
+        problem.solve(jnp.asarray(.4), np.asarray([.25, 0.0]))
+
+
+def test_trimmed_morph_optimizer_differentiates_and_reduces_trimmed_drag():
+    morph = make_morph_problem(n_modes=2)
+    trim_problem = NativeVLMTrimProblem(
+        morph,
+        FakeNativeVLM(),
+        target_lift_coefficient=.35,
+        flight_alpha_bounds=(-.1, .2),
+    )
+    optimizer = TrimmedMorphOptimizationProblem(
+        trim_problem,
+        initial_controls=np.asarray([.08, .06]),
+        layout_bounds=(0.0, 1.0),
+        initial_layout_fraction=.4,
+        design_parameter_bounds=(np.asarray([-.1]), np.asarray([.1])),
+        initial_design_parameters=np.asarray([0.0]),
+        control_effort_weight=.01,
+        design_regularization_weight=.002,
+        solver_options={"tolerance": 1.e-10, "damping": 1.e-10},
+    )
+    design = jnp.asarray([.43, .02])
+    objective = lambda value: optimizer.objective(value, xp=jnp)
+    automatic = jax.jit(jax.grad(objective))(design)
+    step = 1.e-4
+    finite = []
+    for index in range(2):
+        direction = jnp.zeros((2,)).at[index].set(step)
+        finite.append(
+            float((objective(design + direction) - objective(design - direction)) / (2 * step))
+        )
+    np.testing.assert_allclose(
+        np.asarray(automatic), np.asarray(finite), rtol=5.e-4, atol=3.e-6
+    )
+
+    initial_objective = float(objective(optimizer.initial_design))
+    result = optimizer.minimize(
+        max_iterations=60,
+        learning_rate=.01,
+        gradient_tolerance=1.e-5,
+        jit=False,
+    )
+    assert result.trim_converged
+    assert result.objective < initial_objective
+    assert 0.0 <= result.design[0] <= 1.0
+    assert -.1 <= result.design[1] <= .1
+    assert np.all(np.isfinite(result.trim_controls))

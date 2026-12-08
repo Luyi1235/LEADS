@@ -71,6 +71,8 @@ from .trim import (
     NativeVLMTrimProblem,
     NativeVLMTrimSolution,
     TrimResult,
+    TrimmedMorphOptimizationProblem,
+    TrimmedMorphOptimizationResult,
     solve_trim,
 )
 from .geometry.sections import (
@@ -101,6 +103,8 @@ __all__ = [
     "NativeVLMTrimEvaluation",
     "NativeVLMTrimProblem",
     "NativeVLMTrimSolution",
+    "TrimmedMorphOptimizationProblem",
+    "TrimmedMorphOptimizationResult",
     "SeamCorrectionMetrics",
     "SeamTangentProjectionMetrics",
     "SeamQualityMetrics",
