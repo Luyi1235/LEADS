@@ -131,3 +131,29 @@ deflection and experimental validation remain outside this milestone.
 - Verified output shapes, finite lift/induced drag and increasing lift across
   the sweep.
 - GitHub Actions: 18 passed in 14.28 s.
+
+
+## 2026-12-08 — Milestone 4: RCAIDE analysis/Mission hook
+
+### Added
+
+- ContextVar-backed VLM dispatch that injects the selected section layouts
+  into every VLM solve invoked by RCAIDE's existing non-surrogate evaluator.
+- Analysis attachment helper that wraps initialize, captures the base
+  vortex distribution, updates target-wing reference areas and replaces only
+  the inviscid-wing process function.
+- Multi-case lattice repetition so equilibrium and stability-derivative
+  perturbation cases reuse the same morphed geometry.
+- A regression test that routes an analysis-process call through the hook and
+  compares all returned VLM outputs with a direct injected solve.
+
+### Scope and limitations
+
+- The hook retains RCAIDE's existing evaluate_no_surrogate implementation,
+  including its drag-correction and stability-derivative workflow.
+- Requires use_surrogate=False; control surfaces and vertical wings remain
+  unsupported by the section injector.
+- Aircraft-level reference area/span/chord remain caller-managed.
+- The hook has been tested with the actual pinned VLM solver, but a complete
+  Sequential_Segments Mission has not yet been executed with the morphed layout.
+- GitHub Actions: 20 passed in 13.24 s.
