@@ -182,6 +182,7 @@ def evaluate_section_morphed_vlm_analysis(
     *,
     base_vd: Any,
     section_layouts: Mapping[str, Any],
+    static_leading_edge_suction_multiplier: float | None = None,
 ) -> Any:
     """Run RCAIDE's complete non-surrogate VLM analysis with section injection.
 
@@ -191,9 +192,22 @@ def evaluate_section_morphed_vlm_analysis(
     """
     module = _install_vlm_dispatcher()
     token = _ACTIVE_SECTION_VLM.set((base_vd, section_layouts))
+    original_suction_multiplier = getattr(
+        settings, "leading_edge_suction_multiplier", None
+    )
+    pin_suction_multiplier = static_leading_edge_suction_multiplier is not None
     try:
+        if pin_suction_multiplier:
+            # RCAIDE's VLM applies a boolean-mask in-place update to SPC. Keep
+            # this configuration scalar static during a JAX trace so SPC stays
+            # a mutable host array; it is not a mission design variable.
+            settings.leading_edge_suction_multiplier = (
+                static_leading_edge_suction_multiplier
+            )
         return module.evaluate_no_surrogate(state, settings, vehicle)
     finally:
+        if pin_suction_multiplier:
+            settings.leading_edge_suction_multiplier = original_suction_multiplier
         _ACTIVE_SECTION_VLM.reset(token)
 
 
@@ -244,10 +258,17 @@ def attach_section_layouts_to_vlm_analysis(
             wing.areas.reference = reference["reference_area"]
 
         base_vd = analysis.vortex_distribution
+        try:
+            static_leading_edge_suction_multiplier = float(
+                analysis.settings.leading_edge_suction_multiplier
+            )
+        except (AttributeError, TypeError, ValueError):
+            static_leading_edge_suction_multiplier = None
         analysis.process.compute.lift.inviscid_wings = partial(
             evaluate_section_morphed_vlm_analysis,
             base_vd=base_vd,
             section_layouts=section_layouts,
+            static_leading_edge_suction_multiplier=static_leading_edge_suction_multiplier,
         )
         return result
 
