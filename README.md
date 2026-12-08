@@ -53,23 +53,33 @@ If cloned without submodules:
 - Record test commands, environment, results and known limitations.
 - Keep all development on feature branches; do not develop directly on main.
 
-## Initial implementation status
+## Implementation status
 
-The first section-based geometry kernel is implemented in cross_layout_morphing/.
-It provides common-grid resampling, differentiable linear morphing, camber-surface
-reconstruction and geometric validity checks. The RCAIDE adapter maps clean
-horizontal-wing sections into this representation. Dynamic section-field injection
-into RCAIDE's compiled VLM lattice is the next integration milestone; aerodynamic
-and mission-level validity have not yet been established.
+Two implementation milestones are present in `cross_layout_morphing/`:
+
+1. A canonical fixed-grid section representation with common-grid resampling,
+   differentiable layout blending, camber-surface reconstruction, geometric
+   validity checks and an adapter from clean RCAIDE horizontal wings.
+2. Dynamic injection of section geometry into existing RCAIDE vortex
+   distributions. The injector retains static panel topology, recomputes
+   geometry-dependent fields through the pinned upstream postprocessor and
+   exposes `section_lattice_fields` in the exact `VLM.LATTICE_FIELDS` order
+   for JAX-compiled closures.
+
+The test suite currently covers NumPy/JAX geometry, the pinned RCAIDE
+postprocessor, automatic derivatives against finite differences, mirrored
+wings and multi-case broadcasting. The full RCAIDE VLM solver, Mission and
+optimization workflows have not yet been validated with morphed layouts.
 
 See docs/architecture.md for the representation and integration contract.
 
 
 ## Current VLM integration
 
-The project now provides `section_mesh_fields` and
-`inject_section_layouts_into_vortex_distribution` to replace the geometry
-coordinates of selected wing slices while retaining RCAIDE's panel topology.
-`generate_vortex_distribution_from_sections` wraps the upstream generator
-and performs this injection. See `docs/architecture.md` for the static grid
-contract and reference-quantity requirements.
+The project provides `section_mesh_fields`,
+`inject_section_layouts_into_vortex_distribution`,
+`generate_vortex_distribution_from_sections` and
+`section_lattice_fields`. The last function returns a JAX-friendly tuple
+matching RCAIDE's compiled VLM field order. See `docs/architecture.md` for
+a minimal integration pattern, the static grid contract and reference-value
+requirements.
