@@ -91,3 +91,69 @@ def test_mission_evaluator_validates_design_vector_and_factories():
             mission_builder=lambda vehicle, analyses, design: object(),
             metrics_extractor=lambda result, vehicle, design: {"fuel_burn": 1.0},
         )
+
+
+
+def test_nonconverged_mission_uses_explicit_failure_metrics():
+    def make_failed_mission(vehicle, analyses, design):
+        mission = FakeMission(vehicle, analyses, design)
+        mission.converged = False
+        return mission
+
+    evaluator = RCAIDEMissionEvaluator(
+        vehicle_builder=lambda design: {"layout": float(design[0])},
+        analyses_builder=lambda vehicle, design: {"vehicle": vehicle},
+        mission_builder=make_failed_mission,
+        metrics_extractor=lambda result, vehicle, design: pytest.fail(
+            "normal metric extraction must not run after mission failure"
+        ),
+        convergence_checker=lambda result: result.converged,
+        failure_metrics=lambda result, vehicle, design: {
+            "fuel_burn": 1.0e6,
+            "range": 0.0,
+        },
+    )
+    result = evaluator.evaluate([0.4])
+    assert result.converged is False
+    assert result.metrics["fuel_burn"] == pytest.approx(1.0e6)
+    assert result.metrics["range"] == pytest.approx(0.0)
+
+
+def test_nonconverged_mission_without_failure_metrics_raises():
+    def make_failed_mission(vehicle, analyses, design):
+        mission = FakeMission(vehicle, analyses, design)
+        mission.converged = False
+        return mission
+
+    evaluator = RCAIDEMissionEvaluator(
+        vehicle_builder=lambda design: object(),
+        analyses_builder=lambda vehicle, design: object(),
+        mission_builder=make_failed_mission,
+        metrics_extractor=lambda result, vehicle, design: {"fuel_burn": 1.0},
+        convergence_checker=lambda result: result.converged,
+    )
+    with pytest.raises(RuntimeError, match="mission did not converge"):
+        evaluator.evaluate([0.4])
+
+
+def test_mission_evaluator_converts_solver_exception_to_failure_metrics():
+    class BrokenMission:
+        def evaluate(self):
+            raise RuntimeError("synthetic solver failure")
+
+    evaluator = RCAIDEMissionEvaluator(
+        vehicle_builder=lambda design: object(),
+        analyses_builder=lambda vehicle, design: object(),
+        mission_builder=lambda vehicle, analyses, design: BrokenMission(),
+        metrics_extractor=lambda result, vehicle, design: pytest.fail(
+            "normal extraction must not run after solver exception"
+        ),
+        convergence_checker=lambda result: True,
+        failure_metrics=lambda result, vehicle, design: {
+            "fuel_burn": 1.0e6,
+            "range": 0.0,
+        },
+    )
+    result = evaluator.evaluate([0.4])
+    assert result.converged is False
+    assert result.metrics["fuel_burn"] == pytest.approx(1.0e6)

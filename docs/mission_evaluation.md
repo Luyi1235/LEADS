@@ -2,23 +2,24 @@
 
 ## Scope
 
-The first native mission bridge uses RCAIDE Sequential_Segments with a
-standardized constant-speed, constant-altitude cruise segment. The pinned
-RCAIDE mission framework provides the force-equilibrium solver, VLM
-aerodynamics, energy/fuel integration, weight propagation and static
-stability outputs.
+The native mission bridge uses RCAIDE Sequential_Segments with a
+standardized climb, cruise and descent profile. The pinned RCAIDE mission
+framework provides the force-equilibrium solver, VLM aerodynamics, energy/fuel
+integration, weight propagation and static-stability outputs.
 
-The segment solves axial and vertical force equilibrium using throttle and
-pitch angle. Elevator deflection is a physical vehicle control-surface value
-supplied by the outer design vector. Pitching moment is intentionally not an
-inner mission residual: the signed VLM coefficient CM is returned as an
-equality constraint. This partitions the problem so that the optimizer, rather
-than a separate validation script, chooses the elevator command that closes
-pitch trim.
+Each flight segment solves axial and vertical force equilibrium using
+throttle and pitch angle. Elevator deflection is a physical vehicle
+control-surface value supplied by the outer design vector. Pitching moment is
+intentionally not an inner mission residual: the signed VLM coefficient CM
+from cruise is returned as an equality constraint. This partitions the
+problem so that the optimizer, rather than a separate validation script,
+chooses the elevator command that closes cruise pitch trim.
 
 ## Mission outputs
 
-extract_cruise_mission_metrics returns scalar outputs for:
+extract_sequential_mission_metrics aggregates mission-wide outputs, while
+extract_cruise_mission_metrics remains available for cruise-only studies. The
+sequential extractor returns:
 
 - fuel burn, initial/landing mass, payload, operating-empty mass and MTOW;
 - initial/final/mean CG and CG drift;
@@ -28,8 +29,9 @@ extract_cruise_mission_metrics returns scalar outputs for:
 - elevator deflection and maximum absolute elevator travel;
 - range and, when the vehicle exposes initial/max fuel, remaining-fuel margin.
 
-cruise_mission_converged checks the mission force residuals. Pitching-moment
-closure and static margin are separate optimization constraints.
+sequential_mission_converged checks force residuals in climb, cruise and
+descent. Cruise pitching-moment closure and mission-wide static margin are
+separate optimization constraints.
 
 ## Reference layout cases
 
@@ -84,5 +86,6 @@ RCAIDE mission derivative machinery.
     python scripts/optimize_joint_mission_case.py --layout transition --max-iterations 8
     python scripts/optimize_joint_mission_case.py --layout bwb --max-iterations 8
 
-The cruise case is a single segment, not yet a full payload-range mission.
+The current profile includes climb, cruise and descent but excludes takeoff
+ground run, landing roll, approach, alternate and dispatch-reserve segments.
 Do not interpret its fuel burn as a complete dispatch fuel requirement.

@@ -90,13 +90,13 @@ Implemented on feature/cross-layout-control-allocation:
 - The complete MorphOptimizationProblem -> native RCAIDE VLM scalar objective gradient also matches central finite differences at about 1.2e-6 relative error for the C1-projected morph.
 - Added endpoint sensitivity-based control allocation for the BWB elevator/flap/aileron set. Native RCAIDE VLM measurements determine an orthogonal control mix; the 737/BWB endpoint and midpoint trims converge, and the trimmed induced-drag JAX gradient matches central finite differences with 3.95e-7 absolute error.
 - Added a trim-coupled outer optimizer: flight alpha and the first elevator/elevon mode are solved implicitly at every objective evaluation, while layout fraction and additional geometry modes remain bounded design variables. Tanh parameterization enforces flight-alpha and control-mode bounds.
-- Added native RCAIDE cruise-mission builders for the 737, an explicitly documented 50% planform-transition hybrid, and BWB. The standardized cruise segment solves axial/vertical force equilibrium, reports pitching-moment coefficient and static margin, and extracts fuel burn, CG, control travel, weight and range.
+- Added native RCAIDE sequential climb/cruise/descent mission builders for the 737, an explicitly documented 50% planform-transition hybrid, and BWB. Each segment solves axial/vertical force equilibrium, while cruise pitching moment and mission-wide static margin/control/weight/CG/fuel/range metrics are exposed to the optimizer.
 - Added a unified SLSQP design layer spanning geometry, payload/weight, prescribed CG, elevator command and mission conditions. Range maximization is constrained by force trim, zero pitching moment, static margin, elevator travel, MTOW, payload and fuel reserve. Each candidate builds a fresh RCAIDE vehicle and mission.
 - Native integration scripts initialize RCAIDE wing planforms before parity checks; auxiliary CS metadata is reported separately because the pinned upstream helper uses a root-chord averaging expression that is not consumed by VLM.
 
 Still pending:
 
-- Extend the current standardized cruise-segment missions to full takeoff, climb, cruise, descent, landing and reserve/alternate segments; validate the mission results against independent aircraft performance references.
+- Extend the current climb/cruise/descent mission profiles with takeoff ground run, landing roll, approach, alternate and dispatch-reserve segments; validate against independent aircraft performance references.
 - Extend the validated camber-sheet intersection screen to full-thickness OML upper/lower skins, leading/trailing-edge closures, and fuselage-body surfaces.
 - Confirm that fuselage_section_3 is the physically correct BWB centerbody boundary; its geometric C1 metrics are promising, but component semantics and reference-aircraft design intent still need engineering review.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.

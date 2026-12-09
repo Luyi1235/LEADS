@@ -82,7 +82,9 @@ def build_vehicle_analyses(
     aerodynamics = RCAIDE.Framework.Analyses.Aerodynamics.Vortex_Lattice_Method()
     aerodynamics.settings.number_of_spanwise_panels = int(spanwise_panels)
     aerodynamics.settings.number_of_chordwise_panels = int(chordwise_panels)
-    aerodynamics.training.Mach = np.asarray([mach], dtype=float)
+    mach_grid = np.unique(np.asarray([0.50, 0.60, 0.70, 0.78, 0.85, mach], dtype=float))
+    mach_grid = mach_grid[(mach_grid >= 0.30) & (mach_grid <= 0.95)]
+    aerodynamics.training.Mach = mach_grid
     aerodynamics.training.angle_of_attack = np.deg2rad(
         np.asarray([-4.0, 0.0, 4.0, 8.0, 12.0], dtype=float)
     )
@@ -91,7 +93,7 @@ def build_vehicle_analyses(
     stability = RCAIDE.Framework.Analyses.Stability.Vortex_Lattice_Method()
     stability.settings.number_of_spanwise_vortices = int(spanwise_panels)
     stability.settings.number_of_chordwise_vortices = int(chordwise_panels)
-    stability.training.Mach = np.asarray([mach], dtype=float)
+    stability.training.Mach = mach_grid
     analysis.append(stability)
 
     energy = RCAIDE.Framework.Analyses.Energy.Energy()
@@ -137,8 +139,8 @@ def build_trim_constrained_cruise_mission(
     altitude: float,
     air_speed: float,
     distance: float,
-    solver_tolerance: float = 1.0e-8,
-    number_of_control_points: int = 3,
+    solver_tolerance: float = 1.0e-6,
+    number_of_control_points: int = 5,
     mission_tag: str = "cruise_mission",
 ) -> Any:
     """Build a native cruise segment with force trim and an outer pitch-moment constraint.
@@ -171,8 +173,10 @@ def build_trim_constrained_cruise_mission(
     segments = RCAIDE.Framework.Mission.Segments
     base_segment = segments.Segment()
     base_segment.state.numerics.number_of_control_points = int(number_of_control_points)
-    base_segment.state.numerics.mission_solver.type = "root_finder"
+    base_segment.state.numerics.mission_solver.type = "optimize"
     base_segment.state.numerics.mission_solver.tolerance = float(solver_tolerance)
+    base_segment.state.numerics.mission_solver.max_evaluations = 300
+    base_segment.state.numerics.mission_solver.print_output = False
 
     segment = segments.Cruise.Constant_Speed_Constant_Altitude(base_segment)
     segment.tag = "cruise"
@@ -195,6 +199,291 @@ def build_trim_constrained_cruise_mission(
     mission.append_segment(segment)
     return mission
 
+
+
+def _configure_force_trim_segment(
+    segment: Any,
+    analyses: Any,
+    vehicle: Any,
+    *,
+    throttle_guess: float = 0.5,
+    pitch_guess_degrees: float = 3.0,
+) -> None:
+    """Apply bounded throttle/pitch force trim and a fixed outer elevator command."""
+    segment.analyses.extend(analyses)
+    segment.flight_dynamics.force_x = True
+    segment.flight_dynamics.force_z = True
+    segment.flight_dynamics.moment_y = False
+    segment.assigned_control_variables.throttle.active = True
+    segment.assigned_control_variables.throttle.assigned_propulsors = [
+        _propulsor_tags(vehicle)
+    ]
+    segment.assigned_control_variables.throttle.initial_guess_values = [
+        [float(throttle_guess)]
+    ]
+    segment.assigned_control_variables.throttle.bounds = [[0.0, 1.0]]
+    segment.assigned_control_variables.pitch_angle.active = True
+    segment.assigned_control_variables.pitch_angle.initial_guess_values = [
+        [float(np.deg2rad(pitch_guess_degrees))]
+    ]
+    segment.assigned_control_variables.pitch_angle.bounds = [[
+        float(np.deg2rad(-10.0)), float(np.deg2rad(20.0))
+    ]]
+    segment.assigned_control_variables.elevator_deflection.active = False
+
+
+def build_standard_climb_cruise_descent_mission(
+    vehicle: Any,
+    analyses: Any,
+    *,
+    altitude: float,
+    air_speed: float,
+    cruise_distance: float,
+    climb_rate: float = 6.0,
+    descent_rate: float = 5.0,
+    climb_speed_fraction: float = 0.90,
+    descent_speed_fraction: float = 0.90,
+    solver_tolerance: float = 1.0e-6,
+    number_of_control_points: int = 5,
+    mission_tag: str = "climb_cruise_descent",
+) -> Any:
+    """Build a native sequential climb, cruise and descent mission.
+
+    All three segments solve force_x/force_z with throttle and pitch angle.
+    Elevator remains at the design-vector command and the cruise pitching
+    moment is exposed as an outer equality constraint. The profile excludes
+    ground takeoff/landing, approach, alternate and reserve segments.
+    """
+    values = np.asarray(
+        [
+            altitude, air_speed, cruise_distance, climb_rate, descent_rate,
+            climb_speed_fraction, descent_speed_fraction, solver_tolerance,
+        ],
+        dtype=float,
+    )
+    if not np.all(np.isfinite(values)):
+        raise ValueError("Mission profile values must be finite.")
+    if np.any(values[:5] <= 0.0) or solver_tolerance <= 0.0:
+        raise ValueError("Altitude, speed, distance, rates and tolerance must be positive.")
+    if not 0.0 < climb_speed_fraction <= 1.0:
+        raise ValueError("climb_speed_fraction must lie in (0, 1].")
+    if not 0.0 < descent_speed_fraction <= 1.0:
+        raise ValueError("descent_speed_fraction must lie in (0, 1].")
+    if isinstance(number_of_control_points, bool) or int(number_of_control_points) != number_of_control_points or number_of_control_points < 2:
+        raise ValueError("number_of_control_points must be an integer >= 2.")
+    if not isinstance(mission_tag, str) or not mission_tag:
+        raise ValueError("mission_tag must be a non-empty string.")
+
+    try:
+        import RCAIDE
+    except ImportError as error:
+        raise ImportError(
+            "build_standard_climb_cruise_descent_mission requires the pinned RCAIDE_LEADS submodule."
+        ) from error
+
+    mission = RCAIDE.Framework.Mission.Sequential_Segments()
+    mission.tag = mission_tag
+    segments = RCAIDE.Framework.Mission.Segments
+    base = segments.Segment()
+    base.state.numerics.number_of_control_points = int(number_of_control_points)
+    base.state.numerics.mission_solver.type = "optimize"
+    base.state.numerics.mission_solver.tolerance = float(solver_tolerance)
+    base.state.numerics.mission_solver.max_evaluations = 300
+    base.state.numerics.mission_solver.print_output = False
+
+    climb = segments.Climb.Constant_Speed_Constant_Rate(base)
+    climb.tag = "climb"
+    climb.altitude_start = 0.0
+    climb.altitude_end = float(altitude)
+    climb.air_speed = float(air_speed) * float(climb_speed_fraction)
+    climb.climb_rate = float(climb_rate)
+    _configure_force_trim_segment(
+        climb, analyses, vehicle, throttle_guess=0.75, pitch_guess_degrees=5.0
+    )
+    mission.append_segment(climb)
+
+    cruise = segments.Cruise.Constant_Speed_Constant_Altitude(base)
+    cruise.tag = "cruise"
+    cruise.altitude = float(altitude)
+    cruise.air_speed = float(air_speed)
+    cruise.distance = float(cruise_distance)
+    _configure_force_trim_segment(
+        cruise, analyses, vehicle, throttle_guess=0.5, pitch_guess_degrees=3.0
+    )
+    mission.append_segment(cruise)
+
+    descent = segments.Descent.Constant_Speed_Constant_Rate(base)
+    descent.tag = "descent"
+    descent.altitude_start = float(altitude)
+    descent.altitude_end = 0.0
+    descent.air_speed = float(air_speed) * float(descent_speed_fraction)
+    descent.descent_rate = float(descent_rate)
+    _configure_force_trim_segment(
+        descent, analyses, vehicle, throttle_guess=0.25, pitch_guess_degrees=0.0
+    )
+    mission.append_segment(descent)
+    return mission
+
+
+def extract_sequential_mission_metrics(
+    mission_result: Any,
+    vehicle: Any,
+    design: Any = None,
+    *,
+    segment_tags: tuple[str, ...] = ("climb", "cruise", "descent"),
+) -> dict[str, float]:
+    """Aggregate mission-wide fuel, mass, CG and stability with cruise trim outputs."""
+    del design
+    if not isinstance(segment_tags, tuple) or not segment_tags:
+        raise ValueError("segment_tags must be a non-empty tuple.")
+    segments = [mission_result.segments[tag] for tag in segment_tags]
+    if "cruise" not in segment_tags:
+        raise ValueError("segment_tags must include the cruise segment.")
+    cruise = mission_result.segments["cruise"]
+    first_conditions = segments[0].conditions
+    last_conditions = segments[-1].conditions
+
+    initial_mass = _finite_array(
+        first_conditions.weights.vehicle.mass, "initial mission mass"
+    ).reshape(-1)
+    final_mass = _finite_array(
+        last_conditions.weights.vehicle.mass, "final mission mass"
+    ).reshape(-1)
+    if initial_mass.size < 1 or final_mass.size < 1:
+        raise ValueError("Mission mass histories must not be empty.")
+
+    cg_histories = [
+        _finite_array(
+            segment.conditions.weights.vehicle.global_center_of_gravity,
+            f"{tag} CG",
+        ).reshape((-1, 3))
+        for tag, segment in zip(segment_tags, segments)
+    ]
+    static_margin_histories = [
+        _finite_array(
+            segment.conditions.static_stability.static_margin,
+            f"{tag} static margin",
+        ).reshape(-1)
+        for tag, segment in zip(segment_tags, segments)
+    ]
+    neutral_point_cruise = _finite_array(
+        cruise.conditions.static_stability.neutral_point,
+        "cruise neutral point",
+    ).reshape(-1)
+    cm_cruise = _finite_array(
+        cruise.conditions.static_stability.coefficients.M,
+        "cruise pitching-moment coefficient",
+    ).reshape(-1)
+    cm_all = [
+        _finite_array(
+            segment.conditions.static_stability.coefficients.M,
+            f"{tag} pitching-moment coefficient",
+        ).reshape(-1)
+        for tag, segment in zip(segment_tags, segments)
+    ]
+    elevator_histories = [
+        _finite_array(
+            segment.conditions.control_surfaces.elevator.deflection,
+            f"{tag} elevator deflection",
+        ).reshape(-1)
+        for tag, segment in zip(segment_tags, segments)
+    ]
+    force_x_histories = [
+        _finite_array(
+            segment.state.residuals.mission.force_x,
+            f"{tag} axial force residual",
+        ).reshape(-1)
+        for tag, segment in zip(segment_tags, segments)
+    ]
+    force_z_histories = [
+        _finite_array(
+            segment.state.residuals.mission.force_z,
+            f"{tag} vertical force residual",
+        ).reshape(-1)
+        for tag, segment in zip(segment_tags, segments)
+    ]
+    range_history = _finite_array(
+        last_conditions.frames.inertial.aircraft_range,
+        "final mission aircraft range",
+    ).reshape(-1)
+
+    cg_all = np.concatenate(cg_histories, axis=0)
+    cm_all_values = np.concatenate(cm_all)
+    elevator_all = np.concatenate(elevator_histories)
+    force_all = np.concatenate(
+        [np.abs(item) for item in force_x_histories + force_z_histories]
+    )
+    outputs = {
+        "fuel_burn": float(initial_mass[0] - final_mass[-1]),
+        "takeoff_mass": float(initial_mass[0]),
+        "landing_mass": float(final_mass[-1]),
+        "cg_x_initial": float(cg_histories[0][0, 0]),
+        "cg_x_final": float(cg_histories[-1][-1, 0]),
+        "cg_x_mean": float(np.mean(cg_all[:, 0])),
+        "cg_x_drift": float(cg_histories[-1][-1, 0] - cg_histories[0][0, 0]),
+        "neutral_point_x": float(np.mean(neutral_point_cruise)),
+        "static_margin_min": float(
+            min(np.min(history) for history in static_margin_histories)
+        ),
+        "pitch_moment_coefficient": float(np.mean(cm_cruise)),
+        "pitch_moment_coefficient_abs_max": float(np.max(np.abs(cm_cruise))),
+        "pitch_moment_coefficient_mission_abs_max": float(np.max(np.abs(cm_all_values))),
+        "lift_trim_residual": float(np.mean(force_z_histories[segment_tags.index("cruise")])),
+        "axial_force_residual": float(np.mean(force_x_histories[segment_tags.index("cruise")])),
+        "mission_force_residual_max": float(np.max(force_all)),
+        "elevator_deflection_rad": float(
+            np.mean(elevator_histories[segment_tags.index("cruise")])
+        ),
+        "elevator_deflection_max": float(np.max(np.abs(elevator_all))),
+        "range": float(range_history[-1]),
+    }
+
+    mass_properties = vehicle.mass_properties
+    for source_name, output_name in (
+        ("payload", "payload_mass"),
+        ("operating_empty", "operating_empty_mass"),
+        ("max_takeoff", "max_takeoff_mass"),
+        ("max_payload", "max_payload_mass"),
+        ("max_fuel", "max_fuel_mass"),
+    ):
+        value = getattr(mass_properties, source_name, None)
+        if value is not None:
+            scalar = np.asarray(value, dtype=float)
+            if scalar.shape == () and np.isfinite(float(scalar)):
+                outputs[output_name] = float(scalar)
+
+    fuel_capacity = outputs.get("max_fuel_mass")
+    initial_fuel = getattr(mass_properties, "fuel", None)
+    if initial_fuel is not None:
+        initial_fuel_value = np.asarray(initial_fuel, dtype=float)
+        if initial_fuel_value.shape == () and np.isfinite(float(initial_fuel_value)):
+            outputs["initial_fuel_mass"] = float(initial_fuel_value)
+            outputs["fuel_remaining"] = float(initial_fuel_value) - outputs["fuel_burn"]
+            if fuel_capacity is not None and fuel_capacity > 0.0:
+                outputs["fuel_margin"] = float(
+                    outputs["fuel_remaining"] / fuel_capacity
+                )
+    return outputs
+
+
+def sequential_mission_converged(
+    mission_result: Any,
+    *,
+    segment_tags: tuple[str, ...] = ("climb", "cruise", "descent"),
+    residual_tolerance: float = 1.0e-5,
+) -> bool:
+    """Require axial/vertical force equilibrium in every selected flight segment."""
+    return bool(
+        segment_tags
+        and all(
+            cruise_mission_converged(
+                mission_result,
+                segment_tag=tag,
+                residual_tolerance=residual_tolerance,
+            )
+            for tag in segment_tags
+        )
+    )
 
 def extract_cruise_mission_metrics(
     mission_result: Any,
@@ -322,6 +611,9 @@ __all__ = [
     "build_vehicle_analyses",
     "set_control_surface_deflection",
     "build_trim_constrained_cruise_mission",
+    "build_standard_climb_cruise_descent_mission",
     "extract_cruise_mission_metrics",
+    "extract_sequential_mission_metrics",
     "cruise_mission_converged",
+    "sequential_mission_converged",
 ]

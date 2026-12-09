@@ -102,9 +102,10 @@ mission metrics. Use it to optimize range or fuel burn while imposing lift
 equilibrium, pitching-moment trim, static margin, control travel, MTOW,
 payload and remaining-fuel limits.
 
-The native cruise builder closes force_x and force_z through throttle and
-pitch angle. Elevator deflection is an outer design variable; the signed
-pitching-moment coefficient is constrained to zero. Thus the control command
+The native climb/cruise/descent mission closes force_x and force_z in every
+flight segment through throttle and pitch angle. Elevator deflection is an
+outer design variable; the signed cruise pitching-moment coefficient is
+constrained to zero. Thus the control command
 and pitch trim are solved together in the outer optimization rather than
 being checked only after a geometry optimization.
 

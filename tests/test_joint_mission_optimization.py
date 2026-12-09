@@ -12,6 +12,8 @@ from cross_layout_morphing.mission import MissionEvaluation
 from cross_layout_morphing.rcaide_mission import (
     cruise_mission_converged,
     extract_cruise_mission_metrics,
+    extract_sequential_mission_metrics,
+    sequential_mission_converged,
     set_control_surface_deflection,
 )
 from cross_layout_morphing.reference_cases.mission_transition import (
@@ -131,11 +133,27 @@ def test_joint_problem_rejects_missing_required_mission_metrics():
 def test_joint_problem_optimizer_closes_pitch_moment_constraint():
     scipy = pytest.importorskip("scipy")
     del scipy
-    problem = make_problem()
+    problem = JointDesignProblem(
+        FakeMissionEvaluator(),
+        [DesignVariable("elevator_command", "control", 0.1, -0.5, 0.5, 0.5)],
+        objective="fuel_burn",
+        constraints=[
+            OutputConstraint("pitch_moment_coefficient", "=", 0.0, 0.1),
+            OutputConstraint("static_margin_min", ">", 0.05, 0.05),
+            OutputConstraint("elevator_deflection_max", "<", 0.05, 0.05),
+            OutputConstraint("takeoff_mass", "<", 79000.0, 79000.0),
+        ],
+    )
     result = problem.optimize(max_iterations=40, tolerance=1.0e-8)
     assert result.success
     assert result.design["elevator_command"] == pytest.approx(0.35, abs=2.0e-4)
     assert abs(result.constraint_residuals["pitch_moment_coefficient"]) < 2.0e-3
+
+
+def test_joint_optimizer_rejects_more_equalities_than_design_variables():
+    problem = make_problem()
+    with pytest.raises(ValueError, match="more independent equality constraints"):
+        problem.optimize(max_iterations=2)
 
 
 def test_control_surface_deflection_updates_exact_physical_surface():
@@ -226,3 +244,67 @@ def test_cruise_mission_convergence_checks_force_residuals():
 def test_transition_vehicle_requires_an_interior_layout_fraction(fraction):
     with pytest.raises(ValueError, match="fraction"):
         build_planform_transition_vehicle(None, None, fraction=fraction)
+
+
+def _fake_segment_with_mass_and_range(mass, cg_x, aircraft_range, cm, static_margin):
+    result = _fake_cruise_result()
+    segment = result.segments["cruise"]
+    segment.conditions.weights.vehicle.mass = np.asarray(
+        [[mass], [mass - 5.0], [mass - 10.0]]
+    )
+    segment.conditions.weights.vehicle.global_center_of_gravity = np.asarray(
+        [[cg_x, 0.0, 0.0], [cg_x + 0.05, 0.0, 0.0], [cg_x + 0.1, 0.0, 0.0]]
+    )
+    segment.conditions.frames.inertial.aircraft_range = np.asarray(
+        [[aircraft_range - 200000.0], [aircraft_range - 100000.0], [aircraft_range]]
+    )
+    segment.conditions.static_stability.coefficients.M = np.asarray(
+        [[cm - 0.01], [cm], [cm + 0.01]]
+    )
+    segment.conditions.static_stability.static_margin = np.asarray(
+        [[static_margin + 0.01], [static_margin], [static_margin + 0.005]]
+    )
+    return segment
+
+
+def test_sequential_mission_metrics_aggregate_climb_cruise_descent():
+    result = SimpleNamespace(segments={
+        "climb": _fake_segment_with_mass_and_range(
+            70000.0, 20.0, 200000.0, 0.015, 0.07
+        ),
+        "cruise": _fake_segment_with_mass_and_range(
+            69990.0, 20.2, 1200000.0, 0.02, 0.06
+        ),
+        "descent": _fake_segment_with_mass_and_range(
+            69970.0, 20.3, 1400000.0, 0.03, 0.065
+        ),
+    })
+    vehicle = SimpleNamespace(
+        mass_properties=SimpleNamespace(
+            payload=15000.0,
+            operating_empty=40000.0,
+            max_takeoff=79000.0,
+            max_payload=21000.0,
+            max_fuel=26000.0,
+            fuel=13000.0,
+        )
+    )
+    metrics = extract_sequential_mission_metrics(result, vehicle)
+    assert metrics["fuel_burn"] == pytest.approx(40.0)
+    assert metrics["range"] == pytest.approx(1400000.0)
+    assert metrics["pitch_moment_coefficient"] == pytest.approx(0.02)
+    assert metrics["static_margin_min"] == pytest.approx(0.06)
+    assert metrics["cg_x_drift"] == pytest.approx(0.4)
+    assert metrics["elevator_deflection_max"] == pytest.approx(0.05)
+    assert metrics["fuel_margin"] == pytest.approx((13000.0 - 40.0) / 26000.0)
+
+
+def test_sequential_mission_convergence_requires_all_flight_segments():
+    result = SimpleNamespace(segments={
+        "climb": _fake_cruise_result().segments["cruise"],
+        "cruise": _fake_cruise_result().segments["cruise"],
+        "descent": _fake_cruise_result().segments["cruise"],
+    })
+    assert sequential_mission_converged(result, residual_tolerance=1.0e-6)
+    result.segments["descent"].state.residuals.mission.force_x[0, 0] = 1.0
+    assert not sequential_mission_converged(result, residual_tolerance=1.0e-6)

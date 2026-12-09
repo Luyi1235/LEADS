@@ -22,6 +22,7 @@ AnalysesBuilder = Callable[[Any, np.ndarray], Any]
 MissionBuilder = Callable[[Any, Any, np.ndarray], Any]
 MissionMetricExtractor = Callable[[Any, Any, np.ndarray], Mapping[str, Any]]
 MissionConvergenceChecker = Callable[[Any], bool]
+MissionFailureMetricProvider = Callable[[Any, Any, np.ndarray], Mapping[str, Any]]
 
 
 @dataclass(frozen=True)
@@ -73,6 +74,7 @@ class RCAIDEMissionEvaluator:
         mission_builder: MissionBuilder,
         metrics_extractor: MissionMetricExtractor,
         convergence_checker: MissionConvergenceChecker | None = None,
+        failure_metrics: MissionFailureMetricProvider | None = None,
     ) -> None:
         callbacks = {
             "vehicle_builder": vehicle_builder,
@@ -85,11 +87,14 @@ class RCAIDEMissionEvaluator:
                 raise TypeError(f"{name} must be callable.")
         if convergence_checker is not None and not callable(convergence_checker):
             raise TypeError("convergence_checker must be callable or None.")
+        if failure_metrics is not None and not callable(failure_metrics):
+            raise TypeError("failure_metrics must be callable or None.")
         self.vehicle_builder = vehicle_builder
         self.analyses_builder = analyses_builder
         self.mission_builder = mission_builder
         self.metrics_extractor = metrics_extractor
         self.convergence_checker = convergence_checker
+        self.failure_metrics = failure_metrics
 
     @staticmethod
     def _design_vector(design: Any) -> np.ndarray:
@@ -135,19 +140,35 @@ class RCAIDEMissionEvaluator:
                 "mission_builder must return one RCAIDE Sequential_Segments-like object "
                 "with evaluate()."
             )
-        mission_result = evaluate()
-        if mission_result is None:
+        try:
+            mission_result = evaluate()
+            if mission_result is None:
+                mission_result = mission
+            converged = (
+                None
+                if self.convergence_checker is None
+                else bool(self.convergence_checker(mission_result))
+            )
+        except Exception:
+            if self.failure_metrics is None:
+                raise
             mission_result = mission
-        metrics = self._scalar_metrics(
-            self.metrics_extractor(
+            converged = False
+
+        if converged is False:
+            if self.failure_metrics is None:
+                raise RuntimeError(
+                    "RCAIDE mission did not converge. Supply failure_metrics to "
+                    "return finite constraint-violating outputs to a joint optimizer."
+                )
+            raw_metrics = self.failure_metrics(
                 mission_result, vehicle, np.array(vector, copy=True)
             )
-        )
-        converged = (
-            None
-            if self.convergence_checker is None
-            else bool(self.convergence_checker(mission_result))
-        )
+        else:
+            raw_metrics = self.metrics_extractor(
+                mission_result, vehicle, np.array(vector, copy=True)
+            )
+        metrics = self._scalar_metrics(raw_metrics)
         return MissionEvaluation(
             design=vector,
             metrics=metrics,

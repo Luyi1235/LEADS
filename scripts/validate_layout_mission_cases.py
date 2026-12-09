@@ -1,7 +1,7 @@
 #!/usr/bin/env python
-"""Run one standardized native RCAIDE cruise mission for the 737, transition and BWB.
+"""Run standardized native RCAIDE climb/cruise/descent missions for the 737, transition and BWB.
 
-The cruise segment solves throttle and pitch angle for force equilibrium.
+Each flight segment solves throttle and pitch angle for force equilibrium.
 Elevator deflection is held at its reference value and the pitching-moment
 coefficient/static margin are reported as optimization-ready outputs. The
 joint optimizer later promotes pitching moment, static margin, control limits,
@@ -89,8 +89,8 @@ def _make_evaluator(vehicle_factory, *, layout: str):
             altitude=float(altitude),
             air_speed=float(air_speed),
             distance=float(distance),
-            solver_tolerance=1.0e-8,
-            number_of_control_points=3,
+            solver_tolerance=1.0e-6,
+            number_of_control_points=5,
             mission_tag=f"{layout}_standardized_cruise",
         )
 

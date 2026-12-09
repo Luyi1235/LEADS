@@ -352,6 +352,13 @@ class JointDesignProblem:
         ):
             raise ValueError("finite_difference_step must be finite and positive or None.")
 
+        equality_count = sum(item.sense == "=" for item in self.constraints)
+        if equality_count > self.design_size:
+            raise ValueError(
+                "SLSQP cannot satisfy more independent equality constraints than "
+                "there are design variables; add variables or reduce the equality set."
+            )
+
         start = self.initial_design if initial_design is None else np.asarray(initial_design, dtype=float)
         self.design_mapping(start)
         scales = self.scales
@@ -366,7 +373,10 @@ class JointDesignProblem:
             evaluation = evaluate_scaled(x)
             value = evaluation.outputs[self.objective_name]
             if self.require_mission_convergence and evaluation.mission_converged is False:
-                value += self.mission_failure_penalty
+                if self.objective_sense == "minimize":
+                    value += self.mission_failure_penalty
+                else:
+                    value -= self.mission_failure_penalty
             return objective_sign * value / self.objective_scale
 
         scipy_constraints = []

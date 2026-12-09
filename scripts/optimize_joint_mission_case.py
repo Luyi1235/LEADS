@@ -2,7 +2,7 @@
 """Joint range optimization of a native RCAIDE layout mission.
 
 The design vector spans geometry, payload/weight, prescribed CG, elevator
-command and mission conditions. The objective is maximum cruise distance;
+command and mission conditions. The objective is maximum mission range;
 RCAIDE force equilibrium is solved inside each mission, while lift residual,
 pitching moment, static margin, elevator travel, MTOW, payload and fuel reserve
 are imposed as simultaneous constraints.
@@ -34,10 +34,10 @@ from cross_layout_morphing.joint_optimization import (
 )
 from cross_layout_morphing.mission import RCAIDEMissionEvaluator
 from cross_layout_morphing.rcaide_mission import (
-    build_trim_constrained_cruise_mission,
+    build_standard_climb_cruise_descent_mission,
     build_vehicle_analyses,
-    cruise_mission_converged,
-    extract_cruise_mission_metrics,
+    sequential_mission_converged,
+    extract_sequential_mission_metrics,
     set_control_surface_deflection,
 )
 from cross_layout_morphing.reference_cases.mission_transition import (
@@ -126,25 +126,54 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, cg_initi
 
     def mission_builder(vehicle, analyses, vector):
         design = unpack(vector)
-        return build_trim_constrained_cruise_mission(
+        return build_standard_climb_cruise_descent_mission(
             vehicle,
             analyses,
             altitude=design["cruise_altitude_m"],
             air_speed=design["cruise_air_speed_m_s"],
-            distance=design["cruise_distance_m"],
-            solver_tolerance=1.0e-8,
-            number_of_control_points=3,
+            cruise_distance=design["cruise_distance_m"],
+            solver_tolerance=1.0e-6,
+            number_of_control_points=5,
             mission_tag=f"{layout_name}_joint_design_mission",
         )
+
+    def failure_metrics(mission_result, vehicle, vector):
+        del mission_result, vector
+        cg = float(np.asarray(vehicle.mass_properties.center_of_gravity).reshape(-1, 3)[0, 0])
+        return {
+            "fuel_burn": 1.0e6,
+            "takeoff_mass": float(vehicle.mass_properties.max_takeoff) + 1.0e6,
+            "landing_mass": 1.0e6,
+            "cg_x_initial": cg,
+            "cg_x_final": cg,
+            "cg_x_mean": cg,
+            "cg_x_drift": 0.0,
+            "neutral_point_x": 0.0,
+            "static_margin_min": -1.0,
+            "pitch_moment_coefficient": 1.0,
+            "pitch_moment_coefficient_abs_max": 1.0,
+            "pitch_moment_coefficient_mission_abs_max": 1.0,
+            "lift_trim_residual": 1.0,
+            "axial_force_residual": 1.0,
+            "mission_force_residual_max": 1.0,
+            "elevator_deflection_rad": 1.0,
+            "elevator_deflection_max": 1.0,
+            "range": 0.0,
+            "payload_mass": float(vehicle.mass_properties.max_payload) + 1.0e6,
+            "max_payload_mass": float(vehicle.mass_properties.max_payload),
+            "max_takeoff_mass": float(vehicle.mass_properties.max_takeoff),
+            "fuel_margin": -1.0,
+        }
 
     evaluator = RCAIDEMissionEvaluator(
         vehicle_builder=vehicle_builder,
         analyses_builder=analyses_builder,
         mission_builder=mission_builder,
-        metrics_extractor=extract_cruise_mission_metrics,
-        convergence_checker=lambda result: cruise_mission_converged(
+        metrics_extractor=extract_sequential_mission_metrics,
+        convergence_checker=lambda result: sequential_mission_converged(
             result, residual_tolerance=1.0e-5
         ),
+        failure_metrics=failure_metrics,
     )
 
     # Read the layout-specific structural limits from an unmodified reference.
