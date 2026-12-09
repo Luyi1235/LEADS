@@ -39,8 +39,10 @@ scripts/validate_layout_mission_cases.py evaluates the pinned 737 and BWB
 reference vehicles plus a 50% transition screening hybrid under one common
 cruise condition and payload. The transition hybrid is a complete native
 RCAIDE Vehicle, but not a full BWB OML: it retains the 737 fuselage, engines,
-landing gear, vertical tail and control topology, interpolates main-wing
-planform/reference area toward the BWB data, and reduces horizontal-tail area.
+landing gear, vertical tail, fuel tanks and control topology, interpolates
+main-wing planform/reference area and principal mass limits toward the BWB
+data, and reduces horizontal-tail area. Its joint optimization exposes the
+planform interpolation fraction as a design variable.
 It is useful for intermediate mission/weight/stability screening only.
 
 The baseline case runner computes CG through RCAIDE's component mass-property
@@ -79,7 +81,7 @@ case may vary its layout fraction, to close these constraints.
 
 JointDesignProblem accepts one ordered vector with categories:
 
-    geometry: wing span/root-chord and section/planform parameters
+    geometry: wing span/root-chord, sweep/twist, tail scale and transition layout fraction
     weight:   payload and structural/operating mass parameters
     cg:       CG or mass-distribution parameters
     control:  elevator/elevon/rudder commands or allocation parameters
@@ -88,12 +90,12 @@ JointDesignProblem accepts one ordered vector with categories:
 The objective and all constraints are read from one mission evaluation. The
 included range-maximization example imposes:
 
-    lift_trim_residual = 0
     pitch_moment_coefficient = 0
     static_margin_min >= 0.05
+    cg_x_drift_abs <= 0.50 m (screening limit)
     elevator_deflection_max <= physical travel limit
-    takeoff_mass <= MTOW
-    payload_mass <= maximum payload
+    mtow_margin >= 0
+    payload_margin >= 0
     fuel_margin >= 0.15
     mission force residuals converged
 

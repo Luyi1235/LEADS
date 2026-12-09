@@ -98,9 +98,9 @@ See docs/trim_coupled_optimization.md for a factory example and limitations.
 JointDesignProblem provides a single design vector partitioned into geometry,
 weight, CG, control and mission variables. It calls a complete mission
 evaluator once per candidate and applies SLSQP constraints to the returned
-mission metrics. Use it to optimize range or fuel burn while imposing lift
-equilibrium, pitching-moment trim, static margin, control travel, MTOW,
-payload and remaining-fuel limits.
+mission metrics. Use it to optimize range or fuel burn while imposing inner-loop
+force equilibrium, pitching-moment trim, static margin, CG drift, control
+travel, MTOW, payload and remaining-fuel limits.
 
 The native climb/cruise/descent mission closes force_x and force_z in every
 flight segment through throttle and pitch angle. Geometry variables include
@@ -115,9 +115,11 @@ and pitch trim are solved together in the outer optimization rather than
 being checked only after a geometry optimization.
 
 The first joint optimizer uses finite differences around RCAIDE mission
-evaluations. The current CG variable is prescribed and is not yet derived from
-a movable payload/fuel mass distribution. The baseline 737 and BWB missions
-compute CG from RCAIDE component mass properties. The 50% transition model is
+evaluations. The CG variable is a simplified payload loading-station shift
+applied to cabin and cargo-bay component origins before RCAIDE rebuilds LOPA
+and computes CG. Fuel CG follows the tank mass model; this is not yet a
+passenger-by-passenger or fuel-transfer schedule. The baseline 737 and BWB
+missions compute CG from RCAIDE component mass properties. The 50% transition model is
 a documented screening hybrid, not a validated full BWB geometry.
 
 See docs/mission_evaluation.md for mission output definitions, reference-case
