@@ -134,7 +134,11 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str):
             wing_planform(tail)
 
         vehicle.mass_properties.payload = design["payload_mass_kg"]
-        vehicle.mass_properties.fuel = 0.0
+        max_fuel = float(getattr(vehicle.mass_properties, "max_fuel", 0.0) or 0.0)
+        if np.isfinite(max_fuel) and max_fuel > 0.0:
+            # Start with a realistic dispatch load; zero fuel made every
+            # fuel-reserve constraint fail before the mission even started.
+            vehicle.mass_properties.fuel = 0.85 * max_fuel
         shift_payload_loading_stations(vehicle, design["payload_station_shift_m"])
         set_control_surface_deflection(
             vehicle,

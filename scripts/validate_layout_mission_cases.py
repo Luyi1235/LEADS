@@ -48,13 +48,19 @@ def _reference_vehicle_factories():
     def vehicle_737():
         vehicle = vehicle_737_module.vehicle_setup()
         vehicle.mass_properties.payload = COMMON_PAYLOAD_KG
-        vehicle.mass_properties.fuel = 0.0
+        max_fuel = float(getattr(vehicle.mass_properties, "max_fuel", 0.0) or 0.0)
+        if np.isfinite(max_fuel) and max_fuel > 0.0:
+            # Start with a realistic dispatch load; zero fuel made every
+            # fuel-reserve constraint fail before the mission even started.
+            vehicle.mass_properties.fuel = 0.85 * max_fuel
         return vehicle
 
     def vehicle_bwb():
         vehicle = vehicle_bwb_module.vehicle_setup()
         vehicle.mass_properties.payload = COMMON_PAYLOAD_KG
-        vehicle.mass_properties.fuel = 0.0
+        max_fuel = float(getattr(vehicle.mass_properties, "max_fuel", 0.0) or 0.0)
+        if np.isfinite(max_fuel) and max_fuel > 0.0:
+            vehicle.mass_properties.fuel = 0.85 * max_fuel
         return vehicle
 
     def transition():
