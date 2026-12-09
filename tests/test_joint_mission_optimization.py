@@ -1,0 +1,228 @@
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from cross_layout_morphing.joint_optimization import (
+    DesignVariable,
+    JointDesignProblem,
+    OutputConstraint,
+)
+from cross_layout_morphing.mission import MissionEvaluation
+from cross_layout_morphing.rcaide_mission import (
+    cruise_mission_converged,
+    extract_cruise_mission_metrics,
+    set_control_surface_deflection,
+)
+from cross_layout_morphing.reference_cases.mission_transition import (
+    build_planform_transition_vehicle,
+)
+
+
+class FakeMissionEvaluator:
+    def __init__(self, *, converged=True):
+        self.calls = 0
+        self.converged = converged
+
+    def evaluate(self, vector):
+        self.calls += 1
+        x = float(np.asarray(vector)[0])
+        return MissionEvaluation(
+            design=np.asarray(vector),
+            metrics={
+                "fuel_burn": 1000.0 + 100.0 * (x - 0.35) ** 2,
+                "pitch_moment_coefficient": x - 0.35,
+                "lift_trim_residual": 0.0,
+                "static_margin_min": 0.08,
+                "elevator_deflection_max": abs(x) * 0.1,
+                "takeoff_mass": 70000.0,
+            },
+            converged=self.converged,
+            mission_result=object(),
+        )
+
+
+def make_problem(evaluator=None):
+    evaluator = evaluator or FakeMissionEvaluator()
+    return JointDesignProblem(
+        evaluator,
+        [DesignVariable("elevator_command", "control", 0.1, -0.5, 0.5, 0.5)],
+        objective="fuel_burn",
+        constraints=[
+            OutputConstraint("pitch_moment_coefficient", "=", 0.0, 0.1),
+            OutputConstraint("lift_trim_residual", "=", 0.0, 1.0),
+            OutputConstraint("static_margin_min", ">", 0.05, 0.05),
+            OutputConstraint("elevator_deflection_max", "<", 0.05, 0.05),
+            OutputConstraint("takeoff_mass", "<", 79000.0, 79000.0),
+        ],
+    )
+
+
+def test_design_variable_validates_bounds_scale_and_category():
+    with pytest.raises(ValueError, match="outside bounds"):
+        DesignVariable("bad", "geometry", 2.0, 0.0, 1.0, 1.0)
+    with pytest.raises(ValueError, match="scale must be positive"):
+        DesignVariable("bad", "cg", 0.0, -1.0, 1.0, 0.0)
+    with pytest.raises(ValueError, match="category"):
+        DesignVariable("bad", "other", 0.0, -1.0, 1.0, 1.0)
+
+
+def test_joint_problem_partitions_unified_design_categories():
+    evaluator = FakeMissionEvaluator()
+    problem = JointDesignProblem(
+        evaluator,
+        [
+            DesignVariable("span_scale", "geometry", 1.0, 0.9, 1.1, 1.0),
+            DesignVariable("payload", "weight", 15000.0, 10000.0, 20000.0, 15000.0),
+            DesignVariable("cg_x", "cg", 21.0, 18.0, 24.0, 21.0),
+            DesignVariable("elevator", "control", 0.0, -0.4, 0.4, 0.4),
+            DesignVariable("cruise_altitude", "mission", 10668.0, 9000.0, 12000.0, 10000.0),
+        ],
+        objective="fuel_burn",
+    )
+    assert problem.category_indices["geometry"] == (0,)
+    assert problem.category_indices["weight"] == (1,)
+    assert problem.category_indices["cg"] == (2,)
+    assert problem.category_indices["control"] == (3,)
+    assert problem.category_indices["mission"] == (4,)
+
+
+def test_joint_problem_caches_complete_mission_evaluations():
+    evaluator = FakeMissionEvaluator()
+    problem = make_problem(evaluator)
+    first = problem.evaluate([0.2])
+    second = problem.evaluate([0.2])
+    assert first is second
+    assert evaluator.calls == 1
+    assert first.design["elevator_command"] == pytest.approx(0.2)
+
+
+def test_joint_problem_uses_physical_constraint_senses_and_scales():
+    problem = make_problem()
+    evaluation = problem.evaluate([0.35])
+    residuals = problem.constraint_residuals(evaluation)
+    assert residuals["pitch_moment_coefficient"] == pytest.approx(0.0)
+    assert residuals["static_margin_min"] == pytest.approx(0.6)
+    assert residuals["elevator_deflection_max"] == pytest.approx(0.3)
+    assert residuals["takeoff_mass"] == pytest.approx(9000.0 / 79000.0)
+    assert problem.is_feasible(evaluation)
+
+
+def test_joint_problem_reports_mission_nonconvergence_as_infeasible():
+    problem = make_problem(FakeMissionEvaluator(converged=False))
+    evaluation = problem.evaluate([0.35])
+    assert not problem.is_feasible(evaluation)
+
+
+def test_joint_problem_rejects_missing_required_mission_metrics():
+    class IncompleteEvaluator:
+        def evaluate(self, vector):
+            return SimpleNamespace(metrics={"fuel_burn": 1.0}, converged=True)
+
+    problem = JointDesignProblem(
+        IncompleteEvaluator(),
+        [DesignVariable("x", "geometry", 0.0, -1.0, 1.0, 1.0)],
+        constraints=[OutputConstraint("pitch_moment_coefficient", "=", 0.0)],
+    )
+    with pytest.raises(KeyError, match="omitted required outputs"):
+        problem.evaluate([0.0])
+
+
+def test_joint_problem_optimizer_closes_pitch_moment_constraint():
+    scipy = pytest.importorskip("scipy")
+    del scipy
+    problem = make_problem()
+    result = problem.optimize(max_iterations=40, tolerance=1.0e-8)
+    assert result.success
+    assert result.design["elevator_command"] == pytest.approx(0.35, abs=2.0e-4)
+    assert abs(result.constraint_residuals["pitch_moment_coefficient"]) < 2.0e-3
+
+
+def test_control_surface_deflection_updates_exact_physical_surface():
+    surface = SimpleNamespace(tag="elevator", deflection=0.0)
+    wing = SimpleNamespace(tag="horizontal_stabilizer", control_surfaces=[surface])
+    vehicle = SimpleNamespace(wings=[wing])
+    set_control_surface_deflection(
+        vehicle,
+        wing_tag="horizontal_stabilizer",
+        surface_tag="elevator",
+        deflection_radians=np.deg2rad(5.0),
+    )
+    assert surface.deflection == pytest.approx(np.deg2rad(5.0))
+    with pytest.raises(ValueError, match="found 0"):
+        set_control_surface_deflection(
+            vehicle,
+            wing_tag="main_wing",
+            surface_tag="elevator",
+            deflection_radians=0.0,
+        )
+
+
+def _fake_cruise_result():
+    segment = SimpleNamespace(
+        conditions=SimpleNamespace(
+            weights=SimpleNamespace(
+                vehicle=SimpleNamespace(
+                    mass=np.asarray([[70000.0], [69990.0], [69980.0]]),
+                    global_center_of_gravity=np.asarray([
+                        [20.0, 0.0, 0.0],
+                        [20.1, 0.0, 0.0],
+                        [20.2, 0.0, 0.0],
+                    ]),
+                )
+            ),
+            static_stability=SimpleNamespace(
+                static_margin=np.asarray([[0.08], [0.075], [0.07]]),
+                neutral_point=np.asarray([[22.0], [22.0], [22.0]]),
+                coefficients=SimpleNamespace(M=np.asarray([[0.01], [0.02], [0.03]])),
+            ),
+            control_surfaces=SimpleNamespace(
+                elevator=SimpleNamespace(deflection=np.asarray([[0.05], [0.05], [0.05]]))
+            ),
+            frames=SimpleNamespace(
+                inertial=SimpleNamespace(aircraft_range=np.asarray([[0.0], [500000.0], [1000000.0]]))
+            ),
+        ),
+        state=SimpleNamespace(
+            residuals=SimpleNamespace(
+                mission=SimpleNamespace(
+                    force_x=np.asarray([[1.0e-8], [-1.0e-8], [0.0]]),
+                    force_z=np.asarray([[2.0e-8], [0.0], [-2.0e-8]]),
+                )
+            )
+        ),
+    )
+    return SimpleNamespace(segments={"cruise": segment})
+
+
+def test_cruise_metrics_expose_trim_control_mass_cg_and_stability():
+    vehicle = SimpleNamespace(
+        mass_properties=SimpleNamespace(
+            payload=15000.0,
+            operating_empty=40000.0,
+            max_takeoff=79000.0,
+            max_payload=21000.0,
+            max_fuel=26000.0,
+            fuel=13000.0,
+        )
+    )
+    metrics = extract_cruise_mission_metrics(_fake_cruise_result(), vehicle)
+    assert metrics["fuel_burn"] == pytest.approx(20.0)
+    assert metrics["pitch_moment_coefficient"] == pytest.approx(0.02)
+    assert metrics["static_margin_min"] == pytest.approx(0.07)
+    assert metrics["elevator_deflection_max"] == pytest.approx(0.05)
+    assert metrics["cg_x_drift"] == pytest.approx(0.2)
+    assert metrics["fuel_margin"] == pytest.approx((13000.0 - 20.0) / 26000.0)
+
+
+def test_cruise_mission_convergence_checks_force_residuals():
+    assert cruise_mission_converged(_fake_cruise_result(), residual_tolerance=1.0e-6)
+    result = _fake_cruise_result()
+    result.segments["cruise"].state.residuals.mission.force_z[1, 0] = 1.0
+    assert not cruise_mission_converged(result, residual_tolerance=1.0e-6)
+
+
+@pytest.mark.parametrize("fraction", [0.0, 1.0, -0.1, 1.1, np.nan])
+def test_transition_vehicle_requires_an_interior_layout_fraction(fraction):
+    with pytest.raises(ValueError, match="fraction"):
+        build_planform_transition_vehicle(None, None, fraction=fraction)

@@ -12,6 +12,12 @@ on:
       - "cross_layout_morphing/reference_cases/**"
       - "cross_layout_morphing/trim.py"
       - "cross_layout_morphing/optimization.py"
+      - "cross_layout_morphing/mission.py"
+      - "cross_layout_morphing/joint_optimization.py"
+      - "cross_layout_morphing/rcaide_mission.py"
+      - "tests/test_joint_mission_optimization.py"
+      - "scripts/validate_layout_mission_cases.py"
+      - "scripts/optimize_joint_mission_case.py"
       - "tests/test_native_vlm_trim.py"
       - "tests/test_trim.py"
       - "scripts/validate_*"
@@ -132,6 +138,13 @@ jobs:
           set -o pipefail
           python scripts/validate_737_bwb_stability_referenced_trim.py \
             | tee validation-results/737-bwb-stability-referenced-trim.json
+
+      - name: Evaluate native RCAIDE cruise missions for 737, transition and BWB
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_layout_mission_cases.py \
+            | tee validation-results/layout-mission-cases.json
 
       - name: Validate deflected 737 horizontal-tail elevator geometry
         shell: bash

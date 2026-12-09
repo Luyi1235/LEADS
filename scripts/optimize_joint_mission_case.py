@@ -1,0 +1,214 @@
+#!/usr/bin/env python
+"""Joint range optimization of a native RCAIDE layout mission.
+
+The design vector spans geometry, payload/weight, prescribed CG, elevator
+command and mission conditions. The objective is maximum cruise distance;
+RCAIDE force equilibrium is solved inside each mission, while lift residual,
+pitching moment, static margin, elevator travel, MTOW, payload and fuel reserve
+are imposed as simultaneous constraints.
+
+The initial CG variable is a prescribed CG schedule coordinate. Replace the
+vehicle-builder CG assignment with a component-level payload/fuel mass-balance
+callback before treating an optimized CG as a physically packaged aircraft.
+"""
+from __future__ import annotations
+
+import argparse
+import importlib
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+
+ROOT = Path(__file__).resolve().parents[1]
+UPSTREAM = ROOT / "upstream" / "RCAIDE_LEADS"
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(UPSTREAM))
+
+from cross_layout_morphing.joint_optimization import (
+    DesignVariable,
+    JointDesignProblem,
+    OutputConstraint,
+)
+from cross_layout_morphing.mission import RCAIDEMissionEvaluator
+from cross_layout_morphing.rcaide_mission import (
+    build_trim_constrained_cruise_mission,
+    build_vehicle_analyses,
+    cruise_mission_converged,
+    extract_cruise_mission_metrics,
+    set_control_surface_deflection,
+)
+from cross_layout_morphing.reference_cases.mission_transition import (
+    build_planform_transition_vehicle,
+)
+
+
+def _factories():
+    module_737 = importlib.import_module("VnV.Vehicles.Boeing_737")
+    module_bwb = importlib.import_module("VnV.Vehicles.BWB")
+
+    def make_737():
+        return module_737.vehicle_setup()
+
+    def make_bwb():
+        return module_bwb.vehicle_setup()
+
+    def make_transition():
+        return build_planform_transition_vehicle(
+            make_737(), make_bwb(), fraction=0.5
+        )
+
+    return {
+        "737": (make_737, "transport", 21.0),
+        "transition": (make_transition, "transport", 24.0),
+        "bwb": (make_bwb, "bwb", 27.0),
+    }
+
+
+def _design_variables(cg_initial: float):
+    return [
+        DesignVariable("wing_span_scale", "geometry", 1.0, 0.95, 1.05, 1.0),
+        DesignVariable("wing_root_chord_scale", "geometry", 1.0, 0.95, 1.05, 1.0),
+        DesignVariable("payload_mass_kg", "weight", 16000.0, 15500.0, 18000.0, 16000.0),
+        DesignVariable("cg_x_m", "cg", cg_initial, cg_initial - 1.0, cg_initial + 1.0, cg_initial),
+        DesignVariable("elevator_deflection_rad", "control", 0.0, -0.436332, 0.436332, 0.436332),
+        DesignVariable("cruise_altitude_m", "mission", 10668.0, 9000.0, 12000.0, 10000.0),
+        DesignVariable("cruise_air_speed_m_s", "mission", 230.412, 205.0, 250.0, 230.0),
+        DesignVariable("cruise_distance_m", "mission", 1852000.0, 926000.0, 4000000.0, 1852000.0),
+    ]
+
+
+def _make_problem(layout_name: str, vehicle_factory, weight_model: str, cg_initial: float):
+    variables = _design_variables(cg_initial)
+    names = [item.name for item in variables]
+    index = {name: i for i, name in enumerate(names)}
+
+    def unpack(vector):
+        return {name: float(vector[i]) for name, i in index.items()}
+
+    def vehicle_builder(vector):
+        design = unpack(vector)
+        vehicle = vehicle_factory()
+        wing = vehicle.wings["main_wing"]
+        reference_area_ratio = float(vehicle.reference_area) / float(wing.areas.reference)
+
+        wing.spans.projected = float(wing.spans.projected) * design["wing_span_scale"]
+        wing.chords.root = float(wing.chords.root) * design["wing_root_chord_scale"]
+        from RCAIDE.Library.Methods.Geometry.Planform.wing_planform import wing_planform
+        wing_planform(wing)
+        vehicle.reference_area = reference_area_ratio * float(wing.areas.reference)
+
+        vehicle.mass_properties.payload = design["payload_mass_kg"]
+        vehicle.mass_properties.fuel = 0.0
+        vehicle.mass_properties.center_of_gravity = [[design["cg_x_m"], 0.0, 0.0]]
+        set_control_surface_deflection(
+            vehicle,
+            surface_tag="elevator",
+            deflection_radians=design["elevator_deflection_rad"],
+        )
+        return vehicle
+
+    def analyses_builder(vehicle, vector):
+        design = unpack(vector)
+        temperature = max(216.65, 288.15 - 0.0065 * design["cruise_altitude_m"])
+        speed_of_sound = np.sqrt(1.4 * 287.05287 * temperature)
+        mach = design["cruise_air_speed_m_s"] / speed_of_sound
+        return build_vehicle_analyses(
+            vehicle,
+            layout=weight_model,
+            mach=float(mach),
+            spanwise_panels=12,
+            chordwise_panels=4,
+            compute_center_of_gravity=False,
+        )
+
+    def mission_builder(vehicle, analyses, vector):
+        design = unpack(vector)
+        return build_trim_constrained_cruise_mission(
+            vehicle,
+            analyses,
+            altitude=design["cruise_altitude_m"],
+            air_speed=design["cruise_air_speed_m_s"],
+            distance=design["cruise_distance_m"],
+            solver_tolerance=1.0e-8,
+            number_of_control_points=3,
+            mission_tag=f"{layout_name}_joint_design_mission",
+        )
+
+    evaluator = RCAIDEMissionEvaluator(
+        vehicle_builder=vehicle_builder,
+        analyses_builder=analyses_builder,
+        mission_builder=mission_builder,
+        metrics_extractor=extract_cruise_mission_metrics,
+        convergence_checker=lambda result: cruise_mission_converged(
+            result, residual_tolerance=1.0e-5
+        ),
+    )
+
+    # Read the layout-specific structural limits from an unmodified reference.
+    reference_vehicle = vehicle_factory()
+    mtow = float(reference_vehicle.mass_properties.max_takeoff)
+    max_payload = float(reference_vehicle.mass_properties.max_payload)
+
+    constraints = [
+        OutputConstraint("lift_trim_residual", "=", 0.0, 9.81),
+        OutputConstraint("pitch_moment_coefficient", "=", 0.0, 0.05),
+        OutputConstraint("static_margin_min", ">", 0.05, 0.05),
+        OutputConstraint("elevator_deflection_max", "<", np.deg2rad(25.0), np.deg2rad(25.0)),
+        OutputConstraint("takeoff_mass", "<", mtow, mtow),
+        OutputConstraint("payload_mass", "<", max_payload, max_payload),
+        OutputConstraint("fuel_margin", ">", 0.15, 0.15),
+    ]
+    return JointDesignProblem(
+        evaluator,
+        variables,
+        objective="range",
+        objective_scale=1.0e6,
+        objective_sense="maximize",
+        constraints=constraints,
+        require_mission_convergence=True,
+        mission_failure_penalty=1.0e3,
+        cache_size=512,
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--layout", choices=("737", "transition", "bwb", "all"), default="737"
+    )
+    parser.add_argument("--max-iterations", type=int, default=8)
+    parser.add_argument("--tolerance", type=float, default=1.0e-4)
+    args = parser.parse_args()
+
+    factories = _factories()
+    selected = tuple(factories) if args.layout == "all" else (args.layout,)
+    reports = {}
+    for layout in selected:
+        factory, weight_model, cg_initial = factories[layout]
+        problem = _make_problem(layout, factory, weight_model, cg_initial)
+        solution = problem.optimize(
+            max_iterations=args.max_iterations,
+            tolerance=args.tolerance,
+            display=True,
+        )
+        reports[layout] = {
+            "success": solution.success,
+            "message": solution.message,
+            "iterations": solution.iterations,
+            "design": dict(solution.design),
+            "objective_range_m": solution.objective,
+            "outputs": dict(solution.outputs),
+            "constraint_residuals": dict(solution.constraint_residuals),
+            "mission_evaluations": len(solution.history),
+        }
+
+    print(json.dumps(reports, indent=2, sort_keys=True, allow_nan=False))
+    if any(not report["success"] for report in reports.values()):
+        raise SystemExit("One or more layout joint optimizations did not converge feasibly.")
+
+
+if __name__ == "__main__":
+    main()

@@ -19,7 +19,7 @@ Develop a fixed-topology, section-based morphing representation that can:
 2. Generate continuous intermediate geometries with explicit geometric validity checks.
 3. Preserve mesh topology and array shapes during JAX-compiled evaluations.
 4. Connect the resulting geometry to RCAIDE's VLM/JAX pathway.
-5. Progressively connect geometry and aerodynamic derivatives to Mission and optimization workflows.
+5. Jointly optimize layout geometry, aerodynamic trim, weight/CG, control allocation and RCAIDE Mission performance.
 
 The first implementation deliberately does not depend on Signed Distance Functions (SDF). SDF may be evaluated later as an optional geometry or constraint tool if section-based morphing proves insufficient.
 
@@ -90,16 +90,19 @@ Implemented on feature/cross-layout-control-allocation:
 - The complete MorphOptimizationProblem -> native RCAIDE VLM scalar objective gradient also matches central finite differences at about 1.2e-6 relative error for the C1-projected morph.
 - Added endpoint sensitivity-based control allocation for the BWB elevator/flap/aileron set. Native RCAIDE VLM measurements determine an orthogonal control mix; the 737/BWB endpoint and midpoint trims converge, and the trimmed induced-drag JAX gradient matches central finite differences with 3.95e-7 absolute error.
 - Added a trim-coupled outer optimizer: flight alpha and the first elevator/elevon mode are solved implicitly at every objective evaluation, while layout fraction and additional geometry modes remain bounded design variables. Tanh parameterization enforces flight-alpha and control-mode bounds.
-- Added a host-side RCAIDE Mission evaluator that builds a fresh vehicle, analysis stack and sequential mission per candidate, then extracts validated scalar fuel/range metrics. A full-OML vehicle builder is still required before this can evaluate morphed designs.
+- Added native RCAIDE cruise-mission builders for the 737, an explicitly documented 50% planform-transition hybrid, and BWB. The standardized cruise segment solves axial/vertical force equilibrium, reports pitching-moment coefficient and static margin, and extracts fuel burn, CG, control travel, weight and range.
+- Added a unified SLSQP design layer spanning geometry, payload/weight, prescribed CG, elevator command and mission conditions. Range maximization is constrained by force trim, zero pitching moment, static margin, elevator travel, MTOW, payload and fuel reserve. Each candidate builds a fresh RCAIDE vehicle and mission.
 - Native integration scripts initialize RCAIDE wing planforms before parity checks; auxiliary CS metadata is reported separately because the pinned upstream helper uses a root-chord averaging expression that is not consumed by VLM.
 
 Still pending:
 
-- Compare the native wing-only VLM morph coefficients against independently validated 737/BWB reference solutions and extend the analysis to full-aircraft trim.
+- Extend the current standardized cruise-segment missions to full takeoff, climb, cruise, descent, landing and reserve/alternate segments; validate the mission results against independent aircraft performance references.
 - Extend the validated camber-sheet intersection screen to full-thickness OML upper/lower skins, leading/trailing-edge closures, and fuselage-body surfaces.
 - Confirm that fuselage_section_3 is the physically correct BWB centerbody boundary; its geometric C1 metrics are promising, but component semantics and reference-aircraft design intent still need engineering review.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
+- The 50% transition mission vehicle is a screening hybrid retaining the 737 fuselage, engines and vertical tail while expanding the main-wing planform and reducing horizontal-tail area; it is not a structurally validated BWB OML.
+- The initial joint optimizer treats CG as a prescribed design coordinate while weight analysis remains active. A component-level payload/fuel mass-distribution update is still required to make CG a physically realized design variable.
 - Full-vehicle native VLM JAX gradients now pass central finite-difference checks for both 737 and BWB, including tails and the 737 simplified fuselage lifting plane. Relative coefficient-gradient errors are 1e-9 to 1e-11; the combined objective errors are 3.34e-8 (737) and 2.78e-9 (BWB).
-- Implement and validate a physical full-OML vehicle builder (planform/sections, mass properties, propulsion and controls) for the Mission evaluator; then connect RCAIDE fuel-burn/range outputs to a mission-level optimizer.
+- Replace the 50% screening hybrid with a physically validated full-OML transition vehicle that preserves component mass, propulsion, fuel-tank and control-system topology.
 - Extend the central-fin-to-twin-fin split/merge mapping to the horizontal-tail/centerbody transition, then validate topology-weighted VLM and surface-interaction constraints throughout the morph.
-- Extend the optimization design space to physical planform/section parameters and integrate validated whole-aircraft aerodynamics, trim, and Mission analysis.
+- Replace the current span/root-chord scale variables with full cross-layout section and component-topology variables; connect the validated JAX implicit-trim sensitivities to RCAIDE's mission-derivative optimization route.

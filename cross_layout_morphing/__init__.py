@@ -66,6 +66,21 @@ from .optimization import (
     MorphOptimizationProblem,
     MorphOptimizationResult,
 )
+from .mission import MissionEvaluation, RCAIDEMissionEvaluator
+from .joint_optimization import (
+    DesignVariable,
+    OutputConstraint,
+    JointDesignEvaluation,
+    JointDesignResult,
+    JointDesignProblem,
+)
+from .rcaide_mission import (
+    build_vehicle_analyses,
+    set_control_surface_deflection,
+    build_trim_constrained_cruise_mission,
+    extract_cruise_mission_metrics,
+    cruise_mission_converged,
+)
 from .trim import (
     NativeVLMTrimEvaluation,
     NativeVLMTrimProblem,
@@ -103,6 +118,16 @@ __all__ = [
     "MorphOptimizationResult",
     "MissionEvaluation",
     "RCAIDEMissionEvaluator",
+    "DesignVariable",
+    "OutputConstraint",
+    "JointDesignEvaluation",
+    "JointDesignResult",
+    "JointDesignProblem",
+    "build_vehicle_analyses",
+    "set_control_surface_deflection",
+    "build_trim_constrained_cruise_mission",
+    "extract_cruise_mission_metrics",
+    "cruise_mission_converged",
     "TrimResult",
     "NativeVLMTrimEvaluation",
     "NativeVLMTrimProblem",

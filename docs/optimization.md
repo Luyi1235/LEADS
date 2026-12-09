@@ -91,3 +91,28 @@ consistent full planform/section geometry, mass properties, propulsion
 networks and control metadata for each design. Until that builder exists,
 Mission evaluation is an explicit validation boundary, not a gradient path.
 See docs/trim_coupled_optimization.md for a factory example and limitations.
+
+
+## Unified RCAIDE mission optimization
+
+JointDesignProblem provides a single design vector partitioned into geometry,
+weight, CG, control and mission variables. It calls a complete mission
+evaluator once per candidate and applies SLSQP constraints to the returned
+mission metrics. Use it to optimize range or fuel burn while imposing lift
+equilibrium, pitching-moment trim, static margin, control travel, MTOW,
+payload and remaining-fuel limits.
+
+The native cruise builder closes force_x and force_z through throttle and
+pitch angle. Elevator deflection is an outer design variable; the signed
+pitching-moment coefficient is constrained to zero. Thus the control command
+and pitch trim are solved together in the outer optimization rather than
+being checked only after a geometry optimization.
+
+The first joint optimizer uses finite differences around RCAIDE mission
+evaluations. The current CG variable is prescribed and is not yet derived from
+a movable payload/fuel mass distribution. The baseline 737 and BWB missions
+compute CG from RCAIDE component mass properties. The 50% transition model is
+a documented screening hybrid, not a validated full BWB geometry.
+
+See docs/mission_evaluation.md for mission output definitions, reference-case
+construction, assumptions and execution commands.

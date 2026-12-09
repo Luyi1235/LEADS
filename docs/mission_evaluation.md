@@ -1,75 +1,88 @@
-# RCAIDE Mission candidate evaluation
+# RCAIDE mission and trim integration
 
-## Purpose and scope
+## Scope
 
-RCAIDE's Sequential_Segments mission is a host-side analysis that couples
-segment state, aerodynamics, propulsion, weights and energy. This project now
-provides RCAIDEMissionEvaluator to run one fresh sequential mission for each
-candidate and extract finite scalar metrics.
+The first native mission bridge uses RCAIDE Sequential_Segments with a
+standardized constant-speed, constant-altitude cruise segment. The pinned
+RCAIDE mission framework provides the force-equilibrium solver, VLM
+aerodynamics, energy/fuel integration, weight propagation and static
+stability outputs.
 
-The evaluator is deliberately factory-based. The current cross-layout geometry
-is a sectioned VLM camber-sheet representation, not a full-thickness outer
-mold line. It is therefore not safe to assign its points directly to a native
-RCAIDE vehicle and infer a valid fuel-burn or range result.
+The segment solves axial and vertical force equilibrium using throttle and
+pitch angle. Elevator deflection is a physical vehicle control-surface value
+supplied by the outer design vector. Pitching moment is intentionally not an
+inner mission residual: the signed VLM coefficient CM is returned as an
+equality constraint. This partitions the problem so that the optimizer, rather
+than a separate validation script, chooses the elevator command that closes
+pitch trim.
 
-## Factory contract
+## Mission outputs
 
-- vehicle_builder(design) creates a fresh native RCAIDE vehicle for the design.
-- analyses_builder(vehicle, design) creates the native vehicle analysis stack.
-- mission_builder(vehicle, analyses, design) creates one
-  RCAIDE.Framework.Mission.Sequential_Segments mission with segment analyses
-  attached.
-- metrics_extractor(mission_result, vehicle, design) returns a non-empty
-  mapping of finite scalar metrics.
-- convergence_checker(mission_result) is optional and returns a boolean.
+extract_cruise_mission_metrics returns scalar outputs for:
 
-The evaluator calls mission.evaluate() and uses the returned object (or the
-mutated mission if evaluate returns None). It does not reuse the vehicle,
-analysis or mission object across candidates. evaluate_many processes
-candidates sequentially to avoid accidental shared mutable RCAIDE state.
+- fuel burn, initial/landing mass, payload, operating-empty mass and MTOW;
+- initial/final/mean CG and CG drift;
+- neutral point and minimum static margin;
+- signed/absolute pitching-moment coefficient;
+- vertical and axial force-equilibrium residuals;
+- elevator deflection and maximum absolute elevator travel;
+- range and, when the vehicle exposes initial/max fuel, remaining-fuel margin.
 
-## Example using RCAIDE's standard mission outputs
+cruise_mission_converged checks the mission force residuals. Pitching-moment
+closure and static margin are separate optimization constraints.
 
-The pinned RCAIDE fuel-burn optimization tutorial extracts mission outputs
-from segment results. A project-specific builder can use the same pattern:
+## Reference layout cases
 
-    def extract_metrics(mission_result, vehicle, design):
-        segments = mission_result.segments
-        vehicle = segments.takeoff_ground_run.analyses.vehicle
-        fuel_burn = (
-            segments.takeoff_ground_run.conditions.weights.vehicle.mass[0, 0]
-            - segments.landing_roll.conditions.weights.vehicle.mass[-1, 0]
-        )
-        max_fuel = vehicle.mass_properties.max_fuel
-        return {
-            "fuel_burn": fuel_burn,
-            "fuel_margin": (max_fuel - fuel_burn) / max_fuel,
-            "range": (
-                segments.landing_roll.conditions.frames.inertial.aircraft_range[-1, 0]
-            ),
-        }
+scripts/validate_layout_mission_cases.py evaluates the pinned 737 and BWB
+reference vehicles plus a 50% transition screening hybrid under one common
+cruise condition and payload. The transition hybrid is a complete native
+RCAIDE Vehicle, but not a full BWB OML: it retains the 737 fuselage, engines,
+landing gear, vertical tail and control topology, interpolates main-wing
+planform/reference area toward the BWB data, and reduces horizontal-tail area.
+It is useful for intermediate mission/weight/stability screening only.
 
-    evaluator = RCAIDEMissionEvaluator(
-        vehicle_builder=build_native_vehicle_for_design,
-        analyses_builder=build_vehicle_analyses,
-        mission_builder=build_sequential_mission,
-        metrics_extractor=extract_metrics,
-    )
-    candidate_metrics = evaluator.evaluate(trimmed_candidate.design)
+The baseline case runner computes CG through RCAIDE's component mass-property
+analysis. The joint optimizer currently exposes a prescribed CG design
+coordinate so that static-margin feasibility can be optimized. Before using
+that coordinate as a physical aircraft design, replace the direct CG assignment
+with a component-level payload/fuel distribution update and keep the RCAIDE
+center-of-gravity analysis enabled.
 
-The builder functions are project-specific and must update the complete
-vehicle, not just the VLM lattice.
+## Unified design vector and constraints
 
-## Differentiability boundary
+JointDesignProblem accepts one ordered vector with categories:
 
-This evaluator is intentionally not JAX differentiable. It is suitable for
-candidate validation, model comparison and a derivative-free mission outer
-loop. RCAIDE also has a native Design_Problem/solve_design_problem route that
-can differentiate mission outputs for supported vehicle design variables.
-Using that route for cross-layout optimization requires a differentiable
-full-vehicle geometry update and consistent mass/propulsion/control updates;
-those are not yet supplied by the current camber-sheet morph model.
+    geometry: wing span/root-chord and section/planform parameters
+    weight:   payload and structural/operating mass parameters
+    cg:       CG or mass-distribution parameters
+    control:  elevator/elevon/rudder commands or allocation parameters
+    mission:  altitude, speed, range, reserve and mission-profile parameters
 
-Mission fuel burn, range and reserve constraints must not be inferred from
-the current subsonic VLM induced-drag objective. Keep the two analyses
-separate until the full-vehicle bridge has been validated.
+The objective and all constraints are read from one mission evaluation. The
+included range-maximization example imposes:
+
+    lift_trim_residual = 0
+    pitch_moment_coefficient = 0
+    static_margin_min >= 0.05
+    elevator_deflection_max <= physical travel limit
+    takeoff_mass <= MTOW
+    payload_mass <= maximum payload
+    fuel_margin >= 0.15
+    mission force residuals converged
+
+The optimizer uses bounded SLSQP with finite differences around fresh native
+RCAIDE missions. This is a correctness-first host-side baseline, not yet a
+differentiable mission optimizer. The existing JAX implicit VLM trim path
+remains the gradient-based aerodynamic layer; the next integration step is to
+propagate a consistent full-vehicle geometry/mass/control update into the
+RCAIDE mission derivative machinery.
+
+## Running
+
+    python scripts/validate_layout_mission_cases.py
+    python scripts/optimize_joint_mission_case.py --layout 737 --max-iterations 8
+    python scripts/optimize_joint_mission_case.py --layout transition --max-iterations 8
+    python scripts/optimize_joint_mission_case.py --layout bwb --max-iterations 8
+
+The cruise case is a single segment, not yet a full payload-range mission.
+Do not interpret its fuel burn as a complete dispatch fuel requirement.

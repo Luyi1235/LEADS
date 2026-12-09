@@ -19,6 +19,7 @@ from .whole_vehicle_transition import (
     WholeVehicleTransition, align_737_bwb_whole_vehicle,
     build_737_bwb_whole_vehicle_transition,
 )
+from .mission_transition import build_planform_transition_vehicle
 
 __all__ = [
     "ControlSurfaceMorphBasis",
@@ -27,6 +28,7 @@ __all__ = [
     "WholeVehicleTransition",
     "align_737_bwb_whole_vehicle",
     "build_737_bwb_whole_vehicle_transition",
+    "build_planform_transition_vehicle",
     "BwbCutoffCandidate",
     "ReferencePairMetadata",
     "build_737_bwb_reference_pair",

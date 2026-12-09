@@ -1,0 +1,145 @@
+#!/usr/bin/env python
+"""Run one standardized native RCAIDE cruise mission for the 737, transition and BWB.
+
+The cruise segment solves throttle and pitch angle for force equilibrium.
+Elevator deflection is held at its reference value and the pitching-moment
+coefficient/static margin are reported as optimization-ready outputs. The
+joint optimizer later promotes pitching moment, static margin, control limits,
+weight, CG and fuel reserve to explicit constraints.
+"""
+from __future__ import annotations
+
+import importlib
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+
+ROOT = Path(__file__).resolve().parents[1]
+UPSTREAM = ROOT / "upstream" / "RCAIDE_LEADS"
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(UPSTREAM))
+
+from cross_layout_morphing.mission import RCAIDEMissionEvaluator
+from cross_layout_morphing.rcaide_mission import (
+    build_trim_constrained_cruise_mission,
+    build_vehicle_analyses,
+    cruise_mission_converged,
+    extract_cruise_mission_metrics,
+)
+from cross_layout_morphing.reference_cases.mission_transition import (
+    build_planform_transition_vehicle,
+)
+
+
+ALTITUDE_M = 10_668.0
+AIR_SPEED_M_S = 230.412
+DISTANCE_M = 1_852_000.0
+COMMON_PAYLOAD_KG = 16_000.0
+CRUISE_MACH = 0.78
+
+
+def _reference_vehicle_factories():
+    vehicle_737_module = importlib.import_module("VnV.Vehicles.Boeing_737")
+    vehicle_bwb_module = importlib.import_module("VnV.Vehicles.BWB")
+
+    def vehicle_737():
+        vehicle = vehicle_737_module.vehicle_setup()
+        vehicle.mass_properties.payload = COMMON_PAYLOAD_KG
+        vehicle.mass_properties.fuel = 0.0
+        return vehicle
+
+    def vehicle_bwb():
+        vehicle = vehicle_bwb_module.vehicle_setup()
+        vehicle.mass_properties.payload = COMMON_PAYLOAD_KG
+        vehicle.mass_properties.fuel = 0.0
+        return vehicle
+
+    def transition():
+        return build_planform_transition_vehicle(
+            vehicle_737(), vehicle_bwb(), fraction=0.5
+        )
+
+    return vehicle_737, transition, vehicle_bwb
+
+
+def _make_evaluator(vehicle_factory, *, layout: str):
+    def vehicle_builder(design):
+        del design
+        return vehicle_factory()
+
+    def analyses_builder(vehicle, design):
+        del design
+        return build_vehicle_analyses(
+            vehicle,
+            layout=layout,
+            mach=CRUISE_MACH,
+            spanwise_panels=12,
+            chordwise_panels=4,
+            compute_center_of_gravity=True,
+        )
+
+    def mission_builder(vehicle, analyses, design):
+        altitude, air_speed, distance = np.asarray(design, dtype=float)
+        return build_trim_constrained_cruise_mission(
+            vehicle,
+            analyses,
+            altitude=float(altitude),
+            air_speed=float(air_speed),
+            distance=float(distance),
+            solver_tolerance=1.0e-8,
+            number_of_control_points=3,
+            mission_tag=f"{layout}_standardized_cruise",
+        )
+
+    return RCAIDEMissionEvaluator(
+        vehicle_builder=vehicle_builder,
+        analyses_builder=analyses_builder,
+        mission_builder=mission_builder,
+        metrics_extractor=extract_cruise_mission_metrics,
+        convergence_checker=lambda result: cruise_mission_converged(
+            result, residual_tolerance=1.0e-5
+        ),
+    )
+
+
+def main():
+    factories = _reference_vehicle_factories()
+    mission_design = np.asarray(
+        [ALTITUDE_M, AIR_SPEED_M_S, DISTANCE_M], dtype=float
+    )
+    cases = (
+        ("737", factories[0], "transport"),
+        ("transition_50pct", factories[1], "transport"),
+        ("BWB", factories[2], "bwb"),
+    )
+
+    reports = {}
+    for name, factory, layout in cases:
+        evaluator = _make_evaluator(factory, layout=layout)
+        evaluation = evaluator.evaluate(mission_design)
+        if evaluation.converged is not True:
+            raise RuntimeError(
+                f"{name} RCAIDE cruise mission did not converge; "
+                f"force residuals or mission solver require investigation."
+            )
+        reports[name] = {
+            "mission_converged": evaluation.converged,
+            "mission_definition": {
+                "altitude_m": ALTITUDE_M,
+                "true_airspeed_m_s": AIR_SPEED_M_S,
+                "distance_m": DISTANCE_M,
+                "payload_kg": COMMON_PAYLOAD_KG,
+                "mach_reference": CRUISE_MACH,
+            },
+            "metrics": dict(evaluation.metrics),
+        }
+
+    print(json.dumps(reports, indent=2, sort_keys=True, allow_nan=False))
+    return reports
+
+
+if __name__ == "__main__":
+    main()
