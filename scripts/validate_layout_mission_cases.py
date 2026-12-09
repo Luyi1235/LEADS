@@ -24,10 +24,10 @@ sys.path.insert(0, str(UPSTREAM))
 
 from cross_layout_morphing.mission import RCAIDEMissionEvaluator
 from cross_layout_morphing.rcaide_mission import (
-    build_trim_constrained_cruise_mission,
+    build_standard_climb_cruise_descent_mission,
     build_vehicle_analyses,
-    cruise_mission_converged,
-    extract_cruise_mission_metrics,
+    sequential_mission_converged,
+    extract_sequential_mission_metrics,
 )
 from cross_layout_morphing.reference_cases.mission_transition import (
     build_planform_transition_vehicle,
@@ -65,7 +65,13 @@ def _reference_vehicle_factories():
     return vehicle_737, transition, vehicle_bwb
 
 
-def _make_evaluator(vehicle_factory, *, layout: str):
+def _make_evaluator(
+    vehicle_factory,
+    *,
+    layout: str,
+    case_name: str,
+    update_max_fuel_capacity: bool,
+):
     def vehicle_builder(design):
         del design
         return vehicle_factory()
@@ -79,27 +85,28 @@ def _make_evaluator(vehicle_factory, *, layout: str):
             spanwise_panels=12,
             chordwise_panels=4,
             compute_center_of_gravity=True,
+            update_max_fuel_capacity=update_max_fuel_capacity,
         )
 
     def mission_builder(vehicle, analyses, design):
         altitude, air_speed, distance = np.asarray(design, dtype=float)
-        return build_trim_constrained_cruise_mission(
+        return build_standard_climb_cruise_descent_mission(
             vehicle,
             analyses,
             altitude=float(altitude),
             air_speed=float(air_speed),
-            distance=float(distance),
+            cruise_distance=float(distance),
             solver_tolerance=1.0e-6,
             number_of_control_points=5,
-            mission_tag=f"{layout}_standardized_cruise",
+            mission_tag=f"{case_name}_standardized_climb_cruise_descent",
         )
 
     return RCAIDEMissionEvaluator(
         vehicle_builder=vehicle_builder,
         analyses_builder=analyses_builder,
         mission_builder=mission_builder,
-        metrics_extractor=extract_cruise_mission_metrics,
-        convergence_checker=lambda result: cruise_mission_converged(
+        metrics_extractor=extract_sequential_mission_metrics,
+        convergence_checker=lambda result: sequential_mission_converged(
             result, residual_tolerance=1.0e-5
         ),
     )
@@ -111,18 +118,23 @@ def main():
         [ALTITUDE_M, AIR_SPEED_M_S, DISTANCE_M], dtype=float
     )
     cases = (
-        ("737", factories[0], "transport"),
-        ("transition_50pct", factories[1], "transport"),
-        ("BWB", factories[2], "bwb"),
+        ("737", factories[0], "transport", True),
+        ("transition_50pct", factories[1], "transport", False),
+        ("BWB", factories[2], "bwb", True),
     )
 
     reports = {}
-    for name, factory, layout in cases:
-        evaluator = _make_evaluator(factory, layout=layout)
+    for name, factory, layout, update_max_fuel_capacity in cases:
+        evaluator = _make_evaluator(
+            factory,
+            layout=layout,
+            case_name=name,
+            update_max_fuel_capacity=update_max_fuel_capacity,
+        )
         evaluation = evaluator.evaluate(mission_design)
         if evaluation.converged is not True:
             raise RuntimeError(
-                f"{name} RCAIDE cruise mission did not converge; "
+                f"{name} RCAIDE climb/cruise/descent mission did not converge; "
                 f"force residuals or mission solver require investigation."
             )
         reports[name] = {
@@ -130,7 +142,10 @@ def main():
             "mission_definition": {
                 "altitude_m": ALTITUDE_M,
                 "true_airspeed_m_s": AIR_SPEED_M_S,
-                "distance_m": DISTANCE_M,
+                "cruise_distance_m": DISTANCE_M,
+                "profile_segments": ["climb", "cruise", "descent"],
+                "climb_rate_m_s": 6.0,
+                "descent_rate_m_s": 5.0,
                 "payload_kg": COMMON_PAYLOAD_KG,
                 "mach_reference": CRUISE_MACH,
             },

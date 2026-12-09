@@ -27,10 +27,12 @@ def build_planform_transition_vehicle(
 
     The transition is restricted to 0 < fraction < 1. Main-wing span, root
     chord, sweep and thickness ratio are interpolated; the 737's segmented
-    chord distribution and control topology are retained. Horizontal-tail
-    planform area scales approximately with (1 - fraction). Fuselage width,
-    reference area and principal mass limits are interpolated where both
-    endpoints provide the corresponding values.
+    chord distribution, fuselage, propulsion and fuel-tank topology are
+    retained. Horizontal-tail planform area scales approximately with
+    (1 - fraction). Reference area and principal mass limits are interpolated
+    where both endpoints provide the corresponding values. Mission analyses
+    should preserve the 737 tank capacity instead of extrapolating tank volume
+    from the expanded screening wing.
     """
     value = float(fraction)
     tail_floor = float(minimum_tail_area_fraction)

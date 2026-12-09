@@ -77,6 +77,7 @@ from .joint_optimization import (
 from .rcaide_mission import (
     build_vehicle_analyses,
     set_control_surface_deflection,
+    shift_payload_loading_stations,
     build_trim_constrained_cruise_mission,
     build_standard_climb_cruise_descent_mission,
     extract_cruise_mission_metrics,
@@ -128,6 +129,7 @@ __all__ = [
     "JointDesignProblem",
     "build_vehicle_analyses",
     "set_control_surface_deflection",
+    "shift_payload_loading_stations",
     "build_trim_constrained_cruise_mission",
     "build_standard_climb_cruise_descent_mission",
     "extract_cruise_mission_metrics",

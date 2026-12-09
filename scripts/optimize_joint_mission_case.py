@@ -1,15 +1,16 @@
 #!/usr/bin/env python
 """Joint range optimization of a native RCAIDE layout mission.
 
-The design vector spans geometry, payload/weight, prescribed CG, elevator
-command and mission conditions. The objective is maximum mission range;
+The design vector spans planform geometry, payload/weight, payload loading
+station (which drives RCAIDE component CG), elevator command and mission
+conditions. The objective is maximum mission range;
 RCAIDE force equilibrium is solved inside each mission, while lift residual,
 pitching moment, static margin, elevator travel, MTOW, payload and fuel reserve
 are imposed as simultaneous constraints.
 
-The initial CG variable is a prescribed CG schedule coordinate. Replace the
-vehicle-builder CG assignment with a component-level payload/fuel mass-balance
-callback before treating an optimized CG as a physically packaged aircraft.
+The CG variable is a payload loading-station shift. Cabin and cargo-bay
+component locations are updated before RCAIDE rebuilds the passenger layout
+and recomputes component CG; fuel CG continues to follow the tank model.
 """
 from __future__ import annotations
 
@@ -39,6 +40,7 @@ from cross_layout_morphing.rcaide_mission import (
     sequential_mission_converged,
     extract_sequential_mission_metrics,
     set_control_surface_deflection,
+    shift_payload_loading_stations,
 )
 from cross_layout_morphing.reference_cases.mission_transition import (
     build_planform_transition_vehicle,
@@ -61,27 +63,34 @@ def _factories():
         )
 
     return {
-        "737": (make_737, "transport", 21.0),
-        "transition": (make_transition, "transport", 24.0),
-        "bwb": (make_bwb, "bwb", 27.0),
+        "737": (make_737, "transport"),
+        "transition": (make_transition, "transport"),
+        "bwb": (make_bwb, "bwb"),
     }
 
 
-def _design_variables(cg_initial: float):
-    return [
+def _design_variables(layout_name: str):
+    variables = [
         DesignVariable("wing_span_scale", "geometry", 1.0, 0.95, 1.05, 1.0),
         DesignVariable("wing_root_chord_scale", "geometry", 1.0, 0.95, 1.05, 1.0),
+        DesignVariable("wing_sweep_delta_deg", "geometry", 0.0, -2.0, 2.0, 2.0),
+        DesignVariable("wing_twist_delta_deg", "geometry", 0.0, -1.0, 1.0, 1.0),
         DesignVariable("payload_mass_kg", "weight", 16000.0, 15500.0, 18000.0, 16000.0),
-        DesignVariable("cg_x_m", "cg", cg_initial, cg_initial - 1.0, cg_initial + 1.0, cg_initial),
+        DesignVariable("payload_station_shift_m", "cg", 0.0, -1.0, 1.0, 1.0),
         DesignVariable("elevator_deflection_rad", "control", 0.0, -0.436332, 0.436332, 0.436332),
         DesignVariable("cruise_altitude_m", "mission", 10668.0, 9000.0, 12000.0, 10000.0),
         DesignVariable("cruise_air_speed_m_s", "mission", 230.412, 205.0, 250.0, 230.0),
         DesignVariable("cruise_distance_m", "mission", 1852000.0, 926000.0, 4000000.0, 1852000.0),
     ]
+    if layout_name != "bwb":
+        variables.insert(
+            4,
+            DesignVariable("horizontal_tail_scale", "geometry", 1.0, 0.90, 1.10, 1.0),
+        )
+    return variables
 
-
-def _make_problem(layout_name: str, vehicle_factory, weight_model: str, cg_initial: float):
-    variables = _design_variables(cg_initial)
+def _make_problem(layout_name: str, vehicle_factory, weight_model: str):
+    variables = _design_variables(layout_name)
     names = [item.name for item in variables]
     index = {name: i for i, name in enumerate(names)}
 
@@ -96,13 +105,28 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, cg_initi
 
         wing.spans.projected = float(wing.spans.projected) * design["wing_span_scale"]
         wing.chords.root = float(wing.chords.root) * design["wing_root_chord_scale"]
+        sweep_delta = np.deg2rad(design["wing_sweep_delta_deg"])
+        twist_delta = np.deg2rad(design["wing_twist_delta_deg"])
+        wing.sweeps.quarter_chord = float(wing.sweeps.quarter_chord) + sweep_delta
+        for segment in wing.segments:
+            if segment.sweeps.quarter_chord is not None:
+                segment.sweeps.quarter_chord = float(segment.sweeps.quarter_chord) + sweep_delta
+            segment.twist = float(segment.twist) + twist_delta
+
         from RCAIDE.Library.Methods.Geometry.Planform.wing_planform import wing_planform
         wing_planform(wing)
         vehicle.reference_area = reference_area_ratio * float(wing.areas.reference)
 
+        if "horizontal_tail_scale" in design:
+            tail = vehicle.wings["horizontal_stabilizer"]
+            tail_scale = np.sqrt(design["horizontal_tail_scale"])
+            tail.spans.projected = float(tail.spans.projected) * tail_scale
+            tail.chords.root = float(tail.chords.root) * tail_scale
+            wing_planform(tail)
+
         vehicle.mass_properties.payload = design["payload_mass_kg"]
         vehicle.mass_properties.fuel = 0.0
-        vehicle.mass_properties.center_of_gravity = [[design["cg_x_m"], 0.0, 0.0]]
+        shift_payload_loading_stations(vehicle, design["payload_station_shift_m"])
         set_control_surface_deflection(
             vehicle,
             surface_tag="elevator",
@@ -121,7 +145,8 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, cg_initi
             mach=float(mach),
             spanwise_panels=12,
             chordwise_panels=4,
-            compute_center_of_gravity=False,
+            compute_center_of_gravity=True,
+            update_max_fuel_capacity=(layout_name != "transition"),
         )
 
     def mission_builder(vehicle, analyses, vector):
@@ -148,6 +173,7 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, cg_initi
             "cg_x_final": cg,
             "cg_x_mean": cg,
             "cg_x_drift": 0.0,
+            "cg_x_drift_abs": 0.0,
             "neutral_point_x": 0.0,
             "static_margin_min": -1.0,
             "pitch_moment_coefficient": 1.0,
@@ -185,6 +211,7 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, cg_initi
         OutputConstraint("lift_trim_residual", "=", 0.0, 9.81),
         OutputConstraint("pitch_moment_coefficient", "=", 0.0, 0.05),
         OutputConstraint("static_margin_min", ">", 0.05, 0.05),
+        OutputConstraint("cg_x_drift_abs", "<", 0.50, 0.50),
         OutputConstraint("elevator_deflection_max", "<", np.deg2rad(25.0), np.deg2rad(25.0)),
         OutputConstraint("takeoff_mass", "<", mtow, mtow),
         OutputConstraint("payload_mass", "<", max_payload, max_payload),
@@ -216,8 +243,8 @@ def main():
     selected = tuple(factories) if args.layout == "all" else (args.layout,)
     reports = {}
     for layout in selected:
-        factory, weight_model, cg_initial = factories[layout]
-        problem = _make_problem(layout, factory, weight_model, cg_initial)
+        factory, weight_model = factories[layout]
+        problem = _make_problem(layout, factory, weight_model)
         solution = problem.optimize(
             max_iterations=args.max_iterations,
             tolerance=args.tolerance,

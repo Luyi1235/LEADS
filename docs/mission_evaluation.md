@@ -44,11 +44,11 @@ planform/reference area toward the BWB data, and reduces horizontal-tail area.
 It is useful for intermediate mission/weight/stability screening only.
 
 The baseline case runner computes CG through RCAIDE's component mass-property
-analysis. The joint optimizer currently exposes a prescribed CG design
-coordinate so that static-margin feasibility can be optimized. Before using
-that coordinate as a physical aircraft design, replace the direct CG assignment
-with a component-level payload/fuel distribution update and keep the RCAIDE
-center-of-gravity analysis enabled.
+analysis. The joint optimizer varies a payload loading-station shift: cabin and
+cargo-bay origins are shifted and the RCAIDE passenger accommodation layout is
+rebuilt before component CG analysis. Fuel CG follows the tank mass model.
+This is a coarse loading schedule and should be replaced by explicit passenger,
+cargo and fuel loading stations for dispatch-level work.
 
 ## Unified design vector and constraints
 

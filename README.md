@@ -101,7 +101,7 @@ Still pending:
 - Confirm that fuselage_section_3 is the physically correct BWB centerbody boundary; its geometric C1 metrics are promising, but component semantics and reference-aircraft design intent still need engineering review.
 - Validate the physical trimming/constraint strategy needed to close the 737 fuselage-to-wing interface.
 - The 50% transition mission vehicle is a screening hybrid retaining the 737 fuselage, engines and vertical tail while expanding the main-wing planform and reducing horizontal-tail area; it is not a structurally validated BWB OML.
-- The initial joint optimizer treats CG as a prescribed design coordinate while weight analysis remains active. A component-level payload/fuel mass-distribution update is still required to make CG a physically realized design variable.
+- The joint optimizer now uses a payload loading-station shift that updates RCAIDE cabin/cargo component origins and rebuilds passenger-layout geometry before component CG analysis. This is a simplified loading schedule, not a full passenger-by-passenger loading model.
 - Full-vehicle native VLM JAX gradients now pass central finite-difference checks for both 737 and BWB, including tails and the 737 simplified fuselage lifting plane. Relative coefficient-gradient errors are 1e-9 to 1e-11; the combined objective errors are 3.34e-8 (737) and 2.78e-9 (BWB).
 - Replace the 50% screening hybrid with a physically validated full-OML transition vehicle that preserves component mass, propulsion, fuel-tank and control-system topology.
 - Extend the central-fin-to-twin-fin split/merge mapping to the horizontal-tail/centerbody transition, then validate topology-weighted VLM and surface-interaction constraints throughout the morph.

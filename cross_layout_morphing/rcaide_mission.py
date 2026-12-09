@@ -1,10 +1,10 @@
 """Native RCAIDE mission builders and trim/stability metric extraction.
 
-The first integrated mission model is a standardized, single-segment cruise
-mission. Throttle and pitch angle close axial/vertical force equilibrium.
-Elevator deflection is an outer design variable and the remaining pitching
-moment coefficient is exposed as an equality constraint in JointDesignProblem.
-This keeps aerodynamic trim inside the mission optimization loop.
+The mission bridge builds native sequential climb/cruise/descent segments.
+Throttle and pitch angle close axial/vertical force equilibrium in each
+segment. Elevator deflection and payload loading stations are outer design
+variables; cruise pitching moment, static margin, CG drift, weight and fuel
+reserve are exposed as constraints in JointDesignProblem.
 """
 from __future__ import annotations
 
@@ -43,6 +43,7 @@ def build_vehicle_analyses(
     spanwise_panels: int = 12,
     chordwise_panels: int = 4,
     compute_center_of_gravity: bool = True,
+    update_max_fuel_capacity: bool = True,
 ) -> Any:
     """Create native RCAIDE geometry, weights, VLM, stability, energy and atmosphere analyses."""
     if not isinstance(layout, str) or not layout.strip():
@@ -55,6 +56,8 @@ def build_vehicle_analyses(
         raise ValueError("chordwise_panels must be a positive integer.")
     if not isinstance(compute_center_of_gravity, bool):
         raise TypeError("compute_center_of_gravity must be boolean.")
+    if not isinstance(update_max_fuel_capacity, bool):
+        raise TypeError("update_max_fuel_capacity must be boolean.")
 
     try:
         import RCAIDE
@@ -67,7 +70,10 @@ def build_vehicle_analyses(
     analysis.vehicle = vehicle
 
     geometry = RCAIDE.Framework.Analyses.Geometry.Geometry()
-    geometry.settings.update_max_fuel = True
+    # The transition hybrid retains the 737 tank system. Recomputing tank
+    # volume from its expanded screening wing would create a nonphysical fuel
+    # capacity, so callers can preserve the reference tank mass limit.
+    geometry.settings.update_max_fuel = update_max_fuel_capacity
     analysis.append(geometry)
 
     if layout.lower() in ("bwb", "blended_wing_body"):
@@ -75,6 +81,7 @@ def build_vehicle_analyses(
     else:
         weights = RCAIDE.Framework.Analyses.Weights.Conventional_Transport()
     weights.settings.FLOPS.fidelity = "Simple"
+    weights.settings.update_max_fuel_mass = update_max_fuel_capacity
     weights.settings.run_center_of_gravity_analysis = compute_center_of_gravity
     weights.settings.run_moments_of_inertia_analysis = False
     analysis.append(weights)
@@ -131,6 +138,68 @@ def set_control_surface_deflection(
         )
     matches[0].deflection = value
 
+
+
+def shift_payload_loading_stations(
+    vehicle: Any,
+    shift_m: float,
+    *,
+    layout_rebuilder: Any = None,
+) -> tuple[str, ...]:
+    """Shift cabin/cargo payload stations and rebuild RCAIDE passenger layouts.
+
+    This is a loading-schedule variable, not a structural translation of the
+    fuselage or wing. RCAIDE then recomputes aircraft CG from component masses,
+    passenger seating layouts, cargo-bay locations and fuel tanks.
+    """
+    value = float(shift_m)
+    if not np.isfinite(value):
+        raise ValueError("shift_m must be finite.")
+    if layout_rebuilder is None:
+        try:
+            from RCAIDE.Library.Methods.Geometry.LOPA.compute_layout_of_passenger_accommodations import (
+                compute_layout_of_passenger_accommodations,
+            )
+        except ImportError as error:
+            raise ImportError(
+                "shift_payload_loading_stations requires RCAIDE or an explicit layout_rebuilder."
+            ) from error
+        layout_rebuilder = compute_layout_of_passenger_accommodations
+    if not callable(layout_rebuilder):
+        raise TypeError("layout_rebuilder must be callable.")
+
+    shifted: list[str] = []
+    seen_cabins: set[int] = set()
+    for collection_name in ("fuselages", "wings"):
+        for parent in getattr(vehicle, collection_name, ()):
+            cabins = getattr(parent, "cabins", ())
+            if not cabins:
+                continue
+            for cabin in cabins:
+                if id(cabin) in seen_cabins:
+                    continue
+                seen_cabins.add(id(cabin))
+                origin = _finite_array(cabin.origin, f"{cabin.tag} cabin origin")
+                if origin.size != 3:
+                    raise ValueError(f"{cabin.tag} cabin origin must contain one 3D point.")
+                origin = origin.reshape(1, 3).copy()
+                origin[0, 0] += value
+                cabin.origin = origin.tolist()
+                shifted.append(f"{getattr(parent, 'tag', collection_name)}.{cabin.tag}")
+            layout_rebuilder(parent)
+
+    for cargo_bay in getattr(vehicle, "cargo_bays", ()):
+        origin = _finite_array(cargo_bay.origin, f"{cargo_bay.tag} cargo-bay origin")
+        if origin.size != 3:
+            raise ValueError(f"{cargo_bay.tag} cargo-bay origin must contain one 3D point.")
+        origin = origin.reshape(1, 3).copy()
+        origin[0, 0] += value
+        cargo_bay.origin = origin.tolist()
+        shifted.append(f"cargo_bays.{cargo_bay.tag}")
+
+    if not shifted:
+        raise ValueError("vehicle contains no cabin or cargo-bay payload stations to shift.")
+    return tuple(shifted)
 
 def build_trim_constrained_cruise_mission(
     vehicle: Any,
@@ -421,6 +490,7 @@ def extract_sequential_mission_metrics(
         "cg_x_final": float(cg_histories[-1][-1, 0]),
         "cg_x_mean": float(np.mean(cg_all[:, 0])),
         "cg_x_drift": float(cg_histories[-1][-1, 0] - cg_histories[0][0, 0]),
+        "cg_x_drift_abs": float(abs(cg_histories[-1][-1, 0] - cg_histories[0][0, 0])),
         "neutral_point_x": float(np.mean(neutral_point_cruise)),
         "static_margin_min": float(
             min(np.min(history) for history in static_margin_histories)
@@ -610,6 +680,7 @@ def cruise_mission_converged(
 __all__ = [
     "build_vehicle_analyses",
     "set_control_surface_deflection",
+    "shift_payload_loading_stations",
     "build_trim_constrained_cruise_mission",
     "build_standard_climb_cruise_descent_mission",
     "extract_cruise_mission_metrics",

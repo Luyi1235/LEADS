@@ -15,6 +15,7 @@ from cross_layout_morphing.rcaide_mission import (
     extract_sequential_mission_metrics,
     sequential_mission_converged,
     set_control_surface_deflection,
+    shift_payload_loading_stations,
 )
 from cross_layout_morphing.reference_cases.mission_transition import (
     build_planform_transition_vehicle,
@@ -295,6 +296,7 @@ def test_sequential_mission_metrics_aggregate_climb_cruise_descent():
     assert metrics["pitch_moment_coefficient"] == pytest.approx(0.02)
     assert metrics["static_margin_min"] == pytest.approx(0.06)
     assert metrics["cg_x_drift"] == pytest.approx(0.4)
+    assert metrics["cg_x_drift_abs"] == pytest.approx(0.4)
     assert metrics["elevator_deflection_max"] == pytest.approx(0.05)
     assert metrics["fuel_margin"] == pytest.approx((13000.0 - 40.0) / 26000.0)
 
@@ -308,3 +310,48 @@ def test_sequential_mission_convergence_requires_all_flight_segments():
     assert sequential_mission_converged(result, residual_tolerance=1.0e-6)
     result.segments["descent"].state.residuals.mission.force_x[0, 0] = 1.0
     assert not sequential_mission_converged(result, residual_tolerance=1.0e-6)
+
+
+
+def test_payload_loading_station_shift_updates_cabin_and_cargo_origins():
+    cabin = SimpleNamespace(tag="main_cabin", origin=[[6.5, 0.0, 0.0]])
+    cargo = SimpleNamespace(tag="forward_cargo", origin=[[4.0, 0.0, -1.0]])
+    fuselage = SimpleNamespace(
+        tag="fuselage",
+        cabins=[cabin],
+        layout_of_passenger_accommodations=object(),
+    )
+    vehicle = SimpleNamespace(
+        fuselages=[fuselage],
+        wings=[],
+        cargo_bays=[cargo],
+    )
+    rebuilt = []
+
+    def rebuild(parent):
+        rebuilt.append(parent)
+        parent.layout_of_passenger_accommodations = object()
+
+    moved = shift_payload_loading_stations(vehicle, -0.75, layout_rebuilder=rebuild)
+    assert moved == ("fuselage.main_cabin", "cargo_bays.forward_cargo")
+    assert cabin.origin[0][0] == pytest.approx(5.75)
+    assert cargo.origin[0][0] == pytest.approx(3.25)
+    assert rebuilt == [fuselage]
+
+
+def test_payload_loading_station_shift_rejects_missing_payload_components():
+    with pytest.raises(ValueError, match="no cabin or cargo-bay"):
+        shift_payload_loading_stations(
+            SimpleNamespace(fuselages=[], wings=[], cargo_bays=[]),
+            0.0,
+            layout_rebuilder=lambda parent: None,
+        )
+
+
+def test_payload_loading_station_shift_rejects_nonfinite_shift():
+    with pytest.raises(ValueError, match="shift_m must be finite"):
+        shift_payload_loading_stations(
+            SimpleNamespace(fuselages=[], wings=[], cargo_bays=[]),
+            np.nan,
+            layout_rebuilder=lambda parent: None,
+        )
