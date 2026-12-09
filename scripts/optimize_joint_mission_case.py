@@ -57,9 +57,9 @@ def _factories():
     def make_bwb():
         return module_bwb.vehicle_setup()
 
-    def make_transition():
+    def make_transition(fraction: float = 0.5):
         return build_planform_transition_vehicle(
-            make_737(), make_bwb(), fraction=0.5
+            make_737(), make_bwb(), fraction=fraction
         )
 
     return {
@@ -82,9 +82,14 @@ def _design_variables(layout_name: str):
         DesignVariable("cruise_air_speed_m_s", "mission", 230.412, 205.0, 250.0, 230.0),
         DesignVariable("cruise_distance_m", "mission", 1852000.0, 926000.0, 4000000.0, 1852000.0),
     ]
+    if layout_name == "transition":
+        variables.insert(
+            0,
+            DesignVariable("layout_fraction", "geometry", 0.5, 0.10, 0.90, 0.5),
+        )
     if layout_name != "bwb":
         variables.insert(
-            4,
+            4 if layout_name == "737" else 5,
             DesignVariable("horizontal_tail_scale", "geometry", 1.0, 0.90, 1.10, 1.0),
         )
     return variables
@@ -99,7 +104,11 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str):
 
     def vehicle_builder(vector):
         design = unpack(vector)
-        vehicle = vehicle_factory()
+        vehicle = (
+            vehicle_factory(design["layout_fraction"])
+            if layout_name == "transition"
+            else vehicle_factory()
+        )
         wing = vehicle.wings["main_wing"]
         reference_area_ratio = float(vehicle.reference_area) / float(wing.areas.reference)
 
@@ -188,6 +197,8 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str):
             "payload_mass": float(vehicle.mass_properties.max_payload) + 1.0e6,
             "max_payload_mass": float(vehicle.mass_properties.max_payload),
             "max_takeoff_mass": float(vehicle.mass_properties.max_takeoff),
+            "mtow_margin": -1.0e6,
+            "payload_margin": -1.0e6,
             "fuel_margin": -1.0,
         }
 
@@ -203,18 +214,19 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str):
     )
 
     # Read the layout-specific structural limits from an unmodified reference.
-    reference_vehicle = vehicle_factory()
+    reference_vehicle = (
+        vehicle_factory(0.5) if layout_name == "transition" else vehicle_factory()
+    )
     mtow = float(reference_vehicle.mass_properties.max_takeoff)
     max_payload = float(reference_vehicle.mass_properties.max_payload)
 
     constraints = [
-        OutputConstraint("lift_trim_residual", "=", 0.0, 9.81),
         OutputConstraint("pitch_moment_coefficient", "=", 0.0, 0.05),
         OutputConstraint("static_margin_min", ">", 0.05, 0.05),
         OutputConstraint("cg_x_drift_abs", "<", 0.50, 0.50),
         OutputConstraint("elevator_deflection_max", "<", np.deg2rad(25.0), np.deg2rad(25.0)),
-        OutputConstraint("takeoff_mass", "<", mtow, mtow),
-        OutputConstraint("payload_mass", "<", max_payload, max_payload),
+        OutputConstraint("mtow_margin", ">", 0.0, mtow),
+        OutputConstraint("payload_margin", ">", 0.0, max_payload),
         OutputConstraint("fuel_margin", ">", 0.15, 0.15),
     ]
     return JointDesignProblem(

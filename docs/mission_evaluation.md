@@ -50,6 +50,31 @@ rebuilt before component CG analysis. Fuel CG follows the tank mass model.
 This is a coarse loading schedule and should be replaced by explicit passenger,
 cargo and fuel loading stations for dispatch-level work.
 
+
+## Baseline mission results
+
+The native integration workflow ran the same climb/cruise/descent mission for
+all three reference cases. These are unoptimized screening results, not
+dispatch performance guarantees.
+
+| Layout | Takeoff mass (kg) | Mission fuel burn (kg) | Integrated range (km) | CG drift (m) | Minimum static margin | Cruise \(C_M\) |
+|---|---:|---:|---:|---:|---:|---:|
+| 737 | 79,000.0 | 9,097.7 | 2,662.9 | +0.136 | 0.255 | +0.0971 |
+| 50% transition | 84,767.5 | 10,637.9 | 2,662.9 | -0.231 | 0.222 | -0.0273 |
+| BWB | 90,535.0 | 9,099.3 | 2,662.9 | +0.062 | -0.051 | +0.0615 |
+
+Common conditions: 16,000 kg payload, 10,668 m cruise altitude, 230.412 m/s
+true airspeed, 1,852 km cruise leg, 6 m/s climb rate and 5 m/s descent rate.
+The reported integrated range includes the climb and descent legs; the cruise
+leg itself is fixed at 1,852 km in this comparison. All three mission solvers
+converged their axial and vertical force residuals.
+
+The BWB baseline violates the 0.05 static-margin target, and all three
+baselines have nonzero cruise pitching moment. Those are expected optimization
+inputs, not evidence of a trimmed feasible design. The outer optimizer must
+move the elevator command and payload loading station, and the transition
+case may vary its layout fraction, to close these constraints.
+
 ## Unified design vector and constraints
 
 JointDesignProblem accepts one ordered vector with categories:

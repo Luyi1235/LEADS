@@ -522,6 +522,11 @@ def extract_sequential_mission_metrics(
             if scalar.shape == () and np.isfinite(float(scalar)):
                 outputs[output_name] = float(scalar)
 
+    if "max_takeoff_mass" in outputs:
+        outputs["mtow_margin"] = outputs["max_takeoff_mass"] - outputs["takeoff_mass"]
+    if "max_payload_mass" in outputs and "payload_mass" in outputs:
+        outputs["payload_margin"] = outputs["max_payload_mass"] - outputs["payload_mass"]
+
     fuel_capacity = outputs.get("max_fuel_mass")
     initial_fuel = getattr(mass_properties, "fuel", None)
     if initial_fuel is not None:

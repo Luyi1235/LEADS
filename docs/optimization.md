@@ -103,7 +103,12 @@ equilibrium, pitching-moment trim, static margin, control travel, MTOW,
 payload and remaining-fuel limits.
 
 The native climb/cruise/descent mission closes force_x and force_z in every
-flight segment through throttle and pitch angle. Elevator deflection is an
+flight segment through throttle and pitch angle. Geometry variables include
+wing span/root-chord scales, sweep and twist increments, plus horizontal-tail
+area scale for the 737 and transition hybrid. The transition case additionally
+optimizes the 737-to-BWB planform interpolation fraction; MTOW and payload
+limits are enforced through per-candidate mass margins rather than fixed
+midpoint limits. Elevator deflection is an
 outer design variable; the signed cruise pitching-moment coefficient is
 constrained to zero. Thus the control command
 and pitch trim are solved together in the outer optimization rather than

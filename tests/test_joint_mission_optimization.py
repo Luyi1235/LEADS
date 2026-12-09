@@ -299,6 +299,8 @@ def test_sequential_mission_metrics_aggregate_climb_cruise_descent():
     assert metrics["cg_x_drift_abs"] == pytest.approx(0.4)
     assert metrics["elevator_deflection_max"] == pytest.approx(0.05)
     assert metrics["fuel_margin"] == pytest.approx((13000.0 - 40.0) / 26000.0)
+    assert metrics["mtow_margin"] == pytest.approx(9000.0)
+    assert metrics["payload_margin"] == pytest.approx(6000.0)
 
 
 def test_sequential_mission_convergence_requires_all_flight_segments():
