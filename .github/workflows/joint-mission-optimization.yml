@@ -55,6 +55,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p validation-results
+          mkdir -p validation-results
           python scripts/optimize_joint_mission_case.py \
             --layout 737 --max-iterations 12 --tolerance 1.0e-4 \
             | tee validation-results/joint-optimization-737.log
