@@ -148,29 +148,41 @@ def _write_plot(results: Path, output: Path, reports: dict[str, Any]) -> None:
         ax_margin.set_axis_off()
 
     mass_report = trimmed if isinstance(trimmed, dict) else {}
-    mass_deltas, cg_errors = [], []
+    mass_deltas, mass_tolerances = [], []
+    cg_errors, cg_tolerances = [], []
+    inertia_errors, inertia_tolerances = [], []
     for layout in LAYOUTS:
         item = mass_report.get(layout, {})
         inventory = item.get("mass_inventory", {}) if isinstance(item, dict) else {}
         mass_deltas.append(inventory.get("inventory_oew_mass_delta_kg"))
+        mass_tolerances.append(inventory.get("inventory_oew_mass_tolerance_kg"))
         cg_errors.append(inventory.get("inventory_to_native_oew_cg_error_m"))
-    if all(value is not None for value in mass_deltas) and all(value is not None for value in cg_errors):
+        cg_tolerances.append(inventory.get("inventory_to_native_oew_cg_tolerance_m"))
+        inertia_errors.append(inventory.get("inventory_oew_inertia_delta_norm_kg_m2"))
+        inertia_tolerances.append(inventory.get("inventory_oew_inertia_tolerance_kg_m2"))
+    all_parity_values = (
+        mass_deltas + mass_tolerances + cg_errors + cg_tolerances
+        + inertia_errors + inertia_tolerances
+    )
+    if all(value is not None for value in all_parity_values):
         x = np.arange(len(LAYOUT_LABELS))
-        width = 0.36
-        mass_values = np.maximum(np.abs(np.asarray(mass_deltas, dtype=float)), 1.0e-20)
-        cg_values = np.maximum(np.asarray(cg_errors, dtype=float), 1.0e-20)
-        ax_mass.bar(x - width / 2, mass_values, width=width, label="OEW mass delta")
+        width = 0.24
+        series = (
+            ("Mass error / tolerance", np.abs(np.asarray(mass_deltas, dtype=float))
+             / np.asarray(mass_tolerances, dtype=float), -width),
+            ("CG error / tolerance", np.asarray(cg_errors, dtype=float)
+             / np.asarray(cg_tolerances, dtype=float), 0.0),
+            ("Inertia error / tolerance", np.asarray(inertia_errors, dtype=float)
+             / np.asarray(inertia_tolerances, dtype=float), width),
+        )
+        for label, values, offset in series:
+            ax_mass.bar(x + offset, np.maximum(values, 1.0e-20),
+                        width=width, label=label)
         ax_mass.set_yscale("log")
-        ax_mass.set_ylabel("OEW mass error (kg)")
-        cg_axis = ax_mass.twinx()
-        cg_axis.bar(x + width / 2, cg_values, width=width, label="OEW CG error")
-        cg_axis.set_yscale("log")
-        cg_axis.set_ylabel("OEW CG error (m)")
         ax_mass.set_xticks(x, LAYOUT_LABELS)
-        ax_mass.set_title("Native OEW mass / CG parity")
-        left_handles, left_labels = ax_mass.get_legend_handles_labels()
-        right_handles, right_labels = cg_axis.get_legend_handles_labels()
-        ax_mass.legend(left_handles + right_handles, left_labels + right_labels, loc="best")
+        ax_mass.set_ylabel("Absolute error / acceptance tolerance (dimensionless)")
+        ax_mass.set_title("Native OEW mass / CG / inertia parity")
+        ax_mass.legend(loc="best")
     else:
         ax_mass.text(0.5, 0.5, "OEW inventory parity not available", ha="center", va="center")
         ax_mass.set_axis_off()
