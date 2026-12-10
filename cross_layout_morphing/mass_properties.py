@@ -470,6 +470,10 @@ def _node_items(node: Any) -> list[tuple[str, Any]]:
 
     node_type = type(node)
     module_name = getattr(node_type, "__module__", "")
+    # Class objects and some extension metaclasses can expose __module__ as
+    # a descriptor rather than a string. They are not component containers.
+    if not isinstance(module_name, str):
+        return []
     # Mesh, compiler and accelerator objects can hold large cyclic graphs
     # and may implement dynamic __getattr__ hooks that raise non-AttributeError
     # exceptions (for example Numba IR objects raise KeyError for missing
