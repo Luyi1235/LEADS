@@ -92,6 +92,7 @@ def _make_evaluator(
     update_max_fuel_capacity: bool,
     control_surface_tags: tuple[str, ...] = ("elevator",),
     expected_control_commands=None,
+    pitch_moment_trim: bool = False,
 ):
     def vehicle_builder(design):
         del design
@@ -120,6 +121,7 @@ def _make_evaluator(
             solver_tolerance=1.0e-6,
             number_of_control_points=5,
             mission_tag=f"{case_name}_standardized_climb_cruise_descent",
+            pitch_moment_trim=pitch_moment_trim,
         )
 
     def metrics_extractor(mission_result, vehicle, design):
@@ -138,12 +140,23 @@ def _make_evaluator(
         mission_builder=mission_builder,
         metrics_extractor=metrics_extractor,
         convergence_checker=lambda result: sequential_mission_converged(
-            result, residual_tolerance=1.0e-5
+            result,
+            residual_tolerance=1.0e-5,
+            require_pitch_moment_trim=pitch_moment_trim,
+            moment_residual_tolerance=1.0e-5,
         ),
     )
 
 
 def main():
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--pitch-moment-trim",
+        action="store_true",
+        help="Close moment_y=0 as an inner RCAIDE Mission residual in every flight segment.",
+    )
+    args = parser.parse_args()
     factories = _reference_vehicle_factories()
     mission_design = np.asarray(
         [ALTITUDE_M, AIR_SPEED_M_S, DISTANCE_M], dtype=float
@@ -162,6 +175,7 @@ def main():
             case_name=name,
             update_max_fuel_capacity=update_max_fuel_capacity,
             control_surface_tags=control_surface_tags,
+            pitch_moment_trim=args.pitch_moment_trim,
         )
         evaluation = evaluator.evaluate(mission_design)
         if evaluation.converged is not True:
@@ -171,6 +185,7 @@ def main():
             )
         reports[name] = {
             "mission_converged": evaluation.converged,
+            "pitch_moment_trim_enabled": args.pitch_moment_trim,
             "pitch_control_surfaces": list(control_surface_tags),
             "mission_definition": {
                 "altitude_m": ALTITUDE_M,
@@ -185,29 +200,30 @@ def main():
             "metrics": dict(evaluation.metrics),
         }
 
-    # Probe every channel at a different nonzero command. Zero histories
-    # cannot reveal a wrong condition alias or overwritten Elevon channel.
-    commands = dict(zip(("elevator", "flap", "aileron"), np.deg2rad([2.0, 1.0, -3.0])))
-    probe = _make_evaluator(
-        lambda: factories[2](commands),
-        layout="bwb",
-        case_name="BWB_nonzero_pitch_controls",
-        update_max_fuel_capacity=True,
-        control_surface_tags=tuple(commands),
-        expected_control_commands=commands,
-    ).evaluate(mission_design)
-    if probe.converged is not True:
-        raise RuntimeError("BWB nonzero control mission did not converge.")
-    cm_change = (probe.metrics["pitch_moment_coefficient"]
-                 - reports["BWB"]["metrics"]["pitch_moment_coefficient"])
-    if abs(cm_change) < 1.0e-5:
-        raise AssertionError("BWB nonzero pitch controls produced no detectable CM response.")
-    reports["BWB_nonzero_pitch_controls"] = {
-        "mission_converged": probe.converged,
-        "commands_rad": {tag: float(value) for tag, value in commands.items()},
-        "cruise_cm_change": cm_change,
-        "metrics": dict(probe.metrics),
-    }
+    # Probe every channel at a different nonzero command only in fixed-control
+    # mode. In inner pitch-trim mode the elevator is intentionally an unknown.
+    if not args.pitch_moment_trim:
+        commands = dict(zip(("elevator", "flap", "aileron"), np.deg2rad([2.0, 1.0, -3.0])))
+        probe = _make_evaluator(
+            lambda: factories[2](commands),
+            layout="bwb",
+            case_name="BWB_nonzero_pitch_controls",
+            update_max_fuel_capacity=True,
+            control_surface_tags=tuple(commands),
+            expected_control_commands=commands,
+        ).evaluate(mission_design)
+        if probe.converged is not True:
+            raise RuntimeError("BWB nonzero control mission did not converge.")
+        cm_change = (probe.metrics["pitch_moment_coefficient"]
+                     - reports["BWB"]["metrics"]["pitch_moment_coefficient"])
+        if abs(cm_change) < 1.0e-5:
+            raise AssertionError("BWB nonzero pitch controls produced no detectable CM response.")
+        reports["BWB_nonzero_pitch_controls"] = {
+            "mission_converged": probe.converged,
+            "commands_rad": {tag: float(value) for tag, value in commands.items()},
+            "cruise_cm_change": cm_change,
+            "metrics": dict(probe.metrics),
+        }
 
     print(json.dumps(reports, indent=2, sort_keys=True, allow_nan=False))
     return reports

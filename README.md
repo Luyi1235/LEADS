@@ -95,6 +95,8 @@ Implemented on feature/bwb-mission-control-allocation (branched from feature/cro
 - Promoted BWB inboard elevator, flap and aileron pitch commands to independent native Mission design variables. The flap retains its native symmetric type and the aileron is converted to a synchronized RCAIDE Elevon; mission outputs now report per-surface travel and combined pitch-control effort, with per-surface and aggregate travel constraints.
 - Native Mission validation now checks distinct component-type condition channels and nonzero BWB control commands, guarding against overwritten same-type surrogate derivatives.
 - Added a configurable mission-wide aerodynamic pitch-moment bound and per-segment peak CM diagnostics; a zero cruise mean alone is no longer sufficient for optimization feasibility.
+- Added an optional native RCAIDE inner pitch-trim mode: throttle, pitch angle and bounded elevator are solved together against force_x, force_z and moment_y in each climb/cruise/descent segment. The fixed-control baseline path remains available.
+- Added state-indexed control-effectiveness schedules over named design/flight features (layout fraction, Mach, angle of attack and CG), central-difference Jacobian estimation, bounded weighted least-squares allocation, actuator saturation reporting and an explicit no-extrapolation envelope check. This allocation layer is unit-tested; automated native-VLM schedule generation and per-segment schedule injection remain the next integration step.
 - Native integration scripts initialize RCAIDE wing planforms before parity checks; auxiliary CS metadata is reported separately because the pinned upstream helper uses a root-chord averaging expression that is not consumed by VLM.
 
 Still pending:

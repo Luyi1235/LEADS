@@ -397,12 +397,23 @@ def _configure_force_trim_segment(
     *,
     throttle_guess: float = 0.5,
     pitch_guess_degrees: float = 3.0,
+    pitch_moment_trim: bool = False,
+    elevator_trim_guess_degrees: float = 0.0,
+    elevator_trim_bounds_degrees: tuple[float, float] = (-25.0, 25.0),
 ) -> None:
-    """Apply bounded throttle/pitch force trim and a fixed outer elevator command."""
+    """Configure bounded force trim and optional inner Mission pitch-moment trim."""
+    if not isinstance(pitch_moment_trim, bool):
+        raise TypeError("pitch_moment_trim must be boolean.")
+    bounds = np.asarray(elevator_trim_bounds_degrees, dtype=float)
+    guess = float(elevator_trim_guess_degrees)
+    if bounds.shape != (2,) or not np.all(np.isfinite(bounds)) or bounds[0] >= bounds[1]:
+        raise ValueError("elevator_trim_bounds_degrees must be a finite increasing pair.")
+    if not np.isfinite(guess) or not bounds[0] <= guess <= bounds[1]:
+        raise ValueError("elevator_trim_guess_degrees must lie inside the elevator bounds.")
     segment.analyses.extend(analyses)
     segment.flight_dynamics.force_x = True
     segment.flight_dynamics.force_z = True
-    segment.flight_dynamics.moment_y = False
+    segment.flight_dynamics.moment_y = pitch_moment_trim
     segment.assigned_control_variables.throttle.active = True
     segment.assigned_control_variables.throttle.assigned_propulsors = [
         _propulsor_tags(vehicle)
@@ -418,7 +429,14 @@ def _configure_force_trim_segment(
     segment.assigned_control_variables.pitch_angle.bounds = [[
         float(np.deg2rad(-10.0)), float(np.deg2rad(20.0))
     ]]
-    segment.assigned_control_variables.elevator_deflection.active = False
+    segment.assigned_control_variables.elevator_deflection.active = pitch_moment_trim
+    if pitch_moment_trim:
+        segment.assigned_control_variables.elevator_deflection.initial_guess_values = [
+            [float(np.deg2rad(guess))]
+        ]
+        segment.assigned_control_variables.elevator_deflection.bounds = [[
+            float(np.deg2rad(bounds[0])), float(np.deg2rad(bounds[1]))
+        ]]
 
 
 def build_standard_climb_cruise_descent_mission(
@@ -435,13 +453,17 @@ def build_standard_climb_cruise_descent_mission(
     solver_tolerance: float = 1.0e-6,
     number_of_control_points: int = 5,
     mission_tag: str = "climb_cruise_descent",
+    pitch_moment_trim: bool = False,
+    elevator_trim_guess_degrees: float = 0.0,
+    elevator_trim_bounds_degrees: tuple[float, float] = (-25.0, 25.0),
 ) -> Any:
-    """Build a native sequential climb, cruise and descent mission.
+    """Build a native sequential climb/cruise/descent mission.
 
-    All three segments solve force_x/force_z with throttle and pitch angle.
-    Elevator remains at the design-vector command and the cruise pitching
-    moment is exposed as an outer equality constraint. The profile excludes
-    ground takeoff/landing, approach, alternate and reserve segments.
+    All segments solve axial/vertical force equilibrium. When
+    pitch_moment_trim is enabled, RCAIDE also solves moment_y=0 with a
+    bounded elevator unknown in each segment. This is an inner Mission
+    trim equation, not a post-processing coefficient constraint. The profile
+    excludes ground takeoff/landing, approach, alternate and reserve segments.
     """
     values = np.asarray(
         [
@@ -462,6 +484,14 @@ def build_standard_climb_cruise_descent_mission(
         raise ValueError("number_of_control_points must be an integer >= 2.")
     if not isinstance(mission_tag, str) or not mission_tag:
         raise ValueError("mission_tag must be a non-empty string.")
+    if not isinstance(pitch_moment_trim, bool):
+        raise TypeError("pitch_moment_trim must be boolean.")
+    trim_bounds = np.asarray(elevator_trim_bounds_degrees, dtype=float)
+    trim_guess = float(elevator_trim_guess_degrees)
+    if trim_bounds.shape != (2,) or not np.all(np.isfinite(trim_bounds)) or trim_bounds[0] >= trim_bounds[1]:
+        raise ValueError("elevator_trim_bounds_degrees must be a finite increasing pair.")
+    if not np.isfinite(trim_guess) or not trim_bounds[0] <= trim_guess <= trim_bounds[1]:
+        raise ValueError("elevator_trim_guess_degrees must lie inside the elevator bounds.")
 
     try:
         import RCAIDE
@@ -487,7 +517,10 @@ def build_standard_climb_cruise_descent_mission(
     climb.air_speed = float(air_speed) * float(climb_speed_fraction)
     climb.climb_rate = float(climb_rate)
     _configure_force_trim_segment(
-        climb, analyses, vehicle, throttle_guess=0.75, pitch_guess_degrees=5.0
+        climb, analyses, vehicle, throttle_guess=0.75, pitch_guess_degrees=5.0,
+        pitch_moment_trim=pitch_moment_trim,
+        elevator_trim_guess_degrees=trim_guess,
+        elevator_trim_bounds_degrees=tuple(trim_bounds),
     )
     mission.append_segment(climb)
 
@@ -497,7 +530,10 @@ def build_standard_climb_cruise_descent_mission(
     cruise.air_speed = float(air_speed)
     cruise.distance = float(cruise_distance)
     _configure_force_trim_segment(
-        cruise, analyses, vehicle, throttle_guess=0.5, pitch_guess_degrees=3.0
+        cruise, analyses, vehicle, throttle_guess=0.5, pitch_guess_degrees=3.0,
+        pitch_moment_trim=pitch_moment_trim,
+        elevator_trim_guess_degrees=trim_guess,
+        elevator_trim_bounds_degrees=tuple(trim_bounds),
     )
     mission.append_segment(cruise)
 
@@ -508,7 +544,10 @@ def build_standard_climb_cruise_descent_mission(
     descent.air_speed = float(air_speed) * float(descent_speed_fraction)
     descent.descent_rate = float(descent_rate)
     _configure_force_trim_segment(
-        descent, analyses, vehicle, throttle_guess=0.25, pitch_guess_degrees=0.0
+        descent, analyses, vehicle, throttle_guess=0.25, pitch_guess_degrees=0.0,
+        pitch_moment_trim=pitch_moment_trim,
+        elevator_trim_guess_degrees=trim_guess,
+        elevator_trim_bounds_degrees=tuple(trim_bounds),
     )
     mission.append_segment(descent)
     return mission
@@ -671,6 +710,20 @@ def extract_sequential_mission_metrics(
         outputs[f"{tag}_pitch_moment_coefficient_abs_max"] = float(
             np.max(np.abs(history))
         )
+    pitch_moment_residuals = {}
+    for tag, segment in zip(segment_tags, segments):
+        mission_residuals = getattr(segment.state.residuals, "mission", None)
+        moment_y = getattr(mission_residuals, "moment_y", None)
+        if moment_y is not None:
+            history = _finite_array(moment_y, f"{tag} pitch-moment residual").reshape(-1)
+            if history.size != cm_all[segment_tags.index(tag)].size:
+                raise ValueError(f"{tag} pitch-moment residual history size mismatch.")
+            pitch_moment_residuals[tag] = history
+            outputs[f"{tag}_pitch_moment_residual_max"] = float(np.max(np.abs(history)))
+    if pitch_moment_residuals:
+        outputs["mission_pitch_moment_residual_max"] = float(
+            max(np.max(np.abs(history)) for history in pitch_moment_residuals.values())
+        )
     all_control_deflections = []
     for surface_tag, histories in control_surface_histories.items():
         all_values = np.concatenate(histories)
@@ -724,8 +777,14 @@ def sequential_mission_converged(
     *,
     segment_tags: tuple[str, ...] = ("climb", "cruise", "descent"),
     residual_tolerance: float = 1.0e-5,
+    require_pitch_moment_trim: bool = False,
+    moment_residual_tolerance: float = 1.0e-5,
 ) -> bool:
-    """Require axial/vertical force equilibrium in every selected flight segment."""
+    """Require force equilibrium and optionally pitch-moment closure in every segment."""
+    if not isinstance(require_pitch_moment_trim, bool):
+        raise TypeError("require_pitch_moment_trim must be boolean.")
+    if not np.isfinite(moment_residual_tolerance) or moment_residual_tolerance <= 0.0:
+        raise ValueError("moment_residual_tolerance must be finite and positive.")
     return bool(
         segment_tags
         and all(
@@ -733,6 +792,8 @@ def sequential_mission_converged(
                 mission_result,
                 segment_tag=tag,
                 residual_tolerance=residual_tolerance,
+                require_pitch_moment_trim=require_pitch_moment_trim,
+                moment_residual_tolerance=moment_residual_tolerance,
             )
             for tag in segment_tags
         )
@@ -840,10 +901,16 @@ def cruise_mission_converged(
     *,
     segment_tag: str = "cruise",
     residual_tolerance: float = 1.0e-5,
+    require_pitch_moment_trim: bool = False,
+    moment_residual_tolerance: float = 1.0e-5,
 ) -> bool:
-    """Check the converged force-equilibrium residuals of the cruise segment."""
+    """Check force balance and optionally pitch-moment closure for one segment."""
     if not np.isfinite(residual_tolerance) or residual_tolerance <= 0.0:
         raise ValueError("residual_tolerance must be finite and positive.")
+    if not isinstance(require_pitch_moment_trim, bool):
+        raise TypeError("require_pitch_moment_trim must be boolean.")
+    if not np.isfinite(moment_residual_tolerance) or moment_residual_tolerance <= 0.0:
+        raise ValueError("moment_residual_tolerance must be finite and positive.")
     try:
         segment = mission_result.segments[segment_tag]
         force_x = _finite_array(
@@ -852,12 +919,17 @@ def cruise_mission_converged(
         force_z = _finite_array(
             segment.state.residuals.mission.force_z, "mission force_z residual"
         )
+        if np.max(np.abs(force_x)) > residual_tolerance or np.max(np.abs(force_z)) > residual_tolerance:
+            return False
+        if require_pitch_moment_trim:
+            moment_y = _finite_array(
+                segment.state.residuals.mission.moment_y,
+                "mission moment_y residual",
+            )
+            return bool(np.max(np.abs(moment_y)) <= moment_residual_tolerance)
+        return True
     except (AttributeError, KeyError, TypeError, ValueError):
         return False
-    return bool(
-        np.max(np.abs(force_x)) <= residual_tolerance
-        and np.max(np.abs(force_z)) <= residual_tolerance
-    )
 
 
 __all__ = [

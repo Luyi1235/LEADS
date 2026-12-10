@@ -146,6 +146,13 @@ jobs:
           python scripts/validate_layout_mission_cases.py \
             | tee validation-results/layout-mission-cases.json
 
+      - name: Validate inner pitch-moment trim in all 737, transition and BWB mission segments
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_layout_mission_cases.py --pitch-moment-trim \
+            | tee validation-results/layout-mission-pitch-trim.json
+
       - name: Validate deflected 737 horizontal-tail elevator geometry
         shell: bash
         run: |
