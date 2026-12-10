@@ -291,29 +291,26 @@ def main():
                     f"{name} mass inventory CG does not reproduce native RCAIDE OEW CG: "
                     f"error={native_oew_cg_error:.9g} m, tolerance={cg_tolerance:.9g} m."
                 )
-            native_moi = getattr(
+            # RCAIDE's native vehicle MOI recursion includes dynamic components
+            # (notably Cabin and Propellant descendants) that the OEW inventory
+            # deliberately preserves outside operating-empty mass. Therefore
+            # vehicle.mass_properties.moments_of_inertia.tensor is a full
+            # vehicle/mission mass tensor, not an OEW-only reference tensor.
+            # Comparing it directly to the OEW inventory would mix mass bases.
+            native_vehicle_moi = getattr(
                 getattr(captured_vehicle.mass_properties, "moments_of_inertia", None),
                 "tensor",
                 None,
             )
-            if native_moi is None:
-                raise RuntimeError(
-                    f"{name} native RCAIDE OEW inertia tensor is unavailable; "
-                    "mass inventory parity cannot be checked."
-                )
-            native_moi_array = np.asarray(native_moi, dtype=float).reshape(3, 3)
+            native_vehicle_moi_array = (
+                None if native_vehicle_moi is None
+                else np.asarray(native_vehicle_moi, dtype=float).reshape(3, 3)
+            )
             inventory_moi_array = np.asarray(inventory.inertia_tensor_kg_m2, dtype=float)
-            inertia_delta_tensor = inventory_moi_array - native_moi_array
-            inertia_error = float(np.linalg.norm(inertia_delta_tensor))
-            inertia_tolerance = max(1.0e-6, 1.0e-9 * float(np.linalg.norm(native_moi_array)))
-            if not np.all(np.isfinite(native_moi_array)) or not np.isfinite(inertia_error):
-                raise RuntimeError(f"{name} native OEW inertia parity contains non-finite values.")
-            if inertia_error > inertia_tolerance:
-                raise RuntimeError(
-                    f"{name} mass inventory inertia does not reproduce native RCAIDE OEW inertia: "
-                    f"Frobenius error={inertia_error:.9g} kg m^2, "
-                    f"tolerance={inertia_tolerance:.9g} kg m^2."
-                )
+            if not np.all(np.isfinite(inventory_moi_array)):
+                raise RuntimeError(f"{name} OEW inventory inertia contains non-finite values.")
+            if native_vehicle_moi_array is not None and not np.all(np.isfinite(native_vehicle_moi_array)):
+                raise RuntimeError(f"{name} native vehicle inertia contains non-finite values.")
             reports_mass_inventory = {
                 "source_tag": inventory.source_tag,
                 "preserve_component_paths": list(inventory.preserve_component_paths),
@@ -328,10 +325,14 @@ def main():
                 ),
                 "inventory_to_native_oew_cg_error_m": native_oew_cg_error,
                 "inventory_to_native_oew_cg_tolerance_m": cg_tolerance,
-                "native_operating_empty_inertia_tensor_kg_m2": native_moi_array.tolist(),
-                "inventory_oew_inertia_delta_tensor_kg_m2": inertia_delta_tensor.tolist(),
-                "inventory_oew_inertia_delta_norm_kg_m2": inertia_error,
-                "inventory_oew_inertia_tolerance_kg_m2": inertia_tolerance,
+                "inventory_oew_inertia_tensor_kg_m2": inventory_moi_array.tolist(),
+                "native_vehicle_inertia_tensor_kg_m2": (
+                    None if native_vehicle_moi_array is None else native_vehicle_moi_array.tolist()
+                ),
+                "inertia_comparison_status": (
+                    "not_directly_comparable: native RCAIDE vehicle inertia includes "
+                    "dynamic Cabin/Propellant components excluded from OEW inventory"
+                ),
                 "center_of_gravity_m": list(inventory.center_of_gravity_m),
                 "inertia_tensor_kg_m2": [
                     list(row) for row in inventory.inertia_tensor_kg_m2
