@@ -93,7 +93,7 @@ inventory.
 
 The three-layout export gate now fails unless the extracted inventory
 reproduces RCAIDE's native operating-empty mass and operating-empty CG within
-1e-6 relative/absolute mass tolerance (with a 1e-6 kg floor) and 1e-6 m CG
+max(1e-6 kg, 1e-9 × native OEW) mass tolerance and 1e-6 m CG
 tolerance. A green export without these parity checks is not sufficient
 evidence of an OEW inventory.
 
