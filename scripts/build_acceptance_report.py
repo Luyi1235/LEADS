@@ -7,9 +7,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,7 +38,53 @@ def _mission_passed(report: Any) -> bool:
     return True
 
 
+def _inertia_inventory_valid(inventory: dict[str, Any]) -> bool:
+    """Check OEW inertia physics without comparing unlike mass bases."""
+    try:
+        tensor = np.asarray(
+            inventory.get("inventory_oew_inertia_tensor_kg_m2"), dtype=float
+        )
+    except (TypeError, ValueError):
+        return False
+    if tensor.shape != (3, 3) or not np.all(np.isfinite(tensor)):
+        return False
+    scale = max(1.0, float(np.max(np.abs(tensor))))
+    if not np.allclose(tensor, tensor.T, rtol=1.0e-9, atol=1.0e-10 * scale):
+        return False
+    try:
+        principal = np.linalg.eigvalsh(0.5 * (tensor + tensor.T))
+    except np.linalg.LinAlgError:
+        return False
+    tolerance = 1.0e-9 * scale
+    if principal[0] < -tolerance:
+        return False
+    if principal[2] > principal[0] + principal[1] + tolerance:
+        return False
+
+    # If a native OEW-only reference becomes available, enforce its parity.
+    # The current RCAIDE vehicle MOI includes dynamic Cabin/Propellant masses,
+    # so the OEW tensor must instead carry an explicit non-comparable status.
+    inertia_error = inventory.get("inventory_oew_inertia_delta_norm_kg_m2")
+    inertia_tolerance = inventory.get("inventory_oew_inertia_tolerance_kg_m2")
+    if inertia_error is not None or inertia_tolerance is not None:
+        if inertia_error is None or inertia_tolerance is None:
+            return False
+        try:
+            error = float(inertia_error)
+            limit = float(inertia_tolerance)
+        except (TypeError, ValueError):
+            return False
+        return np.isfinite(error) and np.isfinite(limit) and limit > 0.0 and error <= limit
+
+    comparison_status = inventory.get("inertia_comparison_status")
+    return (
+        isinstance(comparison_status, str)
+        and comparison_status.startswith("not_directly_comparable:")
+    )
+
+
 def _mass_inventory_passed(report: Any) -> bool:
+    """Require native OEW mass/CG parity and a physically valid OEW inertia tensor."""
     if not isinstance(report, dict):
         return False
     for layout in LAYOUTS:
@@ -49,26 +92,29 @@ def _mass_inventory_passed(report: Any) -> bool:
         inventory = item.get("mass_inventory") if isinstance(item, dict) else None
         if not isinstance(inventory, dict):
             return False
-        mass_delta = inventory.get("inventory_oew_mass_delta_kg")
-        mass_tol = inventory.get("inventory_oew_mass_tolerance_kg")
-        cg_error = inventory.get("inventory_to_native_oew_cg_error_m")
-        cg_tol = inventory.get("inventory_to_native_oew_cg_tolerance_m")
-        inertia_error = inventory.get("inventory_oew_inertia_delta_norm_kg_m2")
-        inertia_tol = inventory.get("inventory_oew_inertia_tolerance_kg_m2")
-        if any(value is None for value in (
-            mass_delta, mass_tol, cg_error, cg_tol, inertia_error, inertia_tol
-        )):
+        try:
+            mass_delta = float(inventory["inventory_oew_mass_delta_kg"])
+            mass_tol = float(inventory["inventory_oew_mass_tolerance_kg"])
+            cg_error = float(inventory["inventory_to_native_oew_cg_error_m"])
+            cg_tol = float(inventory["inventory_to_native_oew_cg_tolerance_m"])
+        except (KeyError, TypeError, ValueError):
             return False
-        if abs(float(mass_delta)) > float(mass_tol):
+        if not all(np.isfinite(value) for value in (mass_delta, mass_tol, cg_error, cg_tol)):
             return False
-        if float(cg_error) > float(cg_tol):
+        if mass_tol <= 0.0 or cg_tol <= 0.0:
             return False
-        if float(inertia_error) > float(inertia_tol):
+        if abs(mass_delta) > mass_tol or abs(cg_error) > cg_tol:
+            return False
+        if not _inertia_inventory_valid(inventory):
             return False
     return True
 
 
 def _write_plot(results: Path, output: Path, reports: dict[str, Any]) -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
     figure, axes = plt.subplots(2, 2, figsize=(14, 9))
     ax_vlm, ax_fuel, ax_margin, ax_mass = axes.flat
 
@@ -150,7 +196,6 @@ def _write_plot(results: Path, output: Path, reports: dict[str, Any]) -> None:
     mass_report = trimmed if isinstance(trimmed, dict) else {}
     mass_deltas, mass_tolerances = [], []
     cg_errors, cg_tolerances = [], []
-    inertia_errors, inertia_tolerances = [], []
     for layout in LAYOUTS:
         item = mass_report.get(layout, {})
         inventory = item.get("mass_inventory", {}) if isinstance(item, dict) else {}
@@ -158,22 +203,15 @@ def _write_plot(results: Path, output: Path, reports: dict[str, Any]) -> None:
         mass_tolerances.append(inventory.get("inventory_oew_mass_tolerance_kg"))
         cg_errors.append(inventory.get("inventory_to_native_oew_cg_error_m"))
         cg_tolerances.append(inventory.get("inventory_to_native_oew_cg_tolerance_m"))
-        inertia_errors.append(inventory.get("inventory_oew_inertia_delta_norm_kg_m2"))
-        inertia_tolerances.append(inventory.get("inventory_oew_inertia_tolerance_kg_m2"))
-    all_parity_values = (
-        mass_deltas + mass_tolerances + cg_errors + cg_tolerances
-        + inertia_errors + inertia_tolerances
-    )
+    all_parity_values = mass_deltas + mass_tolerances + cg_errors + cg_tolerances
     if all(value is not None for value in all_parity_values):
         x = np.arange(len(LAYOUT_LABELS))
-        width = 0.24
+        width = 0.32
         series = (
             ("Mass error / tolerance", np.abs(np.asarray(mass_deltas, dtype=float))
-             / np.asarray(mass_tolerances, dtype=float), -width),
-            ("CG error / tolerance", np.asarray(cg_errors, dtype=float)
-             / np.asarray(cg_tolerances, dtype=float), 0.0),
-            ("Inertia error / tolerance", np.asarray(inertia_errors, dtype=float)
-             / np.asarray(inertia_tolerances, dtype=float), width),
+             / np.asarray(mass_tolerances, dtype=float), -width / 2),
+            ("CG error / tolerance", np.abs(np.asarray(cg_errors, dtype=float))
+             / np.asarray(cg_tolerances, dtype=float), width / 2),
         )
         for label, values, offset in series:
             ax_mass.bar(x + offset, np.maximum(values, 1.0e-20),
@@ -181,7 +219,7 @@ def _write_plot(results: Path, output: Path, reports: dict[str, Any]) -> None:
         ax_mass.set_yscale("log")
         ax_mass.set_xticks(x, LAYOUT_LABELS)
         ax_mass.set_ylabel("Absolute error / acceptance tolerance (dimensionless)")
-        ax_mass.set_title("Native OEW mass / CG / inertia parity")
+        ax_mass.set_title("Native OEW mass / CG parity")
         ax_mass.legend(loc="best")
     else:
         ax_mass.text(0.5, 0.5, "OEW inventory parity not available", ha="center", va="center")
@@ -291,9 +329,9 @@ def main() -> int:
     add_gate("737 / transition / BWB pitch-moment trim", "layout-mission-pitch-trim.json",
              _mission_passed(trimmed) if trimmed is not None else None,
              "Nodewise force and pitching-moment trim diagnostics for all three layouts.")
-    add_gate("Native OEW mass, CG and inertia inventory parity", "layout-mission-pitch-trim.json",
+    add_gate("Native OEW mass/CG parity and inertia validity", "layout-mission-pitch-trim.json",
              _mass_inventory_passed(trimmed) if trimmed is not None else None,
-             "Inventory OEW mass, CG and inertia tensor reproduce native RCAIDE values within explicit tolerances.")
+             "OEW mass and CG match native RCAIDE; the OEW inertia tensor is finite, symmetric, positive semidefinite and satisfies the principal-moment triangle inequality. Full-vehicle inertia is not compared with OEW inertia.")
 
     for name, filename, detail in (
         ("Activation-aware VLM", "activation-aware-vlm.json",
@@ -377,7 +415,7 @@ def main() -> int:
         "- The cross-layout morph is a VLM camber-sheet and topology-participation model, not a full-thickness OML or structural morph.",
         "- The 50% transition is a screening hybrid, not a validated BWB aircraft.",
         "- Native VLM parity is inviscid and limited to the documented reference conditions; it does not validate wake coupling, viscous drag, aeroelasticity or certification.",
-        "- Mass inventory parity reproduces native RCAIDE OEW values; it is not an independently validated structural mass model.",
+        "- OEW mass and CG are checked against native RCAIDE. The OEW inertia tensor is checked for physical admissibility, but is not compared with full-vehicle inertia that includes dynamic Cabin/Propellant components; this is not an independently validated structural mass model.",
         "",
         "A gate is PASS only when its report exists and its numerical acceptance predicate is satisfied. Missing evidence is NOT RUN, never PASS.",
     ])
