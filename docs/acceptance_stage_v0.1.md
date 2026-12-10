@@ -324,10 +324,12 @@ LEADS' activation-weighted VLM morph as a full-thickness OML.
    proves more than JSON syntax; it verifies the pinned GUI deserializer can
    reconstruct the native vehicle containers.
 
-   The exporter applies one narrow compatibility edit to the local GUI
+   The exporter applies two narrow compatibility edits to the local GUI
    checkout: it omits the GUI's unsupported `Hybrid` weights-analysis menu
-   entry because the pinned RCAIDE revision does not provide that class. It
-   does not alias Hybrid to another weight method or change RCAIDE source.
+   entry because the pinned RCAIDE revision does not provide that class, and
+   updates the GUI's legacy battery-module import path to the pinned RCAIDE
+   `Sources.Batteries.Modules` namespace. It does not alias Hybrid to another
+   weight method or change RCAIDE source.
 
 5. Launch the GUI from its source checkout:
 
