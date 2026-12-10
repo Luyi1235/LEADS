@@ -52,7 +52,7 @@ If the repository was cloned without submodules:
 
 ## Current status
 
-Implemented on feature/cross-layout-control-allocation:
+Implemented on feature/bwb-mission-control-allocation (branched from feature/cross-layout-control-allocation):
 
 - Fixed-grid SectionedSurface representation, common-grid resampling, spanwise slicing/partitioning, and NumPy/JAX pointwise morphing.
 - Multi-patch AircraftGeometry with stable patch IDs, roles, component identity, side, symmetry and vortex-lift metadata.

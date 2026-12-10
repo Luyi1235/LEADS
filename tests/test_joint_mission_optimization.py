@@ -207,7 +207,7 @@ def test_control_surface_command_mapping_updates_multiple_surfaces():
         tag="main_wing",
         control_surfaces={"elevator": elevator, "flap": flap},
     )
-    vehicle = SimpleNamespace(wings=[wing])
+    vehicle = SimpleNamespace(wings={"main_wing": wing})
     set_control_surface_deflections(
         vehicle,
         {"elevator": 0.1, "flap": -0.05},

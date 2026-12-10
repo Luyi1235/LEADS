@@ -128,10 +128,14 @@ def set_control_surface_deflection(
     if not np.isfinite(value):
         raise ValueError("deflection_radians must be finite.")
     matches = []
-    for wing in vehicle.wings:
+    wings = vehicle.wings
+    wing_items = wings.values() if isinstance(wings, Mapping) else wings
+    for wing in wing_items:
         if wing_tag is not None and getattr(wing, "tag", None) != wing_tag:
             continue
-        for surface in wing.control_surfaces:
+        controls = wing.control_surfaces
+        control_items = controls.values() if isinstance(controls, Mapping) else controls
+        for surface in control_items:
             if getattr(surface, "tag", None) == surface_tag:
                 matches.append(surface)
     if len(matches) != 1:
@@ -830,6 +834,8 @@ def cruise_mission_converged(
 __all__ = [
     "build_vehicle_analyses",
     "set_control_surface_deflection",
+    "configure_symmetric_elevons",
+    "set_control_surface_deflections",
     "shift_payload_loading_stations",
     "build_trim_constrained_cruise_mission",
     "build_standard_climb_cruise_descent_mission",
