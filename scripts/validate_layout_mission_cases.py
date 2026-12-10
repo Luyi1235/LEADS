@@ -287,17 +287,23 @@ def main():
                 float(np.mean(cl_required - cl)),
                 float(-np.mean(cm)),
             ],
-            -5.0e-3,
-            5.0e-3,
+            -1.0e-3,
+            1.0e-3,
         ).tolist()
     segment_commands = allocate_mission_segment_commands(
         native_schedule,
         segment_states,
         target_residuals,
-        lower_bounds=[-float(np.deg2rad(5.0))] * 2,
-        upper_bounds=[float(np.deg2rad(5.0))] * 2,
+        lower_bounds=[-float(np.deg2rad(1.0))] * 2,
+        upper_bounds=[float(np.deg2rad(1.0))] * 2,
         regularization=1.0e-3,
     )
+    print(json.dumps({
+        "native_vlm_schedule_samples": int(native_schedule.sample_states.shape[0]),
+        "native_vlm_schedule_controls": list(native_schedule.control_names),
+        "segment_target_residuals": target_residuals,
+        "allocated_segment_commands_rad": segment_commands,
+    }, indent=2, sort_keys=True, allow_nan=False))
     scheduled_probe = _make_evaluator(
         lambda: factories[2](),
         layout="bwb",
