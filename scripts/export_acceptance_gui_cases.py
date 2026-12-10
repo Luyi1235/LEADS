@@ -18,6 +18,24 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "upstream" / "RCAIDE_LEADS"
 RCAIDE_GUI_COMMIT = "56429200e1e1a2ab0456521405e744c9e8058007"
+RCAIDE_COMMIT = "32a9bb151816f8a9dbcd70f6c340fe9fbb8d4469"
+
+
+def _verify_rcaide_revision() -> str:
+    try:
+        actual = subprocess.check_output(
+            ["git", "-C", str(UPSTREAM), "rev-parse", "HEAD"],
+            text=True,
+            stderr=subprocess.STDOUT,
+        ).strip()
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise SystemExit(f"Could not identify pinned RCAIDE checkout at {UPSTREAM}: {error}")
+    if actual != RCAIDE_COMMIT:
+        raise SystemExit(
+            f"RCAIDE revision mismatch: expected {RCAIDE_COMMIT}, got {actual}. "
+            "Initialize the pinned submodule revision before exporting acceptance cases."
+        )
+    return actual
 
 
 def _verify_gui_revision(gui_root: Path) -> str:
@@ -169,6 +187,7 @@ def main() -> int:
 
     sys.path.insert(0, str(UPSTREAM))
     sys.path.insert(0, str(ROOT))
+    rcaide_commit = _verify_rcaide_revision()
     gui_root = args.gui_root.resolve()
     gui_commit = _verify_gui_revision(gui_root)
     gui_compatibility = _patch_gui_for_pinned_rcaide(gui_root)
@@ -207,7 +226,7 @@ def main() -> int:
     args.output_dir.mkdir(parents=True, exist_ok=True)
     manifest = {
         "format": "RCAIDE_GUI typed JSON",
-        "pinned_rcaide_commit": "32a9bb151816f8a9dbcd70f6c340fe9fbb8d4469",
+        "pinned_rcaide_commit": rcaide_commit,
         "gui_source": "https://github.com/leadsgroup/RCAIDE_GUI",
         "gui_commit": gui_commit,
         "gui_compatibility": gui_compatibility,
