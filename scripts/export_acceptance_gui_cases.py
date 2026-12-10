@@ -20,31 +20,55 @@ RCAIDE_GUI_COMMIT = "56429200e1e1a2ab0456521405e744c9e8058007"
 
 
 def _patch_gui_for_pinned_rcaide(gui_root: Path) -> str:
-    """Hide only the unavailable Hybrid weights option in the pinned GUI.
+    """Apply narrow namespace/API compatibility edits for the pinned GUI.
 
-    RCAIDE commit 32a9bb1 does not export Weights.Hybrid, while the pinned GUI
-    eagerly imports that symbol from its weights widget during package setup.
-    Removing the unsupported menu entry lets the rest of the GUI load without
-    aliasing it to a different physical weight model.
+    The pinned RCAIDE does not export Weights.Hybrid, and its battery-module
+    namespace is Sources.Batteries.Modules rather than the legacy
+    Sources.Battery_Modules path used by the GUI checkout. Unsupported weight
+    functionality is omitted; battery classes are redirected to their actual
+    pinned RCAIDE module path.
     """
+    changes = []
     weights_widget = gui_root / "tabs" / "analysis" / "widgets" / "weights_widget.py"
     if not weights_widget.is_file():
         raise SystemExit(f"Pinned RCAIDE GUI weights widget is missing: {weights_widget}")
     source = weights_widget.read_text(encoding="utf-8")
-    unsupported = '        "Hybrid":                        RCAIDE.Framework.Analyses.Weights.Hybrid,\n'
-    marker = "        # LEADS acceptance compatibility: pinned RCAIDE has no Hybrid weights analysis.\n"
+    unsupported = '        "Hybrid":                        RCAIDE.Framework.Analyses.Weights.Hybrid,\\n'
+    marker = "        # LEADS acceptance compatibility: pinned RCAIDE has no Hybrid weights analysis.\\n"
     if unsupported in source:
         source = source.replace(unsupported, marker, 1)
         weights_widget.write_text(source, encoding="utf-8")
-        return "omitted_unsupported_hybrid_weights_option"
-    if marker in source:
-        return "omitted_unsupported_hybrid_weights_option"
-    if "RCAIDE.Framework.Analyses.Weights.Hybrid" in source:
+        changes.append("omitted_unsupported_hybrid_weights_option")
+    elif marker in source:
+        changes.append("omitted_unsupported_hybrid_weights_option")
+    elif "RCAIDE.Framework.Analyses.Weights.Hybrid" in source:
         raise SystemExit(
             "Pinned RCAIDE GUI contains an unexpected Hybrid weights reference; "
             "review the compatibility patch before continuing."
         )
-    return "not_required"
+
+    for relative_path in (
+        "tabs/geometry/widgets/powertrain/powertrain_widget.py",
+        "tabs/geometry/widgets/powertrain/sources/battery_module_widget.py",
+    ):
+        path = gui_root / relative_path
+        if not path.is_file():
+            raise SystemExit(f"Pinned RCAIDE GUI powertrain widget is missing: {path}")
+        source = path.read_text(encoding="utf-8")
+        old_namespace = "RCAIDE.Library.Components.Powertrain.Sources.Battery_Modules."
+        new_namespace = "RCAIDE.Library.Components.Powertrain.Sources.Batteries.Modules."
+        if old_namespace in source:
+            source = source.replace(old_namespace, new_namespace)
+            path.write_text(source, encoding="utf-8")
+            changes.append("updated_battery_modules_namespace")
+        elif new_namespace in source:
+            changes.append("updated_battery_modules_namespace")
+        else:
+            raise SystemExit(
+                f"Expected battery-module namespace was not found in {relative_path}; "
+                "review the pinned GUI/RCAIDE compatibility before continuing."
+            )
+    return ";".join(sorted(set(changes))) or "not_required"
 
 
 def _load_gui_io(gui_root: Path):
