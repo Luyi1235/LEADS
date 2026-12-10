@@ -293,7 +293,9 @@ def main() -> int:
     gui_ok = (
         isinstance(gui_manifest, dict)
         and gui_manifest.get("gui_commit") == "56429200e1e1a2ab0456521405e744c9e8058007"
-        and gui_manifest.get("gui_compatibility") == "omitted_unsupported_hybrid_weights_option"
+        and gui_manifest.get("gui_compatibility") == (
+            "omitted_unsupported_hybrid_weights_option;updated_battery_modules_namespace"
+        )
         and len(gui_manifest.get("cases", [])) == 5
         and all(item.get("gui_roundtrip_verified") is True
                 and (args.results_dir / "rcaide-gui-cases" / item["file"]).is_file()
