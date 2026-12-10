@@ -67,6 +67,11 @@ from .optimization import (
     MorphOptimizationResult,
 )
 from .mission import MissionEvaluation, RCAIDEMissionEvaluator
+from .mission_feedback import (
+    MissionFeedbackRecord,
+    install_sequential_mission_feedback,
+    mission_feedback_records,
+)
 from .control_allocation import (
     ControlAllocation,
     ControlCommandAllocation,
@@ -153,6 +158,9 @@ __all__ = [
     "MorphOptimizationResult",
     "MissionEvaluation",
     "RCAIDEMissionEvaluator",
+    "MissionFeedbackRecord",
+    "install_sequential_mission_feedback",
+    "mission_feedback_records",
     "DesignVariable",
     "OutputConstraint",
     "JointDesignEvaluation",

@@ -145,9 +145,7 @@ reported honestly. The optional inner pitch-moment-trim mode instead solves
 elevator deflection with throttle and pitch angle in every climb/cruise/descent
 segment and constrains the actual mission moment_y residual. The morphed
 Mission integration path now applies the endpoint control-displacement basis
-during those inner trim and finite-difference calls. Automatic feedback of the
-previous segment's converged trim state into the next segment remains future
-work. The CLI uses a provisional 0.001 absolute finite-difference step in
+during those inner trim and finite-difference calls. The standard Mission builder now installs a sequential warm-start adapter. Immediately before each downstream segment is solved, matching mission/network unknowns are initialized from the previous segment's converged final control point and clipped to the target segment's bounds. The hand-off is recorded on mission.cross_layout_feedback_records. This improves solver initialization but does not impose exact command continuity or actuator slew-rate limits. The CLI uses a provisional 0.001 absolute finite-difference step in
 scaled coordinates to reduce solver-noise effects; a step-size convergence
 study is still needed.
 
