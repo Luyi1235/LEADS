@@ -529,8 +529,6 @@ def _configure_force_trim_segment(
     """Configure bounded force trim and optional inner Mission pitch-moment trim."""
     if not isinstance(pitch_moment_trim, bool):
         raise TypeError("pitch_moment_trim must be boolean.")
-    if not isinstance(warm_start_from_previous_segment, bool):
-        raise TypeError("warm_start_from_previous_segment must be boolean.")
     bounds = np.asarray(elevator_trim_bounds_degrees, dtype=float)
     guess = float(elevator_trim_guess_degrees)
     if bounds.shape != (2,) or not np.all(np.isfinite(bounds)) or bounds[0] >= bounds[1]:
@@ -620,6 +618,8 @@ def build_standard_climb_cruise_descent_mission(
         raise ValueError("mission_tag must be a non-empty string.")
     if not isinstance(pitch_moment_trim, bool):
         raise TypeError("pitch_moment_trim must be boolean.")
+    if not isinstance(warm_start_from_previous_segment, bool):
+        raise TypeError("warm_start_from_previous_segment must be boolean.")
     trim_bounds = np.asarray(elevator_trim_bounds_degrees, dtype=float)
     trim_guess = float(elevator_trim_guess_degrees)
     if trim_bounds.shape != (2,) or not np.all(np.isfinite(trim_bounds)) or trim_bounds[0] >= trim_bounds[1]:

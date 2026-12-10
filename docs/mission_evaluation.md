@@ -192,8 +192,7 @@ the BWB endpoint the aileron channel is read from the synchronized Elevon
 condition channel; at the 737 and intermediate 737-based carrier it is read
 from the conventional aileron channel. Because RCAIDE's no-surrogate evaluator
 perturbs each physical control surface to estimate derivatives, those probes
-also change the morphed lattice. Mission trim commands are currently required
-to be constant over the control points of each segment.
+also change the morphed lattice. Mission solver controls such as elevator are read as full control-point histories. When those values differ, the adapter builds case-dependent morphed VLM lattice rows and disables the pinned solver's shared influence-matrix shortcut for that evaluation. Fixed Config commands for non-solver surfaces such as flap and aileron remain segment-level unless explicitly represented as solver unknowns.
 
 These are endpoint finite-difference displacement bases, linearized about the
 zero-deflection reference geometry. They are suitable for small perturbations
