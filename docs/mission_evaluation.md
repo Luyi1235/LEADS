@@ -141,10 +141,15 @@ prevents cancellation of positive and negative moments from being reported as
 trim feasibility. The 0.01 limit is a provisional numerical screening target,
 not a certification requirement or a total thrust-plus-aerodynamic moment
 balance. Fixed commands may be insufficient; an infeasible result must be
-reported honestly. Segment-dependent control schedules and full moment
-equilibrium remain future work. The CLI uses a provisional 0.001 absolute
-finite-difference step in scaled coordinates to reduce solver-noise effects;
-a step-size convergence study is still needed.
+reported honestly. The optional inner pitch-moment-trim mode instead solves
+elevator deflection with throttle and pitch angle in every climb/cruise/descent
+segment and constrains the actual mission moment_y residual. The morphed
+Mission integration path now applies the endpoint control-displacement basis
+during those inner trim and finite-difference calls. Automatic feedback of the
+previous segment's converged trim state into the next segment remains future
+work. The CLI uses a provisional 0.001 absolute finite-difference step in
+scaled coordinates to reduce solver-noise effects; a step-size convergence
+study is still needed.
 
 This is a nonlinear mission-level control parameterization, not a claim that
 the local VLM control-allocation weights are universally optimal at every
@@ -172,6 +177,30 @@ retains the native fuselage correction. The stability calculation therefore
 uses morphed wing/tail geometry, rather than silently reporting the carrier
 vehicle's original neutral point.
 
+### Control-surface deflection on the morphed lattice
+
+A MorphedControlSurfaceMode pairs a physical source/target control channel
+with its endpoint displacement basis. On every native VLM call, the adapter
+reads the current control deflection from the active carrier Vehicle and
+rebuilds the sectioned distribution as
+
+    X_morphed(alpha, delta) = X_morphed(alpha, 0)
+                              + delta * ((1-alpha) B_source + alpha B_target)
+
+The current Mission optimizer supplies elevator, flap and aileron modes. At
+the BWB endpoint the aileron channel is read from the synchronized Elevon;
+at the 737 and intermediate 737-based carrier it is read from the conventional
+aileron. Because RCAIDE's no-surrogate evaluator perturbs each physical
+control
+surface to estimate derivatives, those perturbations now change the morphed
+lattice as well. The same applies to the native pitch-moment trim unknown.
+
+These are endpoint finite-difference displacement bases, linearized about the
+zero-deflection reference geometry. They are suitable for small perturbations
+and integration testing, but they are not an exact finite-angle hinge-rotation
+model. Large deflections, hinge gaps, surface thickness, and control-surface
+topology changes still require a full-thickness OML treatment.
+
 This is a controlled integration boundary, not a full morphing Vehicle:
 the carrier Vehicle still provides mass properties and inertia, propulsion,
 fuel tanks, reference dimensions, parasite-drag geometry and the fuselage
@@ -187,8 +216,12 @@ Run the three-fraction native integration check:
 
 The report includes the actual number of morphed aerodynamic and stability VLM
 calls, panel activation weights and mission metrics for morph fractions 0,
-0.5 and 1. A successful force-trim Mission is an integration check, not proof
-of a globally feasible or optimized aircraft.
+0.5 and 1. The joint optimizer also attaches the same morph adapter to each
+fresh candidate Mission and rebuilds the endpoint geometry/control bases from
+the candidate planform variables. 737 and BWB use fixed endpoint fractions;
+the transition optimization uses its layout fraction as a design variable.
+A successful force- and pitch-moment-trim Mission is an integration
+check, not proof of a globally feasible or optimized aircraft.
 
 ## Running
 

@@ -60,11 +60,18 @@ interpretations and validated bounds.
 
 ## Mission boundary
 
-The pinned RCAIDE Mission framework uses sequential segments and native
-analysis containers. Its standard mission design problem can differentiate
-fuel-burn/range outputs at a converged mission state, but the current
-cross-layout VLM geometry is still a camber-sheet model. A physically valid
-Mission bridge requires a vehicle builder that updates full planform/section
-geometry, component mass properties, propulsion and control-system metadata
-for each design. Until those are available, mission results must not be
-inferred from the current VLM-only trim objective.
+The native RCAIDE Mission bridge now injects the whole-vehicle morphed lattice
+into aerodynamic and neutral-point calculations. Endpoint finite-difference
+control-surface bases are also applied on every native VLM call, so the native
+Mission's elevator trim and control-derivative perturbations affect the same
+morphed geometry. The SLSQP mission optimizer rebuilds the endpoint pair and
+control bases from each candidate planform and evaluates mass/CG, propulsion,
+fuel, controls and static margin from the same candidate Mission.
+
+This is still a hybrid coupling boundary rather than a complete morphing
+aircraft model: the carrier Vehicle supplies component mass properties,
+propulsion, fuel tanks, parasite drag and fuselage correction. The control
+displacement is a local linearization, and the aerodynamic geometry remains a
+camber-sheet model. Full-thickness OML, structural mass, propulsion/fuel-tank
+topology, cabin/cargo volume, and exact finite-angle hinge kinematics remain
+required before interpreting the optimization as a validated aircraft design.

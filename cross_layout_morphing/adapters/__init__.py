@@ -12,6 +12,7 @@ from .activation_aware_vlm import (
 )
 from .rcaide_mission_morph import (
     MorphedMissionVLMInstallation,
+    MorphedControlSurfaceMode,
     build_morphed_vlm_distribution,
     build_morphed_vlm_geometry_proxy,
     install_morphed_vlm_on_mission,
@@ -45,6 +46,7 @@ __all__ = [
     "ActivationAwareNativeRCAIDEVLMObjective",
     "NativeRCAIDEVLMObjective",
     "MorphedMissionVLMInstallation",
+    "MorphedControlSurfaceMode",
     "build_morphed_vlm_distribution",
     "build_morphed_vlm_geometry_proxy",
     "install_morphed_vlm_on_mission",

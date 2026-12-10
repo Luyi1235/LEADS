@@ -4,7 +4,9 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+import cross_layout_morphing.adapters.rcaide_mission_morph as mission_morph
 from cross_layout_morphing.adapters.rcaide_mission_morph import (
+    MorphedControlSurfaceMode,
     build_morphed_vlm_distribution,
     build_morphed_vlm_geometry_proxy,
     install_morphed_vlm_on_mission,
@@ -275,3 +277,148 @@ def test_installer_redirects_native_stability_neutral_point_to_morphed_lattice()
     assert installation.stability_analysis_count == 1
     assert installation.stability_vlm_calls == 1
     assert installation.aerodynamic_vlm_calls == 0
+
+
+
+def _fake_control_basis(geometry):
+    class Basis:
+        patch_ids = geometry.patch_ids
+
+        def __call__(self, alpha, xp):
+            del alpha
+            return {
+                patch_id: xp.broadcast_to(
+                    xp.asarray([1.0, 0.0, 0.0]),
+                    (1,) + geometry.patches[patch_id].surface.points.shape,
+                )
+                for patch_id in self.patch_ids
+            }
+    return Basis()
+
+
+def _vehicle_with_elevators(source_deflection=0.03, target_deflection=-0.02):
+    vehicle = _vehicle()
+    vehicle.wings = [
+        SimpleNamespace(
+            tag="horizontal_stabilizer",
+            control_surfaces=[
+                SimpleNamespace(tag="elevator", deflection=source_deflection)
+            ],
+        ),
+        SimpleNamespace(
+            tag="main_wing",
+            control_surfaces=[
+                SimpleNamespace(tag="elevator", deflection=target_deflection)
+            ],
+        ),
+    ]
+    return vehicle
+
+
+def test_morphed_control_mode_reads_source_and_target_endpoint_commands():
+    pair = _pair()
+    mode = MorphedControlSurfaceMode(
+        name="elevator",
+        basis=_fake_control_basis(pair.source),
+        source_wing_tag="horizontal_stabilizer",
+        source_surface_tag="elevator",
+        target_wing_tag="main_wing",
+        target_surface_tag="elevator",
+    )
+    vehicle = _vehicle_with_elevators()
+    assert mode.command_from_vehicle(vehicle, 0.5) == pytest.approx(0.03)
+    assert mode.command_from_vehicle(vehicle, 1.0) == pytest.approx(-0.02)
+
+
+def test_morphed_distribution_applies_control_surface_displacement_basis():
+    pair = _pair()
+    order = whole_vehicle_vlm_patch_order()
+    base = build_morphed_vlm_distribution(
+        pair, 0.5, n_cases=3, patch_order=order
+    )
+    mode = MorphedControlSurfaceMode(
+        name="elevator",
+        basis=_fake_control_basis(pair.source),
+        source_wing_tag="horizontal_stabilizer",
+        source_surface_tag="elevator",
+        target_wing_tag="main_wing",
+        target_surface_tag="elevator",
+    )
+    moved = build_morphed_vlm_distribution(
+        pair, 0.5, n_cases=3, patch_order=order,
+        control_surface_modes={"elevator": mode},
+        control_commands={"elevator": 0.1},
+    )
+    assert moved.control_surface_commands["elevator"] == pytest.approx(0.1)
+    assert np.max(np.abs(moved.X - base.X)) > 0.05
+
+
+def test_native_compute_rebuilds_morphed_lattice_at_each_control_command(monkeypatch):
+    pair = _pair()
+    order = whole_vehicle_vlm_patch_order()
+    distribution = _distribution(pair)
+    mode = MorphedControlSurfaceMode(
+        name="elevator",
+        basis=_fake_control_basis(pair.source),
+        source_wing_tag="horizontal_stabilizer",
+        source_surface_tag="elevator",
+        target_wing_tag="main_wing",
+        target_surface_tag="elevator",
+    )
+    monkeypatch.setattr(
+        mission_morph,
+        "build_morphed_vlm_geometry_proxy",
+        lambda vehicle, geometry, current_distribution: SimpleNamespace(
+            reference_area=vehicle.reference_area,
+            wings={},
+        ),
+    )
+    native_compute = FunctionType(
+        _native_compute_stub.__code__, {"VLM": _native_vlm_stub}
+    )
+    compute = make_morphed_vlm_compute(
+        native_compute,
+        pair.source,
+        distribution,
+        vlm_solver_factory=_solver_factory,
+        transition=pair,
+        morph_fraction=0.5,
+        control_surface_modes={"elevator": mode},
+    )
+    vehicle = _vehicle_with_elevators(source_deflection=0.02)
+    first = compute("conditions", "settings", vehicle)[3]
+    vehicle.wings[0].control_surfaces[0].deflection = 0.07
+    second = compute("conditions", "settings", vehicle)[3]
+    assert first.control_surface_commands["elevator"] == pytest.approx(0.02)
+    assert second.control_surface_commands["elevator"] == pytest.approx(0.07)
+    assert np.max(np.abs(second.X - first.X)) > 0.04
+
+
+
+def test_dynamic_stability_distribution_keeps_full_canonical_patch_order():
+    pair = _pair()
+    order = whole_vehicle_vlm_patch_order()
+    roles = (
+        "wing", "blended_wing_body", "horizontal_tail",
+        "vertical_tail", "vertical_wing", "centerbody",
+    )
+    mode = MorphedControlSurfaceMode(
+        name="elevator",
+        basis=_fake_control_basis(pair.source),
+        source_wing_tag="horizontal_stabilizer",
+        source_surface_tag="elevator",
+        target_wing_tag="main_wing",
+        target_surface_tag="elevator",
+    )
+    base = build_morphed_vlm_distribution(
+        pair, 0.5, n_cases=2, patch_order=order, include_roles=roles
+    )
+    assert tuple(base.canonical_patch_order) == order
+    assert tuple(base.patch_ids) != order
+    vehicle = _vehicle_with_elevators(source_deflection=0.04)
+    moved = mission_morph._distribution_for_vehicle(
+        pair, 0.5, base, vehicle, {"elevator": mode}
+    )
+    assert tuple(moved.canonical_patch_order) == order
+    assert tuple(moved.patch_ids) == tuple(base.patch_ids)
+    assert moved.control_surface_commands["elevator"] == pytest.approx(0.04)

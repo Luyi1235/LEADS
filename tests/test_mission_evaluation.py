@@ -157,3 +157,61 @@ def test_mission_evaluator_converts_solver_exception_to_failure_metrics():
     result = evaluator.evaluate([0.4])
     assert result.converged is False
     assert result.metrics["fuel_burn"] == pytest.approx(1.0e6)
+
+
+
+def test_mission_initializer_runs_after_build_and_before_native_evaluate():
+    events = []
+
+    def build_mission(vehicle, analyses, design):
+        mission = FakeMission(vehicle, analyses, design)
+        original_evaluate = mission.evaluate
+
+        def evaluate():
+            events.append("evaluate")
+            return original_evaluate()
+
+        mission.evaluate = evaluate
+        return mission
+
+    def initialize_mission(mission, vehicle, design):
+        assert mission.vehicle is vehicle
+        assert mission.evaluated is False
+        np.testing.assert_allclose(design, [0.25])
+        events.append("initialize")
+
+    evaluator = RCAIDEMissionEvaluator(
+        vehicle_builder=lambda design: {"layout": float(design[0])},
+        analyses_builder=lambda vehicle, design: {"vehicle": vehicle},
+        mission_builder=build_mission,
+        mission_initializer=initialize_mission,
+        metrics_extractor=lambda result, vehicle, design: {
+            "fuel_burn": result.results["fuel_burn"],
+        },
+    )
+    result = evaluator.evaluate([0.25])
+    assert result.converged is None
+    assert events == ["initialize", "evaluate"]
+
+
+def test_mission_initializer_exception_uses_failure_metrics():
+    def initialize_mission(mission, vehicle, design):
+        del mission, vehicle, design
+        raise RuntimeError("synthetic morph installation failure")
+
+    evaluator = RCAIDEMissionEvaluator(
+        vehicle_builder=lambda design: object(),
+        analyses_builder=lambda vehicle, design: object(),
+        mission_builder=lambda vehicle, analyses, design: FakeMission(vehicle, analyses, design),
+        mission_initializer=initialize_mission,
+        metrics_extractor=lambda result, vehicle, design: pytest.fail(
+            "normal metrics must not run after initialization failure"
+        ),
+        failure_metrics=lambda result, vehicle, design: {
+            "fuel_burn": 1.0e6,
+            "range": 0.0,
+        },
+    )
+    result = evaluator.evaluate([0.5])
+    assert result.converged is False
+    assert result.metrics["fuel_burn"] == pytest.approx(1.0e6)

@@ -23,6 +23,7 @@ MissionBuilder = Callable[[Any, Any, np.ndarray], Any]
 MissionMetricExtractor = Callable[[Any, Any, np.ndarray], Mapping[str, Any]]
 MissionConvergenceChecker = Callable[[Any], bool]
 MissionFailureMetricProvider = Callable[[Any, Any, np.ndarray], Mapping[str, Any]]
+MissionInitializer = Callable[[Any, Any, np.ndarray], Any]
 
 
 @dataclass(frozen=True)
@@ -75,6 +76,7 @@ class RCAIDEMissionEvaluator:
         metrics_extractor: MissionMetricExtractor,
         convergence_checker: MissionConvergenceChecker | None = None,
         failure_metrics: MissionFailureMetricProvider | None = None,
+        mission_initializer: MissionInitializer | None = None,
     ) -> None:
         callbacks = {
             "vehicle_builder": vehicle_builder,
@@ -89,12 +91,15 @@ class RCAIDEMissionEvaluator:
             raise TypeError("convergence_checker must be callable or None.")
         if failure_metrics is not None and not callable(failure_metrics):
             raise TypeError("failure_metrics must be callable or None.")
+        if mission_initializer is not None and not callable(mission_initializer):
+            raise TypeError("mission_initializer must be callable or None.")
         self.vehicle_builder = vehicle_builder
         self.analyses_builder = analyses_builder
         self.mission_builder = mission_builder
         self.metrics_extractor = metrics_extractor
         self.convergence_checker = convergence_checker
         self.failure_metrics = failure_metrics
+        self.mission_initializer = mission_initializer
 
     @staticmethod
     def _design_vector(design: Any) -> np.ndarray:
@@ -141,6 +146,10 @@ class RCAIDEMissionEvaluator:
                 "with evaluate()."
             )
         try:
+            if self.mission_initializer is not None:
+                self.mission_initializer(
+                    mission, vehicle, np.array(vector, copy=True)
+                )
             mission_result = evaluate()
             if mission_result is None:
                 mission_result = mission

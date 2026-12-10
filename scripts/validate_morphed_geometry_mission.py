@@ -17,7 +17,11 @@ def main():
 
     from RCAIDE.Library.Methods.Geometry.Planform.wing_planform import wing_planform
     from cross_layout_morphing.adapters.rcaide_mission_morph import (
+        MorphedControlSurfaceMode,
         install_morphed_vlm_on_mission,
+    )
+    from cross_layout_morphing.reference_cases.control_surface_transition import (
+        build_737_bwb_elevator_morph_basis,
     )
     from cross_layout_morphing.rcaide_mission import (
         build_standard_climb_cruise_descent_mission,
@@ -47,10 +51,23 @@ def main():
     for vehicle in (reference_737, reference_bwb):
         for wing in vehicle.wings:
             wing_planform(wing)
+            for control in wing.control_surfaces:
+                control.deflection = 0.0
+                if hasattr(control, "secondary_deflection"):
+                    control.secondary_deflection = 0.0
 
     transition = build_737_bwb_whole_vehicle_transition(
         reference_737, reference_bwb,
         n_spanwise_panels=12, n_chordwise_panels=4,
+    )
+    elevator_basis = build_737_bwb_elevator_morph_basis(
+        reference_737, reference_bwb, transition,
+        n_spanwise_panels=12, n_chordwise_panels=4,
+    )
+    elevator_mode = MorphedControlSurfaceMode(
+        "elevator", elevator_basis,
+        "horizontal_stabilizer", "elevator",
+        "main_wing", "elevator",
     )
 
     def make_carrier(alpha):
@@ -90,6 +107,8 @@ def main():
             "native_mission": True,
             "native_vlm_solver": True,
             "activation_aware_circulation": True,
+            "morphed_control_surface_displacement": True,
+            "native_pitch_moment_trim": True,
             "morphed_neutral_point": True,
             "carrier_vehicle_supplies": [
                 "mass and inertia", "propulsion and fuel", "reference dimensions",
@@ -113,7 +132,7 @@ def main():
             chordwise_panels=4,
             compute_center_of_gravity=True,
             update_max_fuel_capacity=(alpha != 0.5),
-            compute_moments_of_inertia=False,
+            compute_moments_of_inertia=True,
         )
         mission = build_standard_climb_cruise_descent_mission(
             vehicle,
@@ -124,7 +143,8 @@ def main():
             solver_tolerance=1.0e-6,
             number_of_control_points=3,
             mission_tag=f"morphed_geometry_mission_{alpha:.2f}",
-            pitch_moment_trim=False,
+            pitch_moment_trim=True,
+            elevator_trim_guess_degrees=0.0,
         )
         installation = install_morphed_vlm_on_mission(
             mission,
@@ -132,17 +152,18 @@ def main():
             alpha,
             patch_order=panel_order,
             patch_stability=True,
+            control_surface_modes={"elevator": elevator_mode},
         )
         result = mission.evaluate()
         if result is None:
             result = mission
         converged = sequential_mission_converged(
             result, residual_tolerance=1.0e-5,
-            require_pitch_moment_trim=False,
+            require_pitch_moment_trim=True,
         )
         if not converged:
             raise RuntimeError(
-                f"Native RCAIDE Mission failed force convergence at morph fraction {alpha:.2f}."
+                f"Native RCAIDE force/pitch-moment Mission failed at morph fraction {alpha:.2f}."
             )
         metrics = extract_sequential_mission_metrics(
             result, vehicle, control_surface_tags=("elevator",)

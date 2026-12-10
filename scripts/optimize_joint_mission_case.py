@@ -34,6 +34,17 @@ from cross_layout_morphing.joint_optimization import (
     OutputConstraint,
 )
 from cross_layout_morphing.mission import RCAIDEMissionEvaluator
+from cross_layout_morphing.adapters import (
+    MorphedControlSurfaceMode,
+    install_morphed_vlm_on_mission,
+)
+from cross_layout_morphing.reference_cases.control_surface_transition import (
+    build_737_bwb_elevator_morph_basis,
+)
+from cross_layout_morphing.reference_cases.whole_vehicle_transition import (
+    build_737_bwb_whole_vehicle_transition,
+    whole_vehicle_vlm_patch_order,
+)
 from cross_layout_morphing.rcaide_mission import (
     build_standard_climb_cruise_descent_mission,
     build_vehicle_analyses,
@@ -63,11 +74,12 @@ def _factories():
             make_737(), make_bwb(), fraction=fraction
         )
 
-    return {
+    factories = {
         "737": (make_737, "transport"),
         "transition": (make_transition, "transport"),
         "bwb": (make_bwb, "bwb"),
     }
+    return factories, (make_737, make_bwb)
 
 
 def _design_variables(layout_name: str, *, pitch_moment_trim: bool = False):
@@ -108,8 +120,94 @@ def _design_variables(layout_name: str, *, pitch_moment_trim: bool = False):
     return variables
 
 def _make_problem(layout_name: str, vehicle_factory, weight_model: str, *,
+                  endpoint_factories,
                   max_mission_cm: float = 0.01,
                   pitch_moment_trim: bool = False):
+
+    def apply_planform_design(vehicle, design):
+        from RCAIDE.Library.Methods.Geometry.Planform.wing_planform import wing_planform
+
+        wing = vehicle.wings["main_wing"]
+        reference_area_ratio = float(vehicle.reference_area) / float(wing.areas.reference)
+        wing.spans.projected = float(wing.spans.projected) * design["wing_span_scale"]
+        wing.chords.root = float(wing.chords.root) * design["wing_root_chord_scale"]
+        sweep_delta = np.deg2rad(design["wing_sweep_delta_deg"])
+        twist_delta = np.deg2rad(design["wing_twist_delta_deg"])
+        wing.sweeps.quarter_chord = float(wing.sweeps.quarter_chord) + sweep_delta
+        for section in wing.segments:
+            if section.sweeps.quarter_chord is not None:
+                section.sweeps.quarter_chord = float(section.sweeps.quarter_chord) + sweep_delta
+            section.twist = float(section.twist) + twist_delta
+
+        if "horizontal_tail_scale" in design and "horizontal_stabilizer" in vehicle.wings:
+            tail = vehicle.wings["horizontal_stabilizer"]
+            tail_scale = np.sqrt(design["horizontal_tail_scale"])
+            tail.spans.projected = float(tail.spans.projected) * tail_scale
+            tail.chords.root = float(tail.chords.root) * tail_scale
+
+        for candidate_wing in vehicle.wings:
+            wing_planform(candidate_wing)
+        vehicle.reference_area = reference_area_ratio * float(wing.areas.reference)
+        vehicle.reference_span = float(wing.spans.projected)
+        vehicle.reference_chord = float(wing.chords.mean_aerodynamic)
+        return vehicle
+
+    def build_morph_pair_and_control_modes(design):
+        source_factory, target_factory = endpoint_factories
+        source_vehicle = apply_planform_design(source_factory(), design)
+        target_vehicle = apply_planform_design(target_factory(), design)
+
+        # Canonical endpoint lattices are the zero-command reference.
+        # Mission commands are applied through the displacement bases inside
+        # every native VLM call, including RCAIDE's control finite differences.
+        for endpoint_vehicle in (source_vehicle, target_vehicle):
+            for endpoint_wing in endpoint_vehicle.wings:
+                for control in endpoint_wing.control_surfaces:
+                    control.deflection = 0.0
+                    if hasattr(control, "secondary_deflection"):
+                        control.secondary_deflection = 0.0
+
+        transition = build_737_bwb_whole_vehicle_transition(
+            source_vehicle, target_vehicle,
+            n_spanwise_panels=12, n_chordwise_panels=4,
+        )
+        common = dict(n_spanwise_panels=12, n_chordwise_panels=4)
+        elevator_basis = build_737_bwb_elevator_morph_basis(
+            source_vehicle, target_vehicle, transition, **common
+        )
+        flap_basis = build_737_bwb_elevator_morph_basis(
+            source_vehicle, target_vehicle, transition,
+            source_wing_tag="main_wing",
+            target_wing_tag="main_wing",
+            control_surface_tag="flap",
+            target_control_surface_tags=("flap",),
+            **common,
+        )
+        aileron_basis = build_737_bwb_elevator_morph_basis(
+            source_vehicle, target_vehicle, transition,
+            source_wing_tag="main_wing",
+            target_wing_tag="main_wing",
+            control_surface_tag="aileron",
+            target_control_surface_tags=("aileron",),
+            target_elevon_tags=("aileron",),
+            **common,
+        )
+        modes = {
+            "elevator": MorphedControlSurfaceMode(
+                "elevator", elevator_basis,
+                "horizontal_stabilizer", "elevator",
+                "main_wing", "elevator",
+            ),
+            "flap": MorphedControlSurfaceMode(
+                "flap", flap_basis,
+                "main_wing", "flap", "main_wing", "flap",
+            ),
+            "aileron": MorphedControlSurfaceMode(
+                "aileron", aileron_basis,
+                "main_wing", "aileron", "main_wing", "aileron",
+            ),
+        }
+        return transition, modes
     if not np.isfinite(max_mission_cm) or max_mission_cm <= 0.0:
         raise ValueError("max_mission_cm must be finite and positive.")
     if not isinstance(pitch_moment_trim, bool):
@@ -133,29 +231,7 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, *,
             if layout_name == "transition"
             else vehicle_factory()
         )
-        wing = vehicle.wings["main_wing"]
-        reference_area_ratio = float(vehicle.reference_area) / float(wing.areas.reference)
-
-        wing.spans.projected = float(wing.spans.projected) * design["wing_span_scale"]
-        wing.chords.root = float(wing.chords.root) * design["wing_root_chord_scale"]
-        sweep_delta = np.deg2rad(design["wing_sweep_delta_deg"])
-        twist_delta = np.deg2rad(design["wing_twist_delta_deg"])
-        wing.sweeps.quarter_chord = float(wing.sweeps.quarter_chord) + sweep_delta
-        for segment in wing.segments:
-            if segment.sweeps.quarter_chord is not None:
-                segment.sweeps.quarter_chord = float(segment.sweeps.quarter_chord) + sweep_delta
-            segment.twist = float(segment.twist) + twist_delta
-
-        from RCAIDE.Library.Methods.Geometry.Planform.wing_planform import wing_planform
-        wing_planform(wing)
-        vehicle.reference_area = reference_area_ratio * float(wing.areas.reference)
-
-        if "horizontal_tail_scale" in design:
-            tail = vehicle.wings["horizontal_stabilizer"]
-            tail_scale = np.sqrt(design["horizontal_tail_scale"])
-            tail.spans.projected = float(tail.spans.projected) * tail_scale
-            tail.chords.root = float(tail.chords.root) * tail_scale
-            wing_planform(tail)
+        apply_planform_design(vehicle, design)
 
         vehicle.mass_properties.payload = design["payload_mass_kg"]
         max_fuel = float(getattr(vehicle.mass_properties, "max_fuel", 0.0) or 0.0)
@@ -215,7 +291,7 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, *,
         )
 
     def metrics_extractor(mission_result, vehicle, vector):
-        return extract_sequential_mission_metrics(
+        metrics = extract_sequential_mission_metrics(
             mission_result,
             vehicle,
             vector,
@@ -227,6 +303,15 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, *,
                 if f"{tag}_deflection_rad" in unpack(vector)
             },
         )
+        installation = installation_state.get("installation")
+        if installation is None:
+            raise RuntimeError("Morphed VLM installation was not attached before Mission evaluation.")
+        if installation.aerodynamic_vlm_calls < 1 or installation.stability_vlm_calls < 1:
+            raise RuntimeError("Mission did not execute both morphed aerodynamic and stability VLM paths.")
+        metrics["morphed_aerodynamic_vlm_calls"] = float(installation.aerodynamic_vlm_calls)
+        metrics["morphed_stability_vlm_calls"] = float(installation.stability_vlm_calls)
+        metrics["morphed_layout_fraction"] = float(installation.morph_fraction)
+        return metrics
 
     def failure_metrics(mission_result, vehicle, vector):
         del mission_result, vector
@@ -266,11 +351,30 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, *,
             metrics[f"{surface_tag}_deflection_max"] = 1.0
         return metrics
 
+    installation_state = {}
+
+    def mission_initializer(mission, vehicle, vector):
+        design = unpack(vector)
+        morph_transition, control_modes = build_morph_pair_and_control_modes(design)
+        morph_fraction = design.get(
+            "layout_fraction",
+            0.0 if layout_name == "737" else 1.0 if layout_name == "bwb" else 0.5,
+        )
+        installation_state["installation"] = install_morphed_vlm_on_mission(
+            mission,
+            morph_transition,
+            morph_fraction,
+            patch_order=whole_vehicle_vlm_patch_order(),
+            patch_stability=True,
+            control_surface_modes=control_modes,
+        )
+
     evaluator = RCAIDEMissionEvaluator(
         vehicle_builder=vehicle_builder,
         analyses_builder=analyses_builder,
         mission_builder=mission_builder,
         metrics_extractor=metrics_extractor,
+        mission_initializer=mission_initializer,
         convergence_checker=lambda result: sequential_mission_converged(
             result,
             residual_tolerance=1.0e-5,
@@ -355,7 +459,7 @@ def main():
     )
     args = parser.parse_args()
 
-    factories = _factories()
+    factories, endpoint_factories = _factories()
     selected = tuple(factories) if args.layout == "all" else (args.layout,)
     reports = {}
     for layout in selected:
@@ -364,6 +468,7 @@ def main():
             layout,
             factory,
             weight_model,
+            endpoint_factories=endpoint_factories,
             max_mission_cm=args.max_mission_cm,
             pitch_moment_trim=args.pitch_moment_trim,
         )

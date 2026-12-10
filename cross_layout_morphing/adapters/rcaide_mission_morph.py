@@ -25,6 +25,72 @@ from .sectioned_vlm import VLMDistribution, sectioned_aircraft_to_vlm_distributi
 
 
 @dataclass(frozen=True)
+class MorphedControlSurfaceMode:
+    """Endpoint-aware displacement basis for one physical control channel."""
+
+    name: str
+    basis: Any
+    source_wing_tag: str
+    source_surface_tag: str
+    target_wing_tag: str
+    target_surface_tag: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise ValueError("Control mode name must be a non-empty string.")
+        if not callable(self.basis) or not hasattr(self.basis, "patch_ids"):
+            raise TypeError("Control mode basis must be callable and expose patch_ids.")
+        for field in (
+            "source_wing_tag", "source_surface_tag",
+            "target_wing_tag", "target_surface_tag",
+        ):
+            value = getattr(self, field)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{field} must be a non-empty string.")
+
+    @staticmethod
+    def _items(container: Any):
+        return container.values() if isinstance(container, Mapping) else container
+
+    def command_from_vehicle(self, vehicle: Any, morph_fraction: float) -> float:
+        """Read the active endpoint's physical deflection in radians.
+
+        Intermediate screening Vehicles retain the 737 control topology;
+        only the exact BWB endpoint reads the target-side command.
+        """
+        alpha = float(morph_fraction)
+        target = alpha >= 1.0 - 1.0e-12
+        wing_tag = self.target_wing_tag if target else self.source_wing_tag
+        surface_tag = self.target_surface_tag if target else self.source_surface_tag
+        wings = getattr(vehicle, "wings", None)
+        wing_matches = [
+            wing for wing in self._items(wings)
+            if getattr(wing, "tag", None) == wing_tag
+        ]
+        if len(wing_matches) != 1:
+            raise ValueError(
+                f"Expected one carrier wing {wing_tag!r} for control mode {self.name!r}; "
+                f"found {len(wing_matches)}."
+            )
+        controls = getattr(wing_matches[0], "control_surfaces", None)
+        surface_matches = [
+            surface for surface in self._items(controls)
+            if getattr(surface, "tag", None) == surface_tag
+        ]
+        if len(surface_matches) != 1:
+            raise ValueError(
+                f"Expected one carrier control surface {surface_tag!r} for mode "
+                f"{self.name!r}; found {len(surface_matches)}."
+            )
+        value = np.asarray(getattr(surface_matches[0], "deflection", np.nan), dtype=float)
+        if value.size != 1 or not np.all(np.isfinite(value)):
+            raise ValueError(
+                f"Carrier control command for mode {self.name!r} must be one finite scalar."
+            )
+        return float(value.reshape(-1)[0])
+
+
+@dataclass(frozen=True)
 class MorphedMissionVLMInstallation:
     morph_fraction: float
     patch_order: tuple[str, ...]
@@ -56,6 +122,8 @@ def build_morphed_vlm_distribution(
     n_cases: int = 1,
     patch_order: Sequence[str] | None = None,
     include_roles: Sequence[str] | None = None,
+    control_surface_modes: Mapping[str, MorphedControlSurfaceMode] | None = None,
+    control_commands: Mapping[str, float] | None = None,
 ) -> VLMDistribution:
     """Create a native-compatible VLM lattice and panel activation for a morph state."""
     alpha = float(morph_fraction)
@@ -69,9 +137,10 @@ def build_morphed_vlm_distribution(
         raise TypeError("transition must expose an AircraftGeometry source and evaluate().")
 
     state = evaluate(alpha)
-    ids = tuple(source.patch_ids if patch_order is None else patch_order)
-    if len(ids) != len(source.patch_ids) or set(ids) != set(source.patch_ids):
+    canonical_ids = tuple(source.patch_ids if patch_order is None else patch_order)
+    if len(canonical_ids) != len(source.patch_ids) or set(canonical_ids) != set(source.patch_ids):
         raise ValueError("patch_order must contain every canonical patch exactly once.")
+    ids = canonical_ids
     if include_roles is not None:
         roles = tuple(include_roles)
         if not roles or any(not isinstance(role, str) or not role for role in roles):
@@ -84,8 +153,36 @@ def build_morphed_vlm_distribution(
         {pid: source.patches[pid] for pid in ids},
         name=f"{source.name}_morph_{alpha:.6f}",
     )
-    points = {pid: state.points[pid] for pid in ids}
+    points = {pid: np.asarray(state.points[pid], dtype=float) for pid in ids}
     weights = {pid: state.activation_weights[pid] for pid in ids}
+    modes = dict(control_surface_modes or {})
+    commands = dict(control_commands or {})
+    if set(commands) - set(modes):
+        raise ValueError("control_commands references a mode absent from control_surface_modes.")
+    for mode_name, mode in modes.items():
+        if not isinstance(mode, MorphedControlSurfaceMode):
+            raise TypeError("control_surface_modes values must be MorphedControlSurfaceMode objects.")
+        if mode_name != mode.name:
+            raise ValueError("control_surface_modes keys must match each mode's name.")
+        if set(mode.basis.patch_ids) != set(source.patch_ids):
+            raise ValueError(
+                f"Control mode {mode_name!r} must cover the complete canonical patch inventory."
+            )
+        command = float(commands.get(mode_name, 0.0))
+        if not np.isfinite(command):
+            raise ValueError(f"Control command {mode_name!r} must be finite.")
+        displacement = mode.basis(alpha, np)
+        if not isinstance(displacement, Mapping) or set(displacement) != set(source.patch_ids):
+            raise ValueError(f"Control mode {mode_name!r} returned an invalid patch mapping.")
+        for pid in ids:
+            delta = np.asarray(displacement[pid], dtype=float)
+            if delta.shape == (1,) + points[pid].shape:
+                delta = delta[0]
+            if delta.shape != points[pid].shape or not np.all(np.isfinite(delta)):
+                raise ValueError(
+                    f"Control mode {mode_name!r} displacement for {pid!r} has an invalid shape or value."
+                )
+            points[pid] = points[pid] + command * delta
     distribution = sectioned_aircraft_to_vlm_distribution(
         geometry, points, n_cases=int(n_cases), patch_order=ids
     )
@@ -98,6 +195,12 @@ def build_morphed_vlm_distribution(
         pid: float(np.asarray(weights[pid])) for pid in ids
     }
     distribution["patch_ids"] = ids
+    distribution["canonical_patch_order"] = canonical_ids
+    distribution["n_cases"] = int(n_cases)
+    distribution["include_roles"] = None if include_roles is None else tuple(include_roles)
+    distribution["control_surface_commands"] = {
+        name: float(commands.get(name, 0.0)) for name in modes
+    }
     return distribution
 
 
@@ -196,6 +299,32 @@ def build_morphed_vlm_geometry_proxy(
     )
 
 
+def _distribution_for_vehicle(
+    transition: Any,
+    morph_fraction: float,
+    base_distribution: Mapping[str, Any],
+    vehicle: Any,
+    control_surface_modes: Mapping[str, MorphedControlSurfaceMode],
+) -> Mapping[str, Any]:
+    if not control_surface_modes:
+        return base_distribution
+    commands = {
+        name: mode.command_from_vehicle(vehicle, morph_fraction)
+        for name, mode in control_surface_modes.items()
+    }
+    return build_morphed_vlm_distribution(
+        transition,
+        morph_fraction,
+        n_cases=int(base_distribution["n_cases"]),
+        patch_order=tuple(base_distribution.get(
+            "canonical_patch_order", base_distribution["patch_ids"]
+        )),
+        include_roles=base_distribution.get("include_roles"),
+        control_surface_modes=control_surface_modes,
+        control_commands=commands,
+    )
+
+
 def _clone_function(function: Any, globals_override: Mapping[str, Any]) -> FunctionType:
     if not isinstance(function, FunctionType):
         raise TypeError("RCAIDE VLM evaluation hooks must be Python functions.")
@@ -217,6 +346,9 @@ def make_morphed_vlm_compute(
     *,
     vlm_solver_factory: Callable[[Callable[..., Any]], Callable[..., Any]] = make_activation_aware_vlm_solver,
     call_counter: list[int] | None = None,
+    transition: Any | None = None,
+    morph_fraction: float | None = None,
+    control_surface_modes: Mapping[str, MorphedControlSurfaceMode] | None = None,
 ) -> Callable[..., Any]:
     """Clone RCAIDE evaluate_no_surrogate with a bound activation-aware native VLM."""
     if not isinstance(native_compute, FunctionType):
@@ -227,13 +359,24 @@ def make_morphed_vlm_compute(
     solver = vlm_solver_factory(native_vlm)
     if not callable(solver):
         raise TypeError("vlm_solver_factory must return a callable VLM solver.")
+    modes = dict(control_surface_modes or {})
+    if modes and (transition is None or morph_fraction is None):
+        raise ValueError("Dynamic control modes require transition and morph_fraction.")
 
     def bound_vlm(conditions: Any, settings: Any, vehicle: Any, VD: Any = None) -> Any:
         del VD
         if call_counter is not None:
             call_counter[0] += 1
-        proxy = build_morphed_vlm_geometry_proxy(vehicle, aircraft_geometry, distribution)
-        return solver(conditions, settings, proxy, VD=distribution)
+        current_distribution = (
+            _distribution_for_vehicle(
+                transition, float(morph_fraction), distribution, vehicle, modes
+            )
+            if modes else distribution
+        )
+        proxy = build_morphed_vlm_geometry_proxy(
+            vehicle, aircraft_geometry, current_distribution
+        )
+        return solver(conditions, settings, proxy, VD=current_distribution)
 
     return _clone_function(native_compute, {"VLM": bound_vlm})
 
@@ -245,6 +388,9 @@ def _make_morphed_neutral_point_initializer(
     *,
     vlm_solver_factory: Callable[[Callable[..., Any]], Callable[..., Any]],
     call_counter: list[int],
+    transition: Any,
+    morph_fraction: float,
+    control_surface_modes: Mapping[str, MorphedControlSurfaceMode],
 ) -> Callable[..., Any]:
     original_initialize = stability.initialize
     initializer_function = getattr(original_initialize, "__func__", original_initialize)
@@ -261,8 +407,13 @@ def _make_morphed_neutral_point_initializer(
     def bound_vlm(conditions: Any, settings: Any, vehicle: Any, VD: Any = None) -> Any:
         del VD
         call_counter[0] += 1
-        proxy = build_morphed_vlm_geometry_proxy(vehicle, aircraft_geometry, distribution)
-        return solver(conditions, settings, proxy, VD=distribution)
+        current_distribution = _distribution_for_vehicle(
+            transition, morph_fraction, distribution, vehicle, control_surface_modes
+        )
+        proxy = build_morphed_vlm_geometry_proxy(
+            vehicle, aircraft_geometry, current_distribution
+        )
+        return solver(conditions, settings, proxy, VD=current_distribution)
 
     neutral_globals = dict(neutral_point_function.__globals__)
     neutral_globals["VLM"] = bound_vlm
@@ -294,6 +445,7 @@ def install_morphed_vlm_on_mission(
     patch_order: Sequence[str] | None = None,
     patch_stability: bool = True,
     vlm_solver_factory: Callable[[Callable[..., Any]], Callable[..., Any]] = make_activation_aware_vlm_solver,
+    control_surface_modes: Mapping[str, MorphedControlSurfaceMode] | None = None,
 ) -> MorphedMissionVLMInstallation:
     """Install morphed VLM lattices into every native RCAIDE Mission segment.
 
@@ -309,6 +461,11 @@ def install_morphed_vlm_on_mission(
         raise ValueError("morph_fraction must be finite and lie in [0, 1].")
     if not callable(vlm_solver_factory):
         raise TypeError("vlm_solver_factory must be callable.")
+    modes = dict(control_surface_modes or {})
+    if any(not isinstance(mode, MorphedControlSurfaceMode) for mode in modes.values()):
+        raise TypeError("control_surface_modes values must be MorphedControlSurfaceMode objects.")
+    if any(name != mode.name for name, mode in modes.items()):
+        raise ValueError("control_surface_modes keys must match each mode's name.")
     segments = getattr(mission, "segments", None)
     if segments is None or not callable(getattr(segments, "items", None)):
         raise TypeError("mission must expose an RCAIDE-like segments mapping.")
@@ -352,6 +509,9 @@ def install_morphed_vlm_on_mission(
                     compute, transition.source, _distribution,
                     vlm_solver_factory=vlm_solver_factory,
                     call_counter=aero_counter,
+                    transition=transition,
+                    morph_fraction=alpha,
+                    control_surface_modes=modes,
                 )
                 _aero.vortex_distribution = _distribution
 
@@ -390,6 +550,9 @@ def install_morphed_vlm_on_mission(
                     stability, transition.source, stability_distribution,
                     vlm_solver_factory=vlm_solver_factory,
                     call_counter=stability_counter,
+                    transition=transition,
+                    morph_fraction=alpha,
+                    control_surface_modes=modes,
                 )
                 seen_stability.add(id(stability))
                 stability_count += 1
@@ -409,6 +572,7 @@ def install_morphed_vlm_on_mission(
 
 __all__ = [
     "MorphedMissionVLMInstallation",
+    "MorphedControlSurfaceMode",
     "build_morphed_vlm_distribution",
     "build_morphed_vlm_geometry_proxy",
     "make_morphed_vlm_compute",
