@@ -106,6 +106,29 @@ remains the gradient-based aerodynamic layer; the next integration step is to
 propagate a consistent full-vehicle geometry/mass/control update into the
 RCAIDE mission derivative machinery.
 
+## BWB multi-surface pitch-control handoff
+
+The 737 and 50% transition screening vehicle continue to use the physical
+horizontal-tail elevator as their longitudinal control variable. The BWB
+Mission case now promotes three pitch-capable main-wing surfaces to separate
+design variables: the inboard elevator, flap and outboard aileron.
+
+For the BWB candidate only, the flap and aileron are copied into RCAIDE Elevon
+components with synchronized duplicate-side deflection. This avoids applying
+the ordinary differential aileron sign convention to a symmetric pitch
+command. The optimizer then sets each physical surface command independently
+in radians. The sequential metric extractor reports each surface's cruise
+deflection and mission-wide absolute maximum, together with a combined
+pitch-control maximum and RMS effort. Each surface and the combined mode are
+screened against a 25-degree travel limit.
+
+This is a nonlinear mission-level control parameterization, not a claim that
+the local VLM control-allocation weights are universally optimal at every
+mission condition. The VLM-derived allocator remains the initial local
+effectiveness model; a subsequent step should re-identify or constrain the
+allocation across Mach, lift coefficient, CG and morph fraction, then replace
+the common screening travel limit with verified actuator limits.
+
 ## Running
 
     python scripts/validate_layout_mission_cases.py

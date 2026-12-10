@@ -39,7 +39,8 @@ from cross_layout_morphing.rcaide_mission import (
     build_vehicle_analyses,
     sequential_mission_converged,
     extract_sequential_mission_metrics,
-    set_control_surface_deflection,
+    configure_symmetric_elevons,
+    set_control_surface_deflections,
     shift_payload_loading_stations,
 )
 from cross_layout_morphing.reference_cases.mission_transition import (
@@ -82,6 +83,11 @@ def _design_variables(layout_name: str):
         DesignVariable("cruise_air_speed_m_s", "mission", 230.412, 205.0, 250.0, 230.0),
         DesignVariable("cruise_distance_m", "mission", 1852000.0, 926000.0, 4000000.0, 1852000.0),
     ]
+    if layout_name == "bwb":
+        variables.extend([
+            DesignVariable("flap_deflection_rad", "control", 0.0, -0.436332, 0.436332, 0.436332),
+            DesignVariable("aileron_deflection_rad", "control", 0.0, -0.436332, 0.436332, 0.436332),
+        ])
     if layout_name == "transition":
         variables.insert(
             0,
@@ -98,6 +104,11 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str):
     variables = _design_variables(layout_name)
     names = [item.name for item in variables]
     index = {name: i for i, name in enumerate(names)}
+    control_surface_tags = (
+        ("elevator", "flap", "aileron")
+        if layout_name == "bwb"
+        else ("elevator",)
+    )
 
     def unpack(vector):
         return {name: float(vector[i]) for name, i in index.items()}
@@ -140,11 +151,22 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str):
             # fuel-reserve constraint fail before the mission even started.
             vehicle.mass_properties.fuel = 0.85 * max_fuel
         shift_payload_loading_stations(vehicle, design["payload_station_shift_m"])
-        set_control_surface_deflection(
-            vehicle,
-            surface_tag="elevator",
-            deflection_radians=design["elevator_deflection_rad"],
-        )
+        control_commands = {
+            "elevator": design["elevator_deflection_rad"],
+        }
+        if layout_name == "bwb":
+            # The BWB uses its inboard elevator plus symmetric flap/aileron
+            # elevons as independent pitch-control design variables.
+            configure_symmetric_elevons(
+                vehicle,
+                wing_tag="main_wing",
+                surface_tags=("flap", "aileron"),
+            )
+            control_commands.update({
+                "flap": design["flap_deflection_rad"],
+                "aileron": design["aileron_deflection_rad"],
+            })
+        set_control_surface_deflections(vehicle, control_commands)
         return vehicle
 
     def analyses_builder(vehicle, vector):
@@ -175,10 +197,18 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str):
             mission_tag=f"{layout_name}_joint_design_mission",
         )
 
+    def metrics_extractor(mission_result, vehicle, vector):
+        return extract_sequential_mission_metrics(
+            mission_result,
+            vehicle,
+            vector,
+            control_surface_tags=control_surface_tags,
+        )
+
     def failure_metrics(mission_result, vehicle, vector):
         del mission_result, vector
         cg = float(np.asarray(vehicle.mass_properties.center_of_gravity).reshape(-1, 3)[0, 0])
-        return {
+        metrics = {
             "fuel_burn": 1.0e6,
             "takeoff_mass": float(vehicle.mass_properties.max_takeoff) + 1.0e6,
             "landing_mass": 1.0e6,
@@ -204,13 +234,19 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str):
             "mtow_margin": -1.0e6,
             "payload_margin": -1.0e6,
             "fuel_margin": -1.0,
+            "pitch_control_deflection_max": 1.0,
+            "pitch_control_deflection_rms": 1.0,
         }
+        for surface_tag in control_surface_tags:
+            metrics[f"{surface_tag}_deflection_rad"] = 1.0
+            metrics[f"{surface_tag}_deflection_max"] = 1.0
+        return metrics
 
     evaluator = RCAIDEMissionEvaluator(
         vehicle_builder=vehicle_builder,
         analyses_builder=analyses_builder,
         mission_builder=mission_builder,
-        metrics_extractor=extract_sequential_mission_metrics,
+        metrics_extractor=metrics_extractor,
         convergence_checker=lambda result: sequential_mission_converged(
             result, residual_tolerance=1.0e-5
         ),
@@ -228,11 +264,20 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str):
         OutputConstraint("pitch_moment_coefficient", "=", 0.0, 0.05),
         OutputConstraint("static_margin_min", ">", 0.05, 0.05),
         OutputConstraint("cg_x_drift_abs", "<", 0.50, 0.50),
-        OutputConstraint("elevator_deflection_max", "<", np.deg2rad(25.0), np.deg2rad(25.0)),
+        OutputConstraint("pitch_control_deflection_max", "<", np.deg2rad(25.0), np.deg2rad(25.0)),
         OutputConstraint("mtow_margin", ">", 0.0, mtow),
         OutputConstraint("payload_margin", ">", 0.0, max_payload),
         OutputConstraint("fuel_margin", ">", 0.15, 0.15),
     ]
+    for surface_tag in control_surface_tags:
+        constraints.append(
+            OutputConstraint(
+                f"{surface_tag}_deflection_max",
+                "<",
+                np.deg2rad(25.0),
+                np.deg2rad(25.0),
+            )
+        )
     return JointDesignProblem(
         evaluator,
         variables,

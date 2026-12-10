@@ -8,6 +8,8 @@ reserve are exposed as constraints in JointDesignProblem.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
+from copy import deepcopy
 from typing import Any
 
 import numpy as np
@@ -138,6 +140,120 @@ def set_control_surface_deflection(
         )
     matches[0].deflection = value
 
+
+def configure_symmetric_elevons(
+    vehicle: Any,
+    *,
+    wing_tag: str = "main_wing",
+    surface_tags: tuple[str, ...] = ("flap", "aileron"),
+    elevon_factory: Any = None,
+) -> tuple[str, ...]:
+    """Convert selected BWB pitch surfaces to synchronized symmetric elevons.
+
+    RCAIDE's ordinary aileron duplicates with opposite signs. A pitch-control
+    mode needs the left/right surfaces to move together, so the selected
+    surfaces are copied into native Elevon components with sign_duplicate=+1.
+    The conversion is performed on the candidate vehicle, never on a reference
+    vehicle shared by another design evaluation.
+    """
+    if not isinstance(wing_tag, str) or not wing_tag.strip():
+        raise ValueError("wing_tag must be a non-empty string.")
+    tags = tuple(surface_tags)
+    if (
+        not tags
+        or any(not isinstance(tag, str) or not tag.strip() for tag in tags)
+        or len(set(tags)) != len(tags)
+    ):
+        raise ValueError("surface_tags must contain unique non-empty strings.")
+
+    wings = vehicle.wings
+    wing_items = wings.values() if isinstance(wings, Mapping) else wings
+    wing_matches = [
+        wing for wing in wing_items if getattr(wing, "tag", None) == wing_tag
+    ]
+    if len(wing_matches) != 1:
+        raise ValueError(
+            f"Expected exactly one wing tagged {wing_tag!r}; found {len(wing_matches)}."
+        )
+    wing = wing_matches[0]
+    controls = wing.control_surfaces
+    control_items = controls.values() if isinstance(controls, Mapping) else controls
+    converted: list[str] = []
+
+    for tag in tags:
+        matches = [
+            surface for surface in control_items
+            if getattr(surface, "tag", None) == tag
+        ]
+        if len(matches) != 1:
+            raise ValueError(
+                f"Expected exactly one control surface {tag!r} on {wing_tag!r}; "
+                f"found {len(matches)}."
+            )
+        original = matches[0]
+        if type(original).__name__.lower() == "elevon":
+            original.sign_duplicate = 1.0
+            original.secondary_deflection = 0.0
+            converted.append(tag)
+            continue
+
+        factory = elevon_factory
+        if factory is None:
+            try:
+                import RCAIDE
+                factory = RCAIDE.Library.Components.Wings.Control_Surfaces.Elevon
+            except ImportError as error:
+                raise ImportError(
+                    "configure_symmetric_elevons requires the pinned RCAIDE Elevon component."
+                ) from error
+        if not callable(factory):
+            raise TypeError("elevon_factory must be callable.")
+        elevon = factory()
+        if isinstance(original, Mapping):
+            for key, value in original.items():
+                try:
+                    elevon[key] = deepcopy(value)
+                except (AttributeError, TypeError):
+                    setattr(elevon, key, deepcopy(value))
+        else:
+            for key, value in vars(original).items():
+                setattr(elevon, key, deepcopy(value))
+        elevon.tag = tag
+        elevon.sign_duplicate = 1.0
+        elevon.secondary_deflection = 0.0
+
+        if isinstance(controls, Mapping):
+            controls[tag] = elevon
+        else:
+            index = next(
+                i for i, surface in enumerate(controls)
+                if getattr(surface, "tag", None) == tag
+            )
+            controls[index] = elevon
+        control_items = controls.values() if isinstance(controls, Mapping) else controls
+        converted.append(tag)
+
+    return tuple(converted)
+
+
+def set_control_surface_deflections(
+    vehicle: Any,
+    commands: Mapping[str, float],
+    *,
+    wing_tag: str | None = None,
+) -> None:
+    """Apply a named set of physical control-surface commands in radians."""
+    if not isinstance(commands, Mapping) or not commands:
+        raise ValueError("commands must be a non-empty mapping of surface tags to radians.")
+    for tag, value in commands.items():
+        if not isinstance(tag, str) or not tag.strip():
+            raise ValueError("Every control-surface command must have a non-empty tag.")
+        set_control_surface_deflection(
+            vehicle,
+            surface_tag=tag,
+            deflection_radians=value,
+            wing_tag=wing_tag,
+        )
 
 
 def shift_payload_loading_stations(
@@ -400,11 +516,19 @@ def extract_sequential_mission_metrics(
     design: Any = None,
     *,
     segment_tags: tuple[str, ...] = ("climb", "cruise", "descent"),
+    control_surface_tags: tuple[str, ...] = ("elevator",),
 ) -> dict[str, float]:
-    """Aggregate mission-wide fuel, mass, CG and stability with cruise trim outputs."""
+    """Aggregate mission-wide fuel, mass, CG, stability and selected controls."""
     del design
     if not isinstance(segment_tags, tuple) or not segment_tags:
         raise ValueError("segment_tags must be a non-empty tuple.")
+    if (
+        not isinstance(control_surface_tags, tuple)
+        or not control_surface_tags
+        or any(not isinstance(tag, str) or not tag.strip() for tag in control_surface_tags)
+        or len(set(control_surface_tags)) != len(control_surface_tags)
+    ):
+        raise ValueError("control_surface_tags must be a non-empty tuple of unique tags.")
     segments = [mission_result.segments[tag] for tag in segment_tags]
     if "cruise" not in segment_tags:
         raise ValueError("segment_tags must include the cruise segment.")
@@ -450,13 +574,25 @@ def extract_sequential_mission_metrics(
         ).reshape(-1)
         for tag, segment in zip(segment_tags, segments)
     ]
-    elevator_histories = [
-        _finite_array(
-            segment.conditions.control_surfaces.elevator.deflection,
-            f"{tag} elevator deflection",
-        ).reshape(-1)
-        for tag, segment in zip(segment_tags, segments)
-    ]
+    control_surface_histories: dict[str, list[np.ndarray]] = {}
+    for surface_tag in control_surface_tags:
+        histories = []
+        for segment_tag, segment in zip(segment_tags, segments):
+            surface = getattr(
+                segment.conditions.control_surfaces, surface_tag, None
+            )
+            if surface is None or not hasattr(surface, "deflection"):
+                raise ValueError(
+                    f"{segment_tag} mission output is missing control surface "
+                    f"{surface_tag!r}."
+                )
+            histories.append(
+                _finite_array(
+                    surface.deflection,
+                    f"{segment_tag} {surface_tag} deflection",
+                ).reshape(-1)
+            )
+        control_surface_histories[surface_tag] = histories
     force_x_histories = [
         _finite_array(
             segment.state.residuals.mission.force_x,
@@ -478,7 +614,6 @@ def extract_sequential_mission_metrics(
 
     cg_all = np.concatenate(cg_histories, axis=0)
     cm_all_values = np.concatenate(cm_all)
-    elevator_all = np.concatenate(elevator_histories)
     force_all = np.concatenate(
         [np.abs(item) for item in force_x_histories + force_z_histories]
     )
@@ -501,12 +636,22 @@ def extract_sequential_mission_metrics(
         "lift_trim_residual": float(np.mean(force_z_histories[segment_tags.index("cruise")])),
         "axial_force_residual": float(np.mean(force_x_histories[segment_tags.index("cruise")])),
         "mission_force_residual_max": float(np.max(force_all)),
-        "elevator_deflection_rad": float(
-            np.mean(elevator_histories[segment_tags.index("cruise")])
-        ),
-        "elevator_deflection_max": float(np.max(np.abs(elevator_all))),
         "range": float(range_history[-1]),
     }
+    all_control_deflections = []
+    for surface_tag, histories in control_surface_histories.items():
+        all_values = np.concatenate(histories)
+        cruise_values = histories[segment_tags.index("cruise")]
+        outputs[f"{surface_tag}_deflection_rad"] = float(np.mean(cruise_values))
+        outputs[f"{surface_tag}_deflection_max"] = float(np.max(np.abs(all_values)))
+        all_control_deflections.append(all_values)
+    all_control_values = np.concatenate(all_control_deflections)
+    outputs["pitch_control_deflection_max"] = float(
+        np.max(np.abs(all_control_values))
+    )
+    outputs["pitch_control_deflection_rms"] = float(
+        np.sqrt(np.mean(np.square(all_control_values)))
+    )
 
     mass_properties = vehicle.mass_properties
     for source_name, output_name in (

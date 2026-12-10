@@ -12,9 +12,11 @@ from cross_layout_morphing.mission import MissionEvaluation
 from cross_layout_morphing.rcaide_mission import (
     cruise_mission_converged,
     extract_cruise_mission_metrics,
+    configure_symmetric_elevons,
     extract_sequential_mission_metrics,
     sequential_mission_converged,
     set_control_surface_deflection,
+    set_control_surface_deflections,
     shift_payload_loading_stations,
 )
 from cross_layout_morphing.reference_cases.mission_transition import (
@@ -157,6 +159,64 @@ def test_joint_optimizer_rejects_more_equalities_than_design_variables():
         problem.optimize(max_iterations=2)
 
 
+def test_symmetric_elevon_configuration_preserves_surface_geometry_and_sign():
+    class FakeElevon:
+        pass
+
+    flap = SimpleNamespace(
+        tag="flap",
+        deflection=0.0,
+        span_fraction_start=0.2,
+        span_fraction_end=0.7,
+        chord_fraction=0.25,
+        configuration_type="double_slotted",
+    )
+    aileron = SimpleNamespace(
+        tag="aileron",
+        deflection=0.0,
+        span_fraction_start=0.7,
+        span_fraction_end=0.95,
+        chord_fraction=0.18,
+        sign_duplicate=-1.0,
+    )
+    controls = {"flap": flap, "aileron": aileron}
+    wing = SimpleNamespace(tag="main_wing", control_surfaces=controls)
+    vehicle = SimpleNamespace(wings=[wing])
+
+    converted = configure_symmetric_elevons(
+        vehicle,
+        surface_tags=("flap", "aileron"),
+        elevon_factory=FakeElevon,
+    )
+
+    assert converted == ("flap", "aileron")
+    assert isinstance(controls["flap"], FakeElevon)
+    assert isinstance(controls["aileron"], FakeElevon)
+    assert controls["flap"].span_fraction_start == pytest.approx(0.2)
+    assert controls["aileron"].span_fraction_end == pytest.approx(0.95)
+    assert controls["flap"].sign_duplicate == pytest.approx(1.0)
+    assert controls["aileron"].sign_duplicate == pytest.approx(1.0)
+    assert controls["flap"].secondary_deflection == pytest.approx(0.0)
+    assert controls["aileron"].secondary_deflection == pytest.approx(0.0)
+
+
+def test_control_surface_command_mapping_updates_multiple_surfaces():
+    elevator = SimpleNamespace(tag="elevator", deflection=0.0)
+    flap = SimpleNamespace(tag="flap", deflection=0.0)
+    wing = SimpleNamespace(
+        tag="main_wing",
+        control_surfaces={"elevator": elevator, "flap": flap},
+    )
+    vehicle = SimpleNamespace(wings=[wing])
+    set_control_surface_deflections(
+        vehicle,
+        {"elevator": 0.1, "flap": -0.05},
+        wing_tag="main_wing",
+    )
+    assert elevator.deflection == pytest.approx(0.1)
+    assert flap.deflection == pytest.approx(-0.05)
+
+
 def test_control_surface_deflection_updates_exact_physical_surface():
     surface = SimpleNamespace(tag="elevator", deflection=0.0)
     wing = SimpleNamespace(tag="horizontal_stabilizer", control_surfaces=[surface])
@@ -247,9 +307,23 @@ def test_transition_vehicle_requires_an_interior_layout_fraction(fraction):
         build_planform_transition_vehicle(None, None, fraction=fraction)
 
 
-def _fake_segment_with_mass_and_range(mass, cg_x, aircraft_range, cm, static_margin):
+def _fake_segment_with_mass_and_range(
+    mass, cg_x, aircraft_range, cm, static_margin, control_surface_deflections=None
+):
     result = _fake_cruise_result()
     segment = result.segments["cruise"]
+    if control_surface_deflections:
+        controls = {
+            "elevator": SimpleNamespace(
+                deflection=np.asarray([[0.05], [0.05], [0.05]])
+            )
+        }
+        for tag, values in control_surface_deflections.items():
+            array = np.asarray(values, dtype=float)
+            if array.shape == (3,):
+                array = array.reshape(3, 1)
+            controls[tag] = SimpleNamespace(deflection=array)
+        segment.conditions.control_surfaces = SimpleNamespace(**controls)
     segment.conditions.weights.vehicle.mass = np.asarray(
         [[mass], [mass - 5.0], [mass - 10.0]]
     )
@@ -301,6 +375,54 @@ def test_sequential_mission_metrics_aggregate_climb_cruise_descent():
     assert metrics["fuel_margin"] == pytest.approx((13000.0 - 40.0) / 26000.0)
     assert metrics["mtow_margin"] == pytest.approx(9000.0)
     assert metrics["payload_margin"] == pytest.approx(6000.0)
+
+
+def test_sequential_metrics_include_independent_bwb_pitch_control_surfaces():
+    result = SimpleNamespace(segments={
+        "climb": _fake_segment_with_mass_and_range(
+            70000.0, 20.0, 200000.0, 0.015, 0.07,
+            control_surface_deflections={
+                "flap": [0.20, 0.18, 0.16],
+                "aileron": [-0.08, -0.07, -0.06],
+            },
+        ),
+        "cruise": _fake_segment_with_mass_and_range(
+            69990.0, 20.2, 1200000.0, 0.02, 0.06,
+            control_surface_deflections={
+                "flap": [0.10, 0.10, 0.10],
+                "aileron": [-0.04, -0.04, -0.04],
+            },
+        ),
+        "descent": _fake_segment_with_mass_and_range(
+            69970.0, 20.3, 1400000.0, 0.03, 0.065,
+            control_surface_deflections={
+                "flap": [0.15, 0.12, 0.10],
+                "aileron": [-0.06, -0.05, -0.04],
+            },
+        ),
+    })
+    vehicle = SimpleNamespace(
+        mass_properties=SimpleNamespace(
+            payload=15000.0,
+            operating_empty=40000.0,
+            max_takeoff=79000.0,
+            max_payload=21000.0,
+            max_fuel=26000.0,
+            fuel=13000.0,
+        )
+    )
+    metrics = extract_sequential_mission_metrics(
+        result,
+        vehicle,
+        control_surface_tags=("elevator", "flap", "aileron"),
+    )
+    assert metrics["flap_deflection_rad"] == pytest.approx(0.10)
+    assert metrics["flap_deflection_max"] == pytest.approx(0.20)
+    assert metrics["aileron_deflection_rad"] == pytest.approx(-0.04)
+    assert metrics["aileron_deflection_max"] == pytest.approx(0.08)
+    assert metrics["elevator_deflection_max"] == pytest.approx(0.05)
+    assert metrics["pitch_control_deflection_max"] == pytest.approx(0.20)
+    assert metrics["pitch_control_deflection_rms"] > 0.0
 
 
 def test_sequential_mission_convergence_requires_all_flight_segments():
