@@ -182,3 +182,35 @@ def test_scheduled_control_allocation_applies_commands_to_native_vehicle_tags():
     assert result.allocation.success
     assert vehicle.wings[0].control_surfaces[0].deflection == pytest.approx(0.1)
     assert vehicle.wings[0].control_surfaces[1].deflection == pytest.approx(0.2)
+
+    
+def test_segment_control_configuration_uses_rcaide_diffed_config():
+    from copy import deepcopy
+    from types import SimpleNamespace
+
+    from cross_layout_morphing.rcaide_mission import _apply_segment_control_configuration
+
+    vehicle = SimpleNamespace(
+        tag="test_vehicle",
+        wings=[SimpleNamespace(
+            tag="main_wing",
+            control_surfaces=[
+                SimpleNamespace(tag="elevator", deflection=0.0),
+                SimpleNamespace(tag="flap", deflection=0.0),
+            ],
+        )],
+    )
+    segment = SimpleNamespace(tag="cruise", analyses=SimpleNamespace(vehicle=vehicle))
+
+    def config_factory(base):
+        return deepcopy(base)
+
+    _apply_segment_control_configuration(
+        segment,
+        vehicle,
+        {"elevator": 0.04, "flap": 0.02},
+        config_factory=config_factory,
+    )
+    assert segment.analyses.vehicle is not vehicle
+    assert segment.analyses.vehicle.wings[0].control_surfaces[0].deflection == pytest.approx(0.04)
+    assert segment.analyses.vehicle.wings[0].control_surfaces[1].deflection == pytest.approx(0.02)

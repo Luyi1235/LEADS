@@ -472,6 +472,41 @@ def build_trim_constrained_cruise_mission(
 
 
 
+
+def _apply_segment_control_configuration(
+    segment: Any,
+    vehicle: Any,
+    commands: Mapping[str, float],
+    *,
+    config_factory: Any = None,
+) -> None:
+    """Attach a per-segment RCAIDE vehicle configuration with control commands."""
+    if not commands:
+        return
+    if config_factory is None:
+        try:
+            import RCAIDE
+            config_factory = RCAIDE.Library.Components.Configs.Config
+        except ImportError as error:
+            raise ImportError(
+                "Per-segment control scheduling requires RCAIDE vehicle Configs."
+            ) from error
+    if not callable(config_factory):
+        raise TypeError("config_factory must be callable.")
+    configuration = config_factory(vehicle)
+    configuration.tag = f"{getattr(vehicle, 'tag', 'vehicle')}_{segment.tag}_controls"
+    for surface_tag, deflection in commands.items():
+        set_control_surface_deflection(
+            configuration,
+            surface_tag=surface_tag,
+            deflection_radians=deflection,
+        )
+    # The upstream mission configurations pre-process converts this Diffed_Data
+    # configuration back to the shared base vehicle and applies its own values
+    # immediately before each segment is initialized and solved.
+    segment.analyses.vehicle = configuration
+
+
 def _configure_force_trim_segment(
     segment: Any,
     analyses: Any,
@@ -538,6 +573,7 @@ def build_standard_climb_cruise_descent_mission(
     pitch_moment_trim: bool = False,
     elevator_trim_guess_degrees: float = 0.0,
     elevator_trim_bounds_degrees: tuple[float, float] = (-25.0, 25.0),
+    control_commands_by_segment: Mapping[str, Mapping[str, float]] | None = None,
 ) -> Any:
     """Build a native sequential climb/cruise/descent mission.
 
@@ -546,6 +582,8 @@ def build_standard_climb_cruise_descent_mission(
     bounded elevator unknown in each segment. This is an inner Mission
     trim equation, not a post-processing coefficient constraint. The profile
     excludes ground takeoff/landing, approach, alternate and reserve segments.
+    control_commands_by_segment applies independently scheduled surface
+    deflections through RCAIDE vehicle Configs before each segment is solved.
     """
     values = np.asarray(
         [
@@ -574,6 +612,27 @@ def build_standard_climb_cruise_descent_mission(
         raise ValueError("elevator_trim_bounds_degrees must be a finite increasing pair.")
     if not np.isfinite(trim_guess) or not trim_bounds[0] <= trim_guess <= trim_bounds[1]:
         raise ValueError("elevator_trim_guess_degrees must lie inside the elevator bounds.")
+    if control_commands_by_segment is None:
+        segment_commands = {}
+    elif not isinstance(control_commands_by_segment, Mapping):
+        raise TypeError("control_commands_by_segment must be a mapping of segment tags to control commands.")
+    else:
+        segment_commands = {}
+        allowed_segments = {"climb", "cruise", "descent"}
+        for segment_tag, commands in control_commands_by_segment.items():
+            if segment_tag not in allowed_segments:
+                raise ValueError(f"Unknown mission segment in control schedule: {segment_tag!r}.")
+            if not isinstance(commands, Mapping):
+                raise TypeError(f"Control commands for {segment_tag!r} must be a mapping.")
+            cleaned = {}
+            for surface_tag, deflection in commands.items():
+                if not isinstance(surface_tag, str) or not surface_tag.strip():
+                    raise ValueError("Scheduled control-surface tags must be non-empty strings.")
+                value = float(deflection)
+                if not np.isfinite(value):
+                    raise ValueError(f"Scheduled deflection for {surface_tag!r} must be finite.")
+                cleaned[surface_tag] = value
+            segment_commands[segment_tag] = cleaned
 
     try:
         import RCAIDE
@@ -601,11 +660,20 @@ def build_standard_climb_cruise_descent_mission(
     climb.altitude_end = float(altitude)
     climb.air_speed = float(air_speed) * float(climb_speed_fraction)
     climb.climb_rate = float(climb_rate)
+    climb_commands = segment_commands.get("climb", {})
+    climb_trim_guess = (
+        float(np.rad2deg(climb_commands["elevator"]))
+        if pitch_moment_trim and "elevator" in climb_commands else trim_guess
+    )
     _configure_force_trim_segment(
         climb, analyses, vehicle, throttle_guess=0.75, pitch_guess_degrees=5.0,
         pitch_moment_trim=pitch_moment_trim,
-        elevator_trim_guess_degrees=trim_guess,
+        elevator_trim_guess_degrees=climb_trim_guess,
         elevator_trim_bounds_degrees=tuple(trim_bounds),
+    )
+    _apply_segment_control_configuration(
+        climb, vehicle, climb_commands,
+        config_factory=RCAIDE.Library.Components.Configs.Config,
     )
     mission.append_segment(climb)
 
@@ -614,11 +682,20 @@ def build_standard_climb_cruise_descent_mission(
     cruise.altitude = float(altitude)
     cruise.air_speed = float(air_speed)
     cruise.distance = float(cruise_distance)
+    cruise_commands = segment_commands.get("cruise", {})
+    cruise_trim_guess = (
+        float(np.rad2deg(cruise_commands["elevator"]))
+        if pitch_moment_trim and "elevator" in cruise_commands else trim_guess
+    )
     _configure_force_trim_segment(
         cruise, analyses, vehicle, throttle_guess=0.5, pitch_guess_degrees=3.0,
         pitch_moment_trim=pitch_moment_trim,
-        elevator_trim_guess_degrees=trim_guess,
+        elevator_trim_guess_degrees=cruise_trim_guess,
         elevator_trim_bounds_degrees=tuple(trim_bounds),
+    )
+    _apply_segment_control_configuration(
+        cruise, vehicle, cruise_commands,
+        config_factory=RCAIDE.Library.Components.Configs.Config,
     )
     mission.append_segment(cruise)
 
@@ -628,11 +705,20 @@ def build_standard_climb_cruise_descent_mission(
     descent.altitude_end = 0.0
     descent.air_speed = float(air_speed) * float(descent_speed_fraction)
     descent.descent_rate = float(descent_rate)
+    descent_commands = segment_commands.get("descent", {})
+    descent_trim_guess = (
+        float(np.rad2deg(descent_commands["elevator"]))
+        if pitch_moment_trim and "elevator" in descent_commands else trim_guess
+    )
     _configure_force_trim_segment(
         descent, analyses, vehicle, throttle_guess=0.25, pitch_guess_degrees=0.0,
         pitch_moment_trim=pitch_moment_trim,
-        elevator_trim_guess_degrees=trim_guess,
+        elevator_trim_guess_degrees=descent_trim_guess,
         elevator_trim_bounds_degrees=tuple(trim_bounds),
+    )
+    _apply_segment_control_configuration(
+        descent, vehicle, descent_commands,
+        config_factory=RCAIDE.Library.Components.Configs.Config,
     )
     mission.append_segment(descent)
     return mission

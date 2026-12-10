@@ -630,6 +630,37 @@ def build_native_vlm_schedule_from_missions(
     )
 
 
+
+def allocate_mission_segment_commands(
+    schedule: ControlEffectivenessSchedule,
+    segment_states: Mapping[str, Any],
+    target_residuals: Mapping[str, Any],
+    **allocation_options: Any,
+) -> dict[str, dict[str, float]]:
+    """Allocate one scheduled command vector for each named Mission segment."""
+    if not isinstance(segment_states, Mapping) or not segment_states:
+        raise ValueError("segment_states must map mission segment tags to flight states.")
+    if not isinstance(target_residuals, Mapping) or set(target_residuals) != set(segment_states):
+        raise ValueError("target_residuals must have exactly the same segment tags as segment_states.")
+    commands_by_segment = {}
+    for segment_tag, state in segment_states.items():
+        if not isinstance(segment_tag, str) or not segment_tag.strip():
+            raise ValueError("Mission segment tags must be non-empty strings.")
+        allocation = allocate_scheduled_controls(
+            schedule,
+            state,
+            target_residuals[segment_tag],
+            **allocation_options,
+        )
+        if not allocation.allocation.success:
+            raise RuntimeError(f"Control allocation failed for mission segment {segment_tag!r}.")
+        commands_by_segment[segment_tag] = {
+            name: float(value)
+            for name, value in zip(schedule.control_names, allocation.allocation.commands)
+        }
+    return commands_by_segment
+
+
 def allocate_scheduled_controls(
     schedule: ControlEffectivenessSchedule,
     state: Any,
@@ -661,6 +692,7 @@ __all__ = [
     "ScheduledControlAllocation",
     "allocate_control_authority",
     "allocate_control_commands",
+    "allocate_mission_segment_commands",
     "allocate_scheduled_controls",
     "build_native_vlm_control_effectiveness_schedule",
     "build_native_vlm_schedule_from_mission",

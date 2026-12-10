@@ -303,3 +303,31 @@ def test_native_vlm_schedule_combines_737_and_bwb_layout_samples():
     )
     np.testing.assert_allclose(schedule.sample_states[:, 0], [0.0, 1.0])
     np.testing.assert_allclose(schedule.evaluate([0.5, 0.7, 0.04, 18.0]), [[1.5], [0.15]])
+
+    
+def test_allocate_mission_segment_commands_uses_state_specific_effectiveness():
+    from cross_layout_morphing.control_allocation import (
+        ControlEffectivenessSchedule,
+        allocate_mission_segment_commands,
+    )
+
+    schedule = ControlEffectivenessSchedule(
+        state_names=("mach",),
+        control_names=("elevator", "flap"),
+        sample_states=np.array([[0.5], [0.9]]),
+        effectiveness=np.array([
+            [[1.0, 0.0], [0.0, 1.0]],
+            [[2.0, 0.0], [0.0, 2.0]],
+        ]),
+        neighbors=2,
+    )
+    commands = allocate_mission_segment_commands(
+        schedule,
+        {"climb": {"mach": 0.5}, "cruise": {"mach": 0.9}},
+        {"climb": [0.1, 0.2], "cruise": [0.2, 0.4]},
+        lower_bounds=[-0.5, -0.5],
+        upper_bounds=[0.5, 0.5],
+        regularization=0.0,
+    )
+    np.testing.assert_allclose(list(commands["climb"].values()), [0.1, 0.2])
+    np.testing.assert_allclose(list(commands["cruise"].values()), [0.1, 0.2])
