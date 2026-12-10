@@ -254,3 +254,26 @@ RCAIDE's force and moment residuals are normalized by mass and the relevant
 principal moment of inertia. The supplied tolerances therefore apply to the
 normalized acceleration residuals, not directly to force in newtons or moment
 in newton-metres.
+
+
+## Layout-dependent native mass properties
+
+The optional layout_mass_properties argument to build_vehicle_analyses installs
+a layout-specific operating-empty-weight model on a fresh RCAIDE Vehicle. The
+model is built from endpoint component inventories after native geometry and
+weight buildup, then interpolated using explicit component correspondences.
+Matching component paths are paired automatically; renamed, split or merged
+components require an explicit MassElementCorrespondence. Unmapped components
+are rejected by default.
+
+The installer replaces selected native component masses with inert RCAIDE
+Systems mass elements. Payload and propellant components listed in
+preserve_component_paths remain native, so RCAIDE can recompute CG and inertia
+as fuel burns. The supplied model bypasses the empirical FLOPS OEW buildup but
+keeps native CG and inertia calculation enabled.
+
+This is a mass-inventory interpolation framework, not a validated 737/BWB
+structural mass model. Component correspondence, endpoint mass buildup,
+preserved payload/fuel paths and intermediate structural load paths still
+require engineering review. Do not use lifecycle mass fading as a substitute
+for a structural design model.

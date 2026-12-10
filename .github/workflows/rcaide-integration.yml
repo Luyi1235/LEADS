@@ -15,6 +15,9 @@ on:
       - "cross_layout_morphing/mission.py"
       - "cross_layout_morphing/joint_optimization.py"
       - "cross_layout_morphing/rcaide_mission.py"
+      - "cross_layout_morphing/mass_properties.py"
+      - "tests/test_layout_mass_properties.py"
+      - "scripts/validate_layout_mass_properties.py"
       - "tests/test_joint_mission_optimization.py"
       - "scripts/validate_layout_mission_cases.py"
       - "scripts/optimize_joint_mission_case.py"
@@ -62,6 +65,13 @@ jobs:
 
       - name: Prepare validation output directory
         run: mkdir -p validation-results
+
+      - name: Validate layout mass-property installation in native RCAIDE recursions
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_layout_mass_properties.py \
+            | tee validation-results/layout-mass-properties-native.json
 
       - name: Validate native wing VLM node import (737)
         shell: bash

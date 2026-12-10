@@ -90,8 +90,9 @@ def build_vehicle_analyses(
     compute_center_of_gravity: bool = True,
     update_max_fuel_capacity: bool = True,
     compute_moments_of_inertia: bool = False,
+    layout_mass_properties: Any = None,
 ) -> Any:
-    """Create native RCAIDE geometry, weights, VLM, stability, energy and atmosphere analyses."""
+    """Create native analyses, optionally using a layout-specific OEW mass model."""
     if not isinstance(layout, str) or not layout.strip():
         raise ValueError("layout must be a non-empty string.")
     if not np.isfinite(mach) or mach <= 0.0:
@@ -114,6 +115,14 @@ def build_vehicle_analyses(
             "build_vehicle_analyses requires the pinned RCAIDE_LEADS submodule on PYTHONPATH."
         ) from error
 
+    mass_model = None
+    if layout_mass_properties is not None:
+        from .mass_properties import LayoutMassProperties, install_layout_mass_properties
+        if not isinstance(layout_mass_properties, LayoutMassProperties):
+            raise TypeError("layout_mass_properties must be a LayoutMassProperties object.")
+        install_layout_mass_properties(vehicle, layout_mass_properties)
+        mass_model = layout_mass_properties
+
     analysis = RCAIDE.Framework.Analyses.Vehicle()
     analysis.vehicle = vehicle
 
@@ -121,7 +130,10 @@ def build_vehicle_analyses(
     # The transition hybrid retains the 737 tank system. Recomputing tank
     # volume from its expanded screening wing would create a nonphysical fuel
     # capacity, so callers can preserve the reference tank mass limit.
-    geometry.settings.update_max_fuel = update_max_fuel_capacity
+    geometry.settings.update_max_fuel = (
+        update_max_fuel_capacity
+        and not (mass_model is not None and mass_model.max_fuel_mass_kg is not None)
+    )
     analysis.append(geometry)
 
     if layout.lower() in ("bwb", "blended_wing_body"):
@@ -129,11 +141,21 @@ def build_vehicle_analyses(
     else:
         weights = RCAIDE.Framework.Analyses.Weights.Conventional_Transport()
     weights.settings.FLOPS.fidelity = "Simple"
-    weights.settings.update_max_fuel_mass = update_max_fuel_capacity
-    weights.settings.run_center_of_gravity_analysis = compute_center_of_gravity
-    # Mission moment_y residuals are normalized by Iyy. Keep this optional
-    # for force-only runs, but enable it for any true pitch-moment trim.
-    weights.settings.run_moments_of_inertia_analysis = compute_moments_of_inertia
+    weights.settings.run_weights_analysis = mass_model is None
+    weights.settings.overwrite_operating_empty_weight = mass_model is None
+    weights.settings.update_max_fuel_mass = (
+        update_max_fuel_capacity
+        and not (mass_model is not None and mass_model.max_fuel_mass_kg is not None)
+    )
+    # A supplied layout model replaces the empirical OEW buildup. RCAIDE still
+    # computes CG and inertia from installed mass elements plus native dynamic
+    # payload/fuel components, preserving Mission fuel-burn effects.
+    weights.settings.run_center_of_gravity_analysis = (
+        True if mass_model is not None else compute_center_of_gravity
+    )
+    weights.settings.run_moments_of_inertia_analysis = (
+        True if mass_model is not None else compute_moments_of_inertia
+    )
     analysis.append(weights)
 
     aerodynamics = RCAIDE.Framework.Analyses.Aerodynamics.Vortex_Lattice_Method()
