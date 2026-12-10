@@ -25,6 +25,9 @@ on:
       - "tests/test_trim.py"
       - "scripts/validate_*"
       - "scripts/prepare_737_bwb_morph_pair.py"
+      - "scripts/export_acceptance_gui_cases.py"
+      - "scripts/export_acceptance_morph_visuals.py"
+      - "docs/acceptance_stage_v0.1.md"
       - "upstream/RCAIDE_LEADS"
       - "pyproject.toml"
 
@@ -42,6 +45,11 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Check out pinned RCAIDE GUI serializer
+        run: |
+          git clone https://github.com/leadsgroup/RCAIDE_GUI.git RCAIDE_GUI
+          git -C RCAIDE_GUI checkout 56429200e1e1a2ab0456521405e744c9e8058007
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -55,7 +63,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e upstream/RCAIDE_LEADS
-          python -m pip install -e ".[test,jax]"
+          python -m pip install -e ".[test,jax,visualization]" "PyQt6>=6.9.0"
 
       - name: Record pinned upstream revision
         run: |
@@ -65,6 +73,20 @@ jobs:
 
       - name: Prepare validation output directory
         run: mkdir -p validation-results
+
+      - name: Export whole-vehicle topology morph visuals
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/export_acceptance_morph_visuals.py \
+            | tee validation-results/acceptance-morph-visuals-manifest.json
+
+      - name: Export and round-trip validate RCAIDE GUI aircraft cases
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/export_acceptance_gui_cases.py --gui-root RCAIDE_GUI \
+            | tee validation-results/rcaide-gui-cases-manifest.json
 
       - name: Validate layout mass-property installation in native RCAIDE recursions
         shell: bash
