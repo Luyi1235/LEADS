@@ -27,18 +27,18 @@ def test_gui_compatibility_patch_tracks_pinned_rcaide_api_differences(tmp_path):
         path.parent.mkdir(parents=True, exist_ok=True)
 
     weights_widget.write_text(
-        '    _CLASS_MAP = {\\n'
-        '        "Conventional Transport": RCAIDE.Framework.Analyses.Weights.Conventional_Transport,\\n'
-        '        "Hybrid":                        RCAIDE.Framework.Analyses.Weights.Hybrid,\\n'
-        '    }\\n',
+        '    _CLASS_MAP = {\n'
+        '        "Conventional Transport": RCAIDE.Framework.Analyses.Weights.Conventional_Transport,\n'
+        '        "Hybrid":                        RCAIDE.Framework.Analyses.Weights.Hybrid,\n'
+        '    }\n',
         encoding="utf-8",
     )
     powertrain_widget.write_text(
-        "_Battery = RCAIDE.Library.Components.Powertrain.Sources.Battery_Modules.Generic_Battery_Module\\n",
+        "_Battery = RCAIDE.Library.Components.Powertrain.Sources.Battery_Modules.Generic_Battery_Module\n",
         encoding="utf-8",
     )
     battery_widget.write_text(
-        "_BATTERY = RCAIDE.Library.Components.Powertrain.Sources.Battery_Modules.Lithium_Air\\n",
+        "_BATTERY = RCAIDE.Library.Components.Powertrain.Sources.Battery_Modules.Lithium_Air\n",
         encoding="utf-8",
     )
 
