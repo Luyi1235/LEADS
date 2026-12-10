@@ -122,6 +122,13 @@ deflection and mission-wide absolute maximum, together with a combined
 pitch-control maximum and RMS effort. Each surface and the combined mode are
 screened against a 25-degree travel limit.
 
+The native integration runner also evaluates the BWB with its flap and aileron
+converted to Elevons and explicitly requests elevator/flap/aileron histories
+from every climb, cruise and descent segment. This verifies the real RCAIDE
+component conversion and result-data path, rather than relying only on fake
+mission objects in unit tests. The validation case uses neutral commands so
+the historical baseline mission coefficients remain comparable.
+
 This is a nonlinear mission-level control parameterization, not a claim that
 the local VLM control-allocation weights are universally optimal at every
 mission condition. The VLM-derived allocator remains the initial local

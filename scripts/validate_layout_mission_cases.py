@@ -28,6 +28,8 @@ from cross_layout_morphing.rcaide_mission import (
     build_vehicle_analyses,
     sequential_mission_converged,
     extract_sequential_mission_metrics,
+    configure_symmetric_elevons,
+    set_control_surface_deflections,
 )
 from cross_layout_morphing.reference_cases.mission_transition import (
     build_planform_transition_vehicle,
@@ -61,6 +63,16 @@ def _reference_vehicle_factories():
         max_fuel = float(getattr(vehicle.mass_properties, "max_fuel", 0.0) or 0.0)
         if np.isfinite(max_fuel) and max_fuel > 0.0:
             vehicle.mass_properties.fuel = 0.85 * max_fuel
+        configure_symmetric_elevons(
+            vehicle,
+            wing_tag="main_wing",
+            surface_tags=("flap", "aileron"),
+        )
+        set_control_surface_deflections(
+            vehicle,
+            {"elevator": 0.0, "flap": 0.0, "aileron": 0.0},
+            wing_tag="main_wing",
+        )
         return vehicle
 
     def transition():
@@ -77,6 +89,7 @@ def _make_evaluator(
     layout: str,
     case_name: str,
     update_max_fuel_capacity: bool,
+    control_surface_tags: tuple[str, ...] = ("elevator",),
 ):
     def vehicle_builder(design):
         del design
@@ -107,11 +120,19 @@ def _make_evaluator(
             mission_tag=f"{case_name}_standardized_climb_cruise_descent",
         )
 
+    def metrics_extractor(mission_result, vehicle, design):
+        return extract_sequential_mission_metrics(
+            mission_result,
+            vehicle,
+            design,
+            control_surface_tags=control_surface_tags,
+        )
+
     return RCAIDEMissionEvaluator(
         vehicle_builder=vehicle_builder,
         analyses_builder=analyses_builder,
         mission_builder=mission_builder,
-        metrics_extractor=extract_sequential_mission_metrics,
+        metrics_extractor=metrics_extractor,
         convergence_checker=lambda result: sequential_mission_converged(
             result, residual_tolerance=1.0e-5
         ),
@@ -124,18 +145,19 @@ def main():
         [ALTITUDE_M, AIR_SPEED_M_S, DISTANCE_M], dtype=float
     )
     cases = (
-        ("737", factories[0], "transport", True),
-        ("transition_50pct", factories[1], "transport", False),
-        ("BWB", factories[2], "bwb", True),
+        ("737", factories[0], "transport", True, ("elevator",)),
+        ("transition_50pct", factories[1], "transport", False, ("elevator",)),
+        ("BWB", factories[2], "bwb", True, ("elevator", "flap", "aileron")),
     )
 
     reports = {}
-    for name, factory, layout, update_max_fuel_capacity in cases:
+    for name, factory, layout, update_max_fuel_capacity, control_surface_tags in cases:
         evaluator = _make_evaluator(
             factory,
             layout=layout,
             case_name=name,
             update_max_fuel_capacity=update_max_fuel_capacity,
+            control_surface_tags=control_surface_tags,
         )
         evaluation = evaluator.evaluate(mission_design)
         if evaluation.converged is not True:
@@ -145,6 +167,7 @@ def main():
             )
         reports[name] = {
             "mission_converged": evaluation.converged,
+            "pitch_control_surfaces": list(control_surface_tags),
             "mission_definition": {
                 "altitude_m": ALTITUDE_M,
                 "true_airspeed_m_s": AIR_SPEED_M_S,
