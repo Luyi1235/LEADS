@@ -272,6 +272,14 @@ Pass criteria: one fresh native RCAIDE Mission evaluation per layout,
 convergence, and a complete report of design variables, outputs and
 constraint residuals.
 
+On pushes to `feature/**`, the repository's
+`.github/workflows/joint-mission-optimization.yml` runs this pitch-trim
+smoke test as three independent matrix jobs (737, transition and BWB) and
+uploads one `joint-rcaide-mission-optimization-<layout>` artifact per layout.
+For workstation acceptance, verify all three jobs pass and retain their
+artifacts/logs. This is a separate A10 gate; it is not folded into the
+A0–A9 strict report because it runs in a separate workflow.
+
 The full finite-difference SLSQP search is an optional extended test, not a
 substitute for the smoke test:
 
@@ -381,7 +389,9 @@ python scripts/build_acceptance_report.py --strict
 
 This writes `validation-results/acceptance-report.md` and
 `validation-results/metric_comparisons.png`. Missing evidence is reported as
-NOT RUN; the strict command exits nonzero unless every required gate is PASS.
+NOT RUN; the strict command exits nonzero unless every A0–A9 gate represented
+in this report is PASS. The overall v0.1 stage also requires all three A10
+joint-mission smoke-test matrix jobs to pass in the separate workflow above.
 
 ## 5. Required evidence package
 
