@@ -75,3 +75,10 @@ workflow stores this report in the `layout-mission-cases.json` artifact.
 These inventories are the evidence base for preparing a reviewed component
 correspondence table; they do not themselves establish that the 50% carrier
 has BWB structural topology.
+
+
+A separate GitHub Actions workflow runs the three layout missions in
+mass-inventory-only mode. It skips the later control-allocation probes, enables
+native component inertia calculations, and publishes a compact artifact with
+the 737, 50% transition-carrier and BWB inventories plus native OEW mass/CG
+parity deltas.

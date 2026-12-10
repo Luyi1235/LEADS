@@ -178,6 +178,11 @@ def main():
         action="store_true",
         help="Export native component mass/CG/inertia inventories for 737, transition and BWB.",
     )
+    parser.add_argument(
+        "--mass-inventory-only",
+        action="store_true",
+        help="Run the three layout missions and export mass inventories, skipping control-allocation probes.",
+    )
     args = parser.parse_args()
     factories = _reference_vehicle_factories()
     mission_design = np.asarray(
@@ -321,142 +326,143 @@ def main():
             "metrics": dict(evaluation.metrics),
         }
 
-    # Probe every channel at a different nonzero command only in fixed-control
-    # mode. In inner pitch-trim mode the elevator is intentionally an unknown.
-    if not args.pitch_moment_trim:
-        commands = dict(zip(("elevator", "flap", "aileron"), np.deg2rad([2.0, 1.0, -3.0])))
-        probe = _make_evaluator(
-            lambda: factories[2](commands),
-            layout="bwb",
-            case_name="BWB_nonzero_pitch_controls",
-            update_max_fuel_capacity=True,
-            control_surface_tags=tuple(commands),
-            expected_control_commands=commands,
-        ).evaluate(mission_design)
-        if probe.converged is not True:
-            raise RuntimeError("BWB nonzero control mission did not converge.")
-        cm_change = (probe.metrics["pitch_moment_coefficient"]
-                     - reports["BWB"]["metrics"]["pitch_moment_coefficient"])
-        if abs(cm_change) < 1.0e-5:
-            raise AssertionError("BWB nonzero pitch controls produced no detectable CM response.")
-        reports["BWB_nonzero_pitch_controls"] = {
-            "mission_converged": probe.converged,
-            "commands_rad": {tag: float(value) for tag, value in commands.items()},
-            "cruise_cm_change": cm_change,
-            "metrics": dict(probe.metrics),
-        }
+    if not args.mass_inventory_only:
+        # Probe every channel at a different nonzero command only in fixed-control
+        # mode. In inner pitch-trim mode the elevator is intentionally an unknown.
+        if not args.pitch_moment_trim:
+            commands = dict(zip(("elevator", "flap", "aileron"), np.deg2rad([2.0, 1.0, -3.0])))
+            probe = _make_evaluator(
+                lambda: factories[2](commands),
+                layout="bwb",
+                case_name="BWB_nonzero_pitch_controls",
+                update_max_fuel_capacity=True,
+                control_surface_tags=tuple(commands),
+                expected_control_commands=commands,
+            ).evaluate(mission_design)
+            if probe.converged is not True:
+                raise RuntimeError("BWB nonzero control mission did not converge.")
+            cm_change = (probe.metrics["pitch_moment_coefficient"]
+                         - reports["BWB"]["metrics"]["pitch_moment_coefficient"])
+            if abs(cm_change) < 1.0e-5:
+                raise AssertionError("BWB nonzero pitch controls produced no detectable CM response.")
+            reports["BWB_nonzero_pitch_controls"] = {
+                "mission_converged": probe.converged,
+                "commands_rad": {tag: float(value) for tag, value in commands.items()},
+                "cruise_cm_change": cm_change,
+                "metrics": dict(probe.metrics),
+            }
 
-    # Build one common two-actuator schedule from native RCAIDE derivative
-    # histories across all three layout fractions, then allocate a separate
-    # elevator/flap command vector for each BWB mission segment.
-    native_schedule = build_native_vlm_schedule_from_missions(
-        {
-            0.0: mission_results["737"],
-            0.5: mission_results["transition_50pct"],
-            1.0: mission_results["BWB"],
-        },
-        {"elevator": "e", "flap": "f"},
-        segment_tags=("climb", "cruise", "descent"),
-        state_names=("layout_fraction", "mach", "alpha_rad", "cg_x_m"),
-        neighbors=8,
-    )
-    bwb_reference_vehicle = factories[2]()
-    segment_states = {}
-    target_residuals = {}
-    for segment_tag in ("climb", "cruise", "descent"):
-        conditions = mission_results["BWB"].segments[segment_tag].conditions
-        mach = np.asarray(conditions.freestream.mach_number, dtype=float).reshape(-1)
-        alpha = np.asarray(conditions.aerodynamics.angles.alpha, dtype=float).reshape(-1)
-        cg_x = np.asarray(
-            conditions.weights.vehicle.global_center_of_gravity, dtype=float
-        ).reshape((-1, 3))[:, 0]
-        segment_states[segment_tag] = {
-            "layout_fraction": 1.0,
-            "mach": float(np.mean(mach)),
-            "alpha_rad": float(np.mean(alpha)),
-            "cg_x_m": float(np.mean(cg_x)),
-        }
-        q = np.asarray(conditions.freestream.dynamic_pressure, dtype=float).reshape(-1)
-        mass = np.asarray(conditions.weights.vehicle.mass, dtype=float).reshape(-1)
-        gravity = np.asarray(conditions.freestream.gravity, dtype=float).reshape(-1)
-        cl = np.asarray(
-            conditions.aerodynamics.coefficients.lift.total, dtype=float
-        ).reshape(-1)
-        cm = np.asarray(
-            conditions.static_stability.coefficients.M, dtype=float
-        ).reshape(-1)
-        cl_required = mass * gravity / (
-            np.maximum(q, 1.0) * float(bwb_reference_vehicle.reference_area)
+        # Build one common two-actuator schedule from native RCAIDE derivative
+        # histories across all three layout fractions, then allocate a separate
+        # elevator/flap command vector for each BWB mission segment.
+        native_schedule = build_native_vlm_schedule_from_missions(
+            {
+                0.0: mission_results["737"],
+                0.5: mission_results["transition_50pct"],
+                1.0: mission_results["BWB"],
+            },
+            {"elevator": "e", "flap": "f"},
+            segment_tags=("climb", "cruise", "descent"),
+            state_names=("layout_fraction", "mach", "alpha_rad", "cg_x_m"),
+            neighbors=8,
         )
-        # The schedule is a local linear correction around the converged
-        # mission state, not a replacement for the exact force/moment solver.
-        # Limit this smoke-test target to a small perturbation so the allocator
-        # stays inside its declared actuator envelope.
-        target_residuals[segment_tag] = np.clip(
-            [
-                float(np.mean(cl_required - cl)),
-                float(-np.mean(cm)),
-            ],
-            -1.0e-3,
-            1.0e-3,
-        ).tolist()
-    segment_commands = allocate_mission_segment_commands(
-        native_schedule,
-        segment_states,
-        target_residuals,
-        lower_bounds=[-float(np.deg2rad(1.0))] * 2,
-        upper_bounds=[float(np.deg2rad(1.0))] * 2,
-        regularization=1.0e-3,
-    )
-    print(json.dumps({
-        "native_vlm_schedule_samples": int(native_schedule.sample_states.shape[0]),
-        "native_vlm_schedule_controls": list(native_schedule.control_names),
-        "segment_target_residuals": target_residuals,
-        "allocated_segment_commands_rad": segment_commands,
-    }, indent=2, sort_keys=True, allow_nan=False))
-    scheduled_probe = _make_evaluator(
-        lambda: factories[2](),
-        layout="bwb",
-        case_name="BWB_segment_scheduled_controls",
-        update_max_fuel_capacity=True,
-        control_surface_tags=("elevator", "flap", "aileron"),
-        expected_control_commands_by_segment=segment_commands,
-        control_commands_by_segment=segment_commands,
-        # Keep this plumbing check separate from the already-validated
-        # pitch-moment trim solve, so any failure identifies Config injection.
-        pitch_moment_trim=False,
-    ).evaluate(mission_design)
-    if scheduled_probe.converged is not True:
-        raise RuntimeError("BWB segment-specific control configuration Mission did not converge.")
-    measured_commands = {
-        tag: {
-            name: float(scheduled_probe.metrics[f"{tag}_{name}_deflection_rad"])
-            for name in commands
-        }
-        for tag, commands in segment_commands.items()
-    }
-    for tag, commands in segment_commands.items():
-        for name, command in commands.items():
-            if not np.isclose(
-                measured_commands[tag][name], command, rtol=0.0, atol=1.0e-8
-            ):
-                raise AssertionError(
-                    f"{tag} {name} command was not applied by the RCAIDE segment configuration."
-                )
-    reports["BWB_segment_scheduled_controls"] = {
-        "mission_converged": scheduled_probe.converged,
-        "schedule_sample_count": int(native_schedule.sample_states.shape[0]),
-        "schedule_control_names": list(native_schedule.control_names),
-        "target_residuals": target_residuals,
-        "commands_by_segment_rad": {
-            tag: {name: float(value) for name, value in commands.items()}
+        bwb_reference_vehicle = factories[2]()
+        segment_states = {}
+        target_residuals = {}
+        for segment_tag in ("climb", "cruise", "descent"):
+            conditions = mission_results["BWB"].segments[segment_tag].conditions
+            mach = np.asarray(conditions.freestream.mach_number, dtype=float).reshape(-1)
+            alpha = np.asarray(conditions.aerodynamics.angles.alpha, dtype=float).reshape(-1)
+            cg_x = np.asarray(
+                conditions.weights.vehicle.global_center_of_gravity, dtype=float
+            ).reshape((-1, 3))[:, 0]
+            segment_states[segment_tag] = {
+                "layout_fraction": 1.0,
+                "mach": float(np.mean(mach)),
+                "alpha_rad": float(np.mean(alpha)),
+                "cg_x_m": float(np.mean(cg_x)),
+            }
+            q = np.asarray(conditions.freestream.dynamic_pressure, dtype=float).reshape(-1)
+            mass = np.asarray(conditions.weights.vehicle.mass, dtype=float).reshape(-1)
+            gravity = np.asarray(conditions.freestream.gravity, dtype=float).reshape(-1)
+            cl = np.asarray(
+                conditions.aerodynamics.coefficients.lift.total, dtype=float
+            ).reshape(-1)
+            cm = np.asarray(
+                conditions.static_stability.coefficients.M, dtype=float
+            ).reshape(-1)
+            cl_required = mass * gravity / (
+                np.maximum(q, 1.0) * float(bwb_reference_vehicle.reference_area)
+            )
+            # The schedule is a local linear correction around the converged
+            # mission state, not a replacement for the exact force/moment solver.
+            # Limit this smoke-test target to a small perturbation so the allocator
+            # stays inside its declared actuator envelope.
+            target_residuals[segment_tag] = np.clip(
+                [
+                    float(np.mean(cl_required - cl)),
+                    float(-np.mean(cm)),
+                ],
+                -1.0e-3,
+                1.0e-3,
+            ).tolist()
+        segment_commands = allocate_mission_segment_commands(
+            native_schedule,
+            segment_states,
+            target_residuals,
+            lower_bounds=[-float(np.deg2rad(1.0))] * 2,
+            upper_bounds=[float(np.deg2rad(1.0))] * 2,
+            regularization=1.0e-3,
+        )
+        print(json.dumps({
+            "native_vlm_schedule_samples": int(native_schedule.sample_states.shape[0]),
+            "native_vlm_schedule_controls": list(native_schedule.control_names),
+            "segment_target_residuals": target_residuals,
+            "allocated_segment_commands_rad": segment_commands,
+        }, indent=2, sort_keys=True, allow_nan=False))
+        scheduled_probe = _make_evaluator(
+            lambda: factories[2](),
+            layout="bwb",
+            case_name="BWB_segment_scheduled_controls",
+            update_max_fuel_capacity=True,
+            control_surface_tags=("elevator", "flap", "aileron"),
+            expected_control_commands_by_segment=segment_commands,
+            control_commands_by_segment=segment_commands,
+            # Keep this plumbing check separate from the already-validated
+            # pitch-moment trim solve, so any failure identifies Config injection.
+            pitch_moment_trim=False,
+        ).evaluate(mission_design)
+        if scheduled_probe.converged is not True:
+            raise RuntimeError("BWB segment-specific control configuration Mission did not converge.")
+        measured_commands = {
+            tag: {
+                name: float(scheduled_probe.metrics[f"{tag}_{name}_deflection_rad"])
+                for name in commands
+            }
             for tag, commands in segment_commands.items()
-        },
-        "measured_commands_by_segment_rad": measured_commands,
-        "pitch_moment_trim_enabled": False,
-        "inner_pitch_trim_tested_separately": args.pitch_moment_trim,
-        "metrics": dict(scheduled_probe.metrics),
-    }
+        }
+        for tag, commands in segment_commands.items():
+            for name, command in commands.items():
+                if not np.isclose(
+                    measured_commands[tag][name], command, rtol=0.0, atol=1.0e-8
+                ):
+                    raise AssertionError(
+                        f"{tag} {name} command was not applied by the RCAIDE segment configuration."
+                    )
+        reports["BWB_segment_scheduled_controls"] = {
+            "mission_converged": scheduled_probe.converged,
+            "schedule_sample_count": int(native_schedule.sample_states.shape[0]),
+            "schedule_control_names": list(native_schedule.control_names),
+            "target_residuals": target_residuals,
+            "commands_by_segment_rad": {
+                tag: {name: float(value) for name, value in commands.items()}
+                for tag, commands in segment_commands.items()
+            },
+            "measured_commands_by_segment_rad": measured_commands,
+            "pitch_moment_trim_enabled": False,
+            "inner_pitch_trim_tested_separately": args.pitch_moment_trim,
+            "metrics": dict(scheduled_probe.metrics),
+        }
 
     print(json.dumps(reports, indent=2, sort_keys=True, allow_nan=False))
     return reports
