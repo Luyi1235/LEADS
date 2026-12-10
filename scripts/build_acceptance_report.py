@@ -147,15 +147,20 @@ def _write_plot(results: Path, output: Path, reports: dict[str, Any]) -> None:
     if all(value is not None for value in mass_deltas) and all(value is not None for value in cg_errors):
         x = np.arange(len(LAYOUT_LABELS))
         width = 0.36
-        ax_mass.bar(x - width / 2, np.abs(np.asarray(mass_deltas, dtype=float)),
-                    width=width, label="OEW mass delta (kg)")
-        ax_mass.bar(x + width / 2, np.maximum(np.asarray(cg_errors, dtype=float), 1.0e-20),
-                    width=width, label="OEW CG error (m)")
+        mass_values = np.maximum(np.abs(np.asarray(mass_deltas, dtype=float)), 1.0e-20)
+        cg_values = np.maximum(np.asarray(cg_errors, dtype=float), 1.0e-20)
+        ax_mass.bar(x - width / 2, mass_values, width=width, label="OEW mass delta")
         ax_mass.set_yscale("log")
+        ax_mass.set_ylabel("OEW mass error (kg)")
+        cg_axis = ax_mass.twinx()
+        cg_axis.bar(x + width / 2, cg_values, width=width, label="OEW CG error")
+        cg_axis.set_yscale("log")
+        cg_axis.set_ylabel("OEW CG error (m)")
         ax_mass.set_xticks(x, LAYOUT_LABELS)
-        ax_mass.set_ylabel("Absolute parity error (log scale)")
         ax_mass.set_title("Native OEW mass / CG parity")
-        ax_mass.legend()
+        left_handles, left_labels = ax_mass.get_legend_handles_labels()
+        right_handles, right_labels = cg_axis.get_legend_handles_labels()
+        ax_mass.legend(left_handles + right_handles, left_labels + right_labels, loc="best")
     else:
         ax_mass.text(0.5, 0.5, "OEW inventory parity not available", ha="center", va="center")
         ax_mass.set_axis_off()
@@ -299,14 +304,24 @@ def main() -> int:
     plot_path = args.output_dir / "metric_comparisons.png"
     _write_plot(args.results_dir, plot_path, reports)
     args.output_dir.mkdir(parents=True, exist_ok=True)
+    environment = _load_json(args.results_dir / "environment.json")
     lines = [
         "# LEADS acceptance report",
         "",
         "Pinned RCAIDE baseline: `32a9bb151816f8a9dbcd70f6c340fe9fbb8d4469`.",
         "",
+    ]
+    if isinstance(environment, dict):
+        lines.extend([
+            f"- LEADS commit: `{environment.get('leads_commit', 'unknown')}`",
+            f"- RCAIDE GUI commit: `{environment.get('rcaide_gui_commit', 'unknown')}`",
+            f"- Python: `{environment.get('python_version', 'unknown')}`",
+            "",
+        ])
+    lines.extend([
         "| Gate | Status | Evidence scope |",
         "|---|---|---|",
-    ]
+    ])
     lines.extend(f"| {name} | **{status}** | {detail} |" for name, status, detail in gates)
     lines.extend([
         "",
