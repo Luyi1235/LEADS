@@ -271,12 +271,15 @@ def main() -> int:
     visual_manifest = reports.get("acceptance-morph-visuals-manifest.json")
     visual_ok = False
     if isinstance(visual_manifest, dict):
-        visual_ok = all(
-            (args.results_dir / "acceptance-visuals" / key).is_file()
-            for key in ("morph_plot", "activation_plot", "activation_data", "visual_manifest")
-            if visual_manifest.get(key)
-        ) and all(visual_manifest.get(key) for key in
-                  ("morph_plot", "activation_plot", "activation_data", "visual_manifest"))
+        visual_files = ("morph_plot", "activation_plot", "activation_data")
+        visual_ok = (
+            all(bool(visual_manifest.get(key)) for key in visual_files)
+            and all(
+                (args.results_dir / "acceptance-visuals" / visual_manifest[key]).is_file()
+                for key in visual_files
+            )
+            and (args.results_dir / "acceptance-visuals" / "visual_manifest.json").is_file()
+        )
     add_gate("Acceptance morph visual exports", "acceptance-morph-visuals-manifest.json",
              visual_ok if visual_manifest is not None else None,
              "Five-point 737-to-BWB VLM camber-sheet sequence and activation-weight plot/data.")
