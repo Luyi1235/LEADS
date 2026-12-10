@@ -298,9 +298,14 @@ LEADS' activation-weighted VLM morph as a full-thickness OML.
 
 1. Clone `https://github.com/leadsgroup/RCAIDE_GUI.git` next to this
    repository as `../RCAIDE_GUI`.
-2. Install the GUI's Qt/VTK/PyVista dependencies into the same environment,
-   but do not allow pip to replace the pinned `upstream/RCAIDE_LEADS`
-   installation with a different RCAIDE release.
+2. Install the GUI runtime dependencies into the same environment, but
+   deliberately omit `RCAIDE-LEADS` from the GUI dependency install so pip
+   cannot replace the pinned `upstream/RCAIDE_LEADS` package:
+
+   ```bash
+   python -m pip install "PyQt6>=6.9.0" "pyqtgraph>=0.14.0" "pyvista>=0.46.0" "pyvistaqt>=0.11.0" "qt-material>=2.17" matplotlib plotly pandas pillow trimesh vtk contourpy cycler fonttools geographiclib geopy joblib kaleido python-dateutil pytz scikit-learn six tenacity threadpoolctl
+   ```
+
 3. Export the native GUI cases:
 
    ```bash
