@@ -22,6 +22,10 @@ on:
       - "docs/acceptance_stage_v0.1.md"
       - "pyproject.toml"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
