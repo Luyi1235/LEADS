@@ -26,10 +26,10 @@ def _load_gui_io(gui_root: Path):
         return importlib.import_module("rcaide_io")
     except ImportError as error:
         raise SystemExit(
-            "RCAIDE GUI serializer was not found. Clone leadsgroup/RCAIDE_GUI "
-            f"to {gui_root}, install its GUI dependencies in this same Python "
-            "environment (without replacing the pinned RCAIDE submodule), "
-            "then rerun this script."
+            "RCAIDE GUI serializer import failed from "
+            f"{gui_root}: {type(error).__name__}: {error}. "
+            "Check that the pinned GUI checkout, PyQt6 runtime and RCAIDE "
+            "submodule are all visible in this Python environment."
         ) from error
 
 
