@@ -67,6 +67,10 @@ def _write_plot(results: Path, output: Path, reports: dict[str, Any]) -> None:
     ax_vlm, ax_fuel, ax_margin, ax_mass = axes.flat
 
     vlm_labels, vlm_errors = [], []
+    add_gate("Pinned software environment", "environment.json",
+             environment_ok if environment is not None else None,
+             "LEADS commit, pinned RCAIDE/GUI revisions and Python runtime recorded.")
+
     for layout, filename in (
         ("737", "complete-vehicle-vlm-737.json"),
         ("BWB", "complete-vehicle-vlm-bwb.json"),
@@ -197,9 +201,19 @@ def main() -> int:
         "layout-mission-pitch-trim.json",
         "acceptance-morph-visuals-manifest.json",
         "rcaide-gui-cases-manifest.json",
+        "environment.json",
     )
     reports = {name: _load_json(args.results_dir / name) for name in names}
     gates: list[tuple[str, str, str]] = []
+
+    environment = reports.get("environment.json")
+    environment_ok = (
+        isinstance(environment, dict)
+        and environment.get("rcaide_commit") == "32a9bb151816f8a9dbcd70f6c340fe9fbb8d4469"
+        and environment.get("rcaide_gui_commit") == "56429200e1e1a2ab0456521405e744c9e8058007"
+        and bool(environment.get("leads_commit"))
+        and bool(environment.get("python_version"))
+    )
 
     def add_gate(name: str, report_name: str, passed: bool | None, detail: str) -> None:
         status = "NOT RUN" if reports.get(report_name) is None else ("PASS" if passed else "FAIL")
@@ -308,7 +322,6 @@ def main() -> int:
     plot_path = args.output_dir / "metric_comparisons.png"
     _write_plot(args.results_dir, plot_path, reports)
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    environment = _load_json(args.results_dir / "environment.json")
     lines = [
         "# LEADS acceptance report",
         "",
