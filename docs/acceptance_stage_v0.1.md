@@ -234,11 +234,11 @@ python scripts/validate_layout_mission_cases.py --export-mass-inventories --mass
 ```
 
 The second command is a hard acceptance gate. It must export the 737,
-50%-transition and BWB component inventories and must fail if either:
+50%-transition and BWB component inventories and must fail if any of the following native parity checks fail:
 
 - inventory OEW mass differs from RCAIDE native OEW beyond
   `max(1e-6 kg, 1e-9 × native OEW)`;
-- inventory OEW CG differs from RCAIDE native OEW CG by more than 1e-6 m.
+- inventory OEW CG differs from RCAIDE native OEW CG by more than 1e-6 m;\n- inventory OEW inertia-tensor Frobenius error exceeds\n  `max(1e-6 kg m^2, 1e-9 × ||native OEW inertia||_F)`.
 
 Check that native payload and propellant subclasses are preserved and excluded
 from OEW. Retain per-component path, category, mass, CG and inertia data.
