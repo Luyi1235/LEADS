@@ -186,6 +186,7 @@ def main() -> int:
             "file": output.name,
             "vehicle_tag": str(getattr(vehicle, "tag", stem)),
             "description": description,
+            "gui_roundtrip_verified": True,
         })
 
     (args.output_dir / "manifest.json").write_text(
