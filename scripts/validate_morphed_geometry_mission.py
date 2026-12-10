@@ -50,7 +50,7 @@ def main():
 
     transition = build_737_bwb_whole_vehicle_transition(
         reference_737, reference_bwb,
-        n_spanwise_panels=24, n_chordwise_panels=8,
+        n_spanwise_panels=12, n_chordwise_panels=4,
     )
 
     def make_carrier(alpha):
@@ -122,7 +122,7 @@ def main():
             air_speed=air_speed,
             cruise_distance=distance,
             solver_tolerance=1.0e-6,
-            number_of_control_points=5,
+            number_of_control_points=3,
             mission_tag=f"morphed_geometry_mission_{alpha:.2f}",
             pitch_moment_trim=False,
         )
