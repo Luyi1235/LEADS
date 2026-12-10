@@ -501,19 +501,22 @@ def discover_dynamic_mass_component_paths(vehicle: Any) -> tuple[str, ...]:
         raise TypeError("vehicle must be a native RCAIDE Vehicle.")
     dynamic_names = {"Cabin", "Cargo_Bay", "Propellant"}
     found: list[str] = []
-    visited: set[int] = set()
+    visited_nodes: set[int] = set()
 
     def walk(node: Any, path: str) -> None:
         if node is None or isinstance(node, (str, bytes, int, float, bool, np.ndarray)):
             return
-        if _is_component(node):
-            if type(node).__name__ in dynamic_names:
-                found.append(path)
-                return
-            if id(node) in visited:
-                return
-            visited.add(id(node))
-        for key, child in _node_items(node):
+        node_id = id(node)
+        if node_id in visited_nodes:
+            return
+        children = _node_items(node)
+        if not children:
+            return
+        visited_nodes.add(node_id)
+        if _is_component(node) and type(node).__name__ in dynamic_names:
+            found.append(path)
+            return
+        for key, child in children:
             if key in ("mass_properties", "volume_properties"):
                 continue
             child_path = f"{path}.{key}" if path else key
@@ -564,7 +567,7 @@ def extract_rcaide_mass_inventory(
     preserve_set = set(preserve)
     found_components: set[str] = set()
     elements: list[MassElement] = []
-    visited: set[int] = set()
+    visited_nodes: set[int] = set()
 
     def walk(node: Any, path: str) -> None:
         if node is None or isinstance(node, (str, bytes, int, float, bool, np.ndarray)):
@@ -573,12 +576,18 @@ def extract_rcaide_mass_inventory(
             if not _is_component(node):
                 raise TypeError(f"Preserved path {path!r} is not an RCAIDE component.")
             found_components.add(path)
+            visited_nodes.add(id(node))
             return
 
+        node_id = id(node)
+        if node_id in visited_nodes:
+            return
+        children = _node_items(node)
+        if not children:
+            return
+        visited_nodes.add(node_id)
+
         if _is_component(node):
-            if id(node) in visited:
-                return
-            visited.add(id(node))
             found_components.add(path)
             mass_properties = node.mass_properties
             mass = _scalar_component_mass(getattr(mass_properties, "mass", 0.0), path)
@@ -606,7 +615,7 @@ def extract_rcaide_mass_inventory(
                     )
                 )
 
-        for key, child in _node_items(node):
+        for key, child in children:
             if key in ("mass_properties", "volume_properties"):
                 continue
             child_path = f"{path}.{key}" if path else key

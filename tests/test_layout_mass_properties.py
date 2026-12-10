@@ -257,3 +257,15 @@ def test_extract_auto_preserves_native_cabin_payload_component():
         "fuselages.fuselage",
     }
     assert result.operating_empty_mass_kg == pytest.approx(400.0)
+
+
+def test_inventory_walker_handles_cycles_and_component_aliases():
+    wing = FakeComponent("main_wing", 125.0)
+    vehicle = FakeVehicle({"main_wing": wing}, {})
+    vehicle.references = {"self": vehicle, "same_wing": wing}
+
+    result = extract_rcaide_mass_inventory(vehicle)
+
+    assert len(result.elements) == 1
+    assert result.elements[0].tag == "wings.main_wing"
+    assert result.operating_empty_mass_kg == pytest.approx(125.0)
