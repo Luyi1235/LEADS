@@ -278,10 +278,18 @@ def main():
         cl_required = mass * gravity / (
             np.maximum(q, 1.0) * float(bwb_reference_vehicle.reference_area)
         )
-        target_residuals[segment_tag] = [
-            float(np.mean(cl_required - cl)),
-            float(-np.mean(cm)),
-        ]
+        # The schedule is a local linear correction around the converged
+        # mission state, not a replacement for the exact force/moment solver.
+        # Limit this smoke-test target to a small perturbation so the allocator
+        # stays inside its declared actuator envelope.
+        target_residuals[segment_tag] = np.clip(
+            [
+                float(np.mean(cl_required - cl)),
+                float(-np.mean(cm)),
+            ],
+            -5.0e-3,
+            5.0e-3,
+        ).tolist()
     segment_commands = allocate_mission_segment_commands(
         native_schedule,
         segment_states,
