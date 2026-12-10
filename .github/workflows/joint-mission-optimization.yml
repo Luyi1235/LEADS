@@ -68,7 +68,7 @@ jobs:
           mkdir -p validation-results
           if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
             python scripts/optimize_joint_mission_case.py \
-              --layout "${{ matrix.layout }}" --evaluate-only \
+              --layout "${{ matrix.layout }}" --evaluate-only --pitch-moment-trim \
               | tee "validation-results/mission-smoke-${{ matrix.layout }}.log"
           else
             extra_args=()
