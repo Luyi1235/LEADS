@@ -16,6 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = ROOT / "upstream" / "RCAIDE_LEADS"
+RCAIDE_GUI_COMMIT = "56429200e1e1a2ab0456521405e744c9e8058007"
 
 
 def _load_gui_io(gui_root: Path):
@@ -134,6 +135,7 @@ def main() -> int:
         "format": "RCAIDE_GUI typed JSON",
         "pinned_rcaide_commit": "32a9bb151816f8a9dbcd70f6c340fe9fbb8d4469",
         "gui_source": "https://github.com/leadsgroup/RCAIDE_GUI",
+        "gui_commit": RCAIDE_GUI_COMMIT,
         "cases": [],
         "limitations": [
             "The GUI displays native RCAIDE Vehicle component geometry.",
