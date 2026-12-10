@@ -58,3 +58,53 @@ def test_gui_compatibility_patch_tracks_pinned_rcaide_api_differences(tmp_path):
     assert "Sources.Batteries.Modules.Lithium_Air" in patched_battery
     assert _patch_gui_for_pinned_rcaide(tmp_path) == status
 
+
+
+def _acceptance_mass_inventory_report(
+    *,
+    mass_delta=1.0e-11,
+    cg_error=2.0e-17,
+    inertia_tensor=None,
+):
+    if inertia_tensor is None:
+        inertia_tensor = [
+            [1.0, 0.0, 0.0],
+            [0.0, 2.0, 0.0],
+            [0.0, 0.0, 2.0],
+        ]
+    inventory = {
+        "inventory_oew_mass_delta_kg": mass_delta,
+        "inventory_oew_mass_tolerance_kg": 1.0e-6,
+        "inventory_to_native_oew_cg_error_m": cg_error,
+        "inventory_to_native_oew_cg_tolerance_m": 1.0e-6,
+        "inventory_oew_inertia_tensor_kg_m2": inertia_tensor,
+        "inertia_comparison_status": (
+            "not_directly_comparable: native full-vehicle inertia includes "
+            "dynamic Cabin/Propellant components"
+        ),
+    }
+    return {
+        layout: {"mass_inventory": dict(inventory)}
+        for layout in ("737", "transition_50pct", "BWB")
+    }
+
+
+def test_acceptance_mass_gate_uses_comparable_oew_mass_cg_and_physical_inertia():
+    from scripts.build_acceptance_report import _mass_inventory_passed
+
+    assert _mass_inventory_passed(_acceptance_mass_inventory_report())
+    assert not _mass_inventory_passed(
+        _acceptance_mass_inventory_report(mass_delta=2.0e-6)
+    )
+    assert not _mass_inventory_passed(
+        _acceptance_mass_inventory_report(cg_error=2.0e-6)
+    )
+    assert not _mass_inventory_passed(
+        _acceptance_mass_inventory_report(
+            inertia_tensor=[
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, -0.5],
+            ]
+        )
+    )
