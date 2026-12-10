@@ -291,6 +291,29 @@ def main():
                     f"{name} mass inventory CG does not reproduce native RCAIDE OEW CG: "
                     f"error={native_oew_cg_error:.9g} m, tolerance={cg_tolerance:.9g} m."
                 )
+            native_moi = getattr(
+                getattr(captured_vehicle.mass_properties, "moments_of_inertia", None),
+                "tensor",
+                None,
+            )
+            if native_moi is None:
+                raise RuntimeError(
+                    f"{name} native RCAIDE OEW inertia tensor is unavailable; "
+                    "mass inventory parity cannot be checked."
+                )
+            native_moi_array = np.asarray(native_moi, dtype=float).reshape(3, 3)
+            inventory_moi_array = np.asarray(inventory.inertia_tensor_kg_m2, dtype=float)
+            inertia_delta_tensor = inventory_moi_array - native_moi_array
+            inertia_error = float(np.linalg.norm(inertia_delta_tensor))
+            inertia_tolerance = max(1.0e-6, 1.0e-9 * float(np.linalg.norm(native_moi_array)))
+            if not np.all(np.isfinite(native_moi_array)) or not np.isfinite(inertia_error):
+                raise RuntimeError(f"{name} native OEW inertia parity contains non-finite values.")
+            if inertia_error > inertia_tolerance:
+                raise RuntimeError(
+                    f"{name} mass inventory inertia does not reproduce native RCAIDE OEW inertia: "
+                    f"Frobenius error={inertia_error:.9g} kg m^2, "
+                    f"tolerance={inertia_tolerance:.9g} kg m^2."
+                )
             reports_mass_inventory = {
                 "source_tag": inventory.source_tag,
                 "preserve_component_paths": list(inventory.preserve_component_paths),
@@ -305,6 +328,10 @@ def main():
                 ),
                 "inventory_to_native_oew_cg_error_m": native_oew_cg_error,
                 "inventory_to_native_oew_cg_tolerance_m": cg_tolerance,
+                "native_operating_empty_inertia_tensor_kg_m2": native_moi_array.tolist(),
+                "inventory_oew_inertia_delta_tensor_kg_m2": inertia_delta_tensor.tolist(),
+                "inventory_oew_inertia_delta_norm_kg_m2": inertia_error,
+                "inventory_oew_inertia_tolerance_kg_m2": inertia_tolerance,
                 "center_of_gravity_m": list(inventory.center_of_gravity_m),
                 "inertia_tensor_kg_m2": [
                     list(row) for row in inventory.inertia_tensor_kg_m2
