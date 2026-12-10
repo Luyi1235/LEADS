@@ -73,6 +73,7 @@ from .mass_properties import (
     aggregate_mass_properties,
     apply_mass_properties_to_vehicle,
     interpolate_mass_ledgers,
+    preserve_vehicle_mass_properties,
 )
 from .trim_diagnostics import (
     MissionTrimDiagnostics,
@@ -173,6 +174,7 @@ __all__ = [
     "aggregate_mass_properties",
     "apply_mass_properties_to_vehicle",
     "interpolate_mass_ledgers",
+    "preserve_vehicle_mass_properties",
     "MissionEvaluation",
     "RCAIDEMissionEvaluator",
     "MissionTrimDiagnostics",

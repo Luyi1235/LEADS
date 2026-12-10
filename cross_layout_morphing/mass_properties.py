@@ -149,6 +149,26 @@ def interpolate_mass_ledgers(
     return tuple(result)
 
 
+def preserve_vehicle_mass_properties(weights_analysis: Any) -> Any:
+    """Prevent RCAIDE weight preprocessing from overwriting prescribed CG/MOI.
+
+    Call this on the segment's RCAIDE weights analysis before Mission
+    initialization when the vehicle is populated from a validated component
+    ledger. Other weight-analysis settings, including weight buildup and fuel
+    handling, are left unchanged.
+    """
+    if not hasattr(weights_analysis, "settings"):
+        raise TypeError("weights_analysis must expose RCAIDE settings.")
+    settings = weights_analysis.settings
+    required = ("run_center_of_gravity_analysis", "run_moments_of_inertia_analysis")
+    missing = [name for name in required if not hasattr(settings, name)]
+    if missing:
+        raise TypeError(f"weights_analysis.settings is missing required fields: {missing}.")
+    settings.run_center_of_gravity_analysis = False
+    settings.run_moments_of_inertia_analysis = False
+    return weights_analysis
+
+
 def apply_mass_properties_to_vehicle(
     vehicle: Any,
     properties: VehicleMassProperties,
@@ -181,4 +201,5 @@ __all__ = [
     "aggregate_mass_properties",
     "apply_mass_properties_to_vehicle",
     "interpolate_mass_ledgers",
+    "preserve_vehicle_mass_properties",
 ]

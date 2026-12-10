@@ -95,3 +95,27 @@ def test_apply_to_vehicle_writes_takeoff_mass_when_requested():
     ))
     apply_mass_properties_to_vehicle(vehicle, props)
     assert vehicle.mass_properties.takeoff == pytest.approx(12.0)
+
+
+
+def test_preserve_vehicle_mass_properties_disables_only_cg_and_moi_recalculation():
+    from cross_layout_morphing.mass_properties import preserve_vehicle_mass_properties
+
+    analysis = SimpleNamespace(settings=SimpleNamespace(
+        run_center_of_gravity_analysis=True,
+        run_moments_of_inertia_analysis=True,
+        run_weights_analysis=True,
+        update_fuel_mass=True,
+    ))
+    assert preserve_vehicle_mass_properties(analysis) is analysis
+    assert analysis.settings.run_center_of_gravity_analysis is False
+    assert analysis.settings.run_moments_of_inertia_analysis is False
+    assert analysis.settings.run_weights_analysis is True
+    assert analysis.settings.update_fuel_mass is True
+
+
+def test_preserve_vehicle_mass_properties_rejects_incompatible_analysis():
+    from cross_layout_morphing.mass_properties import preserve_vehicle_mass_properties
+
+    with pytest.raises(TypeError, match="missing required fields"):
+        preserve_vehicle_mass_properties(SimpleNamespace(settings=SimpleNamespace()))
