@@ -53,11 +53,17 @@ def _mass_inventory_passed(report: Any) -> bool:
         mass_tol = inventory.get("inventory_oew_mass_tolerance_kg")
         cg_error = inventory.get("inventory_to_native_oew_cg_error_m")
         cg_tol = inventory.get("inventory_to_native_oew_cg_tolerance_m")
-        if any(value is None for value in (mass_delta, mass_tol, cg_error, cg_tol)):
+        inertia_error = inventory.get("inventory_oew_inertia_delta_norm_kg_m2")
+        inertia_tol = inventory.get("inventory_oew_inertia_tolerance_kg_m2")
+        if any(value is None for value in (
+            mass_delta, mass_tol, cg_error, cg_tol, inertia_error, inertia_tol
+        )):
             return False
         if abs(float(mass_delta)) > float(mass_tol):
             return False
         if float(cg_error) > float(cg_tol):
+            return False
+        if float(inertia_error) > float(inertia_tol):
             return False
     return True
 
@@ -273,9 +279,9 @@ def main() -> int:
     add_gate("737 / transition / BWB pitch-moment trim", "layout-mission-pitch-trim.json",
              _mission_passed(trimmed) if trimmed is not None else None,
              "Nodewise force and pitching-moment trim diagnostics for all three layouts.")
-    add_gate("Native OEW mass and CG inventory parity", "layout-mission-pitch-trim.json",
+    add_gate("Native OEW mass, CG and inertia inventory parity", "layout-mission-pitch-trim.json",
              _mass_inventory_passed(trimmed) if trimmed is not None else None,
-             "Inventory OEW mass and CG reproduce native RCAIDE values within explicit tolerances.")
+             "Inventory OEW mass, CG and inertia tensor reproduce native RCAIDE values within explicit tolerances.")
 
     for name, filename, detail in (
         ("Activation-aware VLM", "activation-aware-vlm.json",
