@@ -92,8 +92,9 @@ subclasses are preserved as native dynamic masses and excluded from the OEW
 inventory.
 
 The three-layout export gate now fails unless the extracted inventory
-reproduces RCAIDE's native operating-empty mass operating-empty CG and operating-empty inertia tensor within explicit
-mass, CG and Frobenius-norm inertia tolerances. The inertia tolerance is
+reproduces RCAIDE's native operating-empty mass, operating-empty CG and
+operating-empty inertia tensor within explicit mass, CG and Frobenius-norm
+inertia tolerances. The inertia tolerance is
 max(1e-6 kg m^2, 1e-9 × the native tensor Frobenius norm). A green export without these parity checks is not sufficient
 evidence of an OEW inventory.
 
