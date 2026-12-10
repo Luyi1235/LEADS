@@ -587,12 +587,10 @@ def build_standard_climb_cruise_descent_mission(
     segments = RCAIDE.Framework.Mission.Segments
     base = segments.Segment()
     base.state.numerics.number_of_control_points = int(number_of_control_points)
-    # Force-only segments use SLSQP with bounds. Once moment_y is an explicit
-    # equality, the mission is a square trim system; use RCAIDE's scaled root
-    # finder (which reflects iterates into the declared actuator bounds).
-    base.state.numerics.mission_solver.type = (
-        "root_finder" if pitch_moment_trim else "optimize"
-    )
+    # Use the same bounded RCAIDE SLSQP solver for force-only and full
+    # force-plus-moment trim. Pitch-moment trim adds the matching elevator
+    # unknown and moment_y residual, preserving a square control problem.
+    base.state.numerics.mission_solver.type = "optimize"
     base.state.numerics.mission_solver.tolerance = float(solver_tolerance)
     base.state.numerics.mission_solver.max_evaluations = 300
     base.state.numerics.mission_solver.print_output = False
