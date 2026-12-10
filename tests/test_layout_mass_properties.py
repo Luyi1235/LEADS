@@ -286,3 +286,45 @@ def test_inventory_walker_skips_objects_with_unsafe_dynamic_attribute_lookup():
 
     assert len(result.elements) == 1
     assert result.operating_empty_mass_kg == pytest.approx(75.0)
+
+def test_inventory_walker_skips_numba_compiler_ir_objects():
+    class NumbaIRLike:
+        __module__ = "numba.core.ir"
+
+        def __init__(self, nested):
+            self.nested = nested
+
+        def __getattr__(self, name):
+            if name == "mass_properties":
+                raise KeyError(name)
+            raise AttributeError(name)
+
+    wing = FakeComponent("main_wing", 75.0)
+    vehicle = FakeVehicle({"main_wing": wing}, {})
+    vehicle.compiler_state = NumbaIRLike(FakeComponent("not_a_vehicle_component", 900.0))
+
+    result = extract_rcaide_mass_inventory(vehicle)
+
+    assert [element.tag for element in result.elements] == ["wings.main_wing"]
+    assert result.operating_empty_mass_kg == pytest.approx(75.0)
+
+
+def test_inventory_walker_tolerates_keyerror_from_dynamic_attribute_lookup():
+    class KeyErrorData:
+        def __init__(self, child):
+            self.child = child
+
+        def __getattr__(self, name):
+            if name in {"mass_properties", "origin", "tag"}:
+                raise KeyError(name)
+            raise AttributeError(name)
+
+    wing = FakeComponent("main_wing", 75.0)
+    vehicle = FakeVehicle({"main_wing": wing}, {})
+    vehicle.foreign_data = KeyErrorData(SimpleNamespace(marker="not a component"))
+
+    result = extract_rcaide_mass_inventory(vehicle)
+
+    assert [element.tag for element in result.elements] == ["wings.main_wing"]
+    assert result.operating_empty_mass_kg == pytest.approx(75.0)
+
