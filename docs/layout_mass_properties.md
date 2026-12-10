@@ -11,8 +11,9 @@ each endpoint, then provides a topology-aware interpolation layer.
 
 1. Build each endpoint RCAIDE Vehicle and initialize its native geometry.
 2. Run its native weight buildup and component CG/MOI calculations.
-3. Call extract_rcaide_mass_inventory with exact component paths to preserve
-   (normally dynamic payload and propellant components).
+3. Call extract_rcaide_mass_inventory. By default it automatically preserves
+   RCAIDE Cabin, Cargo_Bay and Propellant components; pass exact paths to
+   override that discovery.
 4. Supply MassElementCorrespondence groups for components whose topology or
    names change. One-to-many and many-to-one groups are supported.
 5. Call interpolate_layout_mass_properties for the desired layout fraction.
@@ -63,3 +64,14 @@ mass element, and verifies that RCAIDE's own center-of-gravity and inertia
 recursions return the expected CG and tensor. This validates the adapter
 boundary and mass-recursion contract; it is not a 737/BWB endpoint mass
 correspondence validation.
+
+
+## Endpoint inventory export
+
+The native mission validation script accepts `--export-mass-inventories`.
+It exports per-component path, class, mass, body-axis CG and inertia for the
+737, current 50% transition carrier and BWB after native Mission setup. The
+workflow stores this report in the `layout-mission-cases.json` artifact.
+These inventories are the evidence base for preparing a reviewed component
+correspondence table; they do not themselves establish that the 50% carrier
+has BWB structural topology.

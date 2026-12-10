@@ -487,6 +487,45 @@ def _is_component(node: Any) -> bool:
     )
 
 
+def discover_dynamic_mass_component_paths(vehicle: Any) -> tuple[str, ...]:
+    """Find native payload/fuel component paths excluded from RCAIDE OEW CG.
+
+    RCAIDE's own mass-property recursion treats Cabin and Cargo_Bay components
+    as payload and Propellant components as fuel. Those exact component types
+    are therefore preserved as native dynamic masses by default. The class
+    name fallback keeps the discovery helper usable with light-weight test
+    doubles when RCAIDE is not installed.
+    """
+
+    if vehicle is None:
+        raise TypeError("vehicle must be a native RCAIDE Vehicle.")
+    dynamic_names = {"Cabin", "Cargo_Bay", "Propellant"}
+    found: list[str] = []
+    visited: set[int] = set()
+
+    def walk(node: Any, path: str) -> None:
+        if node is None or isinstance(node, (str, bytes, int, float, bool, np.ndarray)):
+            return
+        if _is_component(node):
+            if type(node).__name__ in dynamic_names:
+                found.append(path)
+                return
+            if id(node) in visited:
+                return
+            visited.add(id(node))
+        for key, child in _node_items(node):
+            if key in ("mass_properties", "volume_properties"):
+                continue
+            child_path = f"{path}.{key}" if path else key
+            walk(child, child_path)
+
+    for key, child in _node_items(vehicle):
+        if key in ("mass_properties", "volume_properties"):
+            continue
+        walk(child, key)
+    return tuple(sorted(found))
+
+
 def _scalar_component_mass(value: Any, path: str) -> float:
     if value is None:
         return 0.0
@@ -502,7 +541,7 @@ def _scalar_component_mass(value: Any, path: str) -> float:
 def extract_rcaide_mass_inventory(
     vehicle: Any,
     *,
-    preserve_component_paths: Sequence[str] = (),
+    preserve_component_paths: Sequence[str] | None = None,
 ) -> MassPropertiesInventory:
     """Extract native component masses, CGs and inertia tensors.
 
@@ -515,7 +554,11 @@ def extract_rcaide_mass_inventory(
 
     if vehicle is None:
         raise TypeError("vehicle must be a native RCAIDE Vehicle.")
-    preserve = _validated_paths(preserve_component_paths, "preserve_component_paths")
+    preserve = (
+        discover_dynamic_mass_component_paths(vehicle)
+        if preserve_component_paths is None
+        else _validated_paths(preserve_component_paths, "preserve_component_paths")
+    )
     preserve_set = set(preserve)
     found_components: set[str] = set()
     elements: list[MassElement] = []
@@ -753,6 +796,7 @@ __all__ = [
     "MassElementCorrespondence",
     "MassPropertiesInstallation",
     "MassPropertiesInventory",
+    "discover_dynamic_mass_component_paths",
     "extract_rcaide_mass_inventory",
     "install_layout_mass_properties",
     "interpolate_layout_mass_properties",

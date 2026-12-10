@@ -235,3 +235,25 @@ def test_install_requires_explicit_replacement_paths():
             elements=(make_element("main", 10.0, (0.0, 0.0, 0.0)),),
             replace_component_paths=(),
         )
+
+
+def test_extract_auto_preserves_native_cabin_payload_component():
+    class Cabin(FakeComponent):
+        pass
+
+    cabin = Cabin("cabin", 90.0)
+    fuselage = FakeComponent("fuselage", 250.0)
+    fuselage.cabins = {"cabin": cabin}
+    wing = FakeComponent("main_wing", 150.0)
+    vehicle = FakeVehicle({"main_wing": wing}, {"fuselage": fuselage})
+
+    result = extract_rcaide_mass_inventory(vehicle)
+
+    assert result.preserve_component_paths == (
+        "fuselages.fuselage.cabins.cabin",
+    )
+    assert {element.tag for element in result.elements} == {
+        "wings.main_wing",
+        "fuselages.fuselage",
+    }
+    assert result.operating_empty_mass_kg == pytest.approx(400.0)

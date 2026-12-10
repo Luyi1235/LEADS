@@ -28,6 +28,7 @@ from cross_layout_morphing.control_allocation import (
 )
 from cross_layout_morphing.mission import RCAIDEMissionEvaluator
 from cross_layout_morphing.trim_diagnostics import diagnose_mission_trim
+from cross_layout_morphing.mass_properties import extract_rcaide_mass_inventory
 from cross_layout_morphing.rcaide_mission import (
     build_standard_climb_cruise_descent_mission,
     build_vehicle_analyses,
@@ -100,10 +101,14 @@ def _make_evaluator(
     expected_control_commands_by_segment=None,
     control_commands_by_segment=None,
     pitch_moment_trim: bool = False,
+    vehicle_capture: dict | None = None,
 ):
     def vehicle_builder(design):
         del design
-        return vehicle_factory()
+        vehicle = vehicle_factory()
+        if vehicle_capture is not None:
+            vehicle_capture["vehicle"] = vehicle
+        return vehicle
 
     def analyses_builder(vehicle, design):
         del design
@@ -166,6 +171,11 @@ def main():
         action="store_true",
         help="Close moment_y=0 as an inner RCAIDE Mission residual in every flight segment.",
     )
+    parser.add_argument(
+        "--export-mass-inventories",
+        action="store_true",
+        help="Export native component mass/CG/inertia inventories for 737, transition and BWB.",
+    )
     args = parser.parse_args()
     factories = _reference_vehicle_factories()
     mission_design = np.asarray(
@@ -180,6 +190,7 @@ def main():
     reports = {}
     mission_results = {}
     for name, factory, layout, update_max_fuel_capacity, control_surface_tags in cases:
+        vehicle_capture = {}
         evaluator = _make_evaluator(
             factory,
             layout=layout,
@@ -187,6 +198,7 @@ def main():
             update_max_fuel_capacity=update_max_fuel_capacity,
             control_surface_tags=control_surface_tags,
             pitch_moment_trim=args.pitch_moment_trim,
+            vehicle_capture=vehicle_capture,
         )
         evaluation = evaluator.evaluate(mission_design)
         if evaluation.converged is not True:
@@ -234,8 +246,37 @@ def main():
             },
         }
         mission_results[name] = evaluation.mission_result
+        if args.export_mass_inventories:
+            inventory = extract_rcaide_mass_inventory(vehicle_capture["vehicle"])
+            reports_mass_inventory = {
+                "source_tag": inventory.source_tag,
+                "preserve_component_paths": list(inventory.preserve_component_paths),
+                "operating_empty_mass_kg": inventory.operating_empty_mass_kg,
+                "center_of_gravity_m": list(inventory.center_of_gravity_m),
+                "inertia_tensor_kg_m2": [
+                    list(row) for row in inventory.inertia_tensor_kg_m2
+                ],
+                "max_takeoff_mass_kg": inventory.max_takeoff_mass_kg,
+                "max_payload_mass_kg": inventory.max_payload_mass_kg,
+                "max_fuel_mass_kg": inventory.max_fuel_mass_kg,
+                "elements": [
+                    {
+                        "path": element.tag,
+                        "category": element.category,
+                        "mass_kg": element.mass_kg,
+                        "center_of_gravity_m": list(element.center_of_gravity_m),
+                        "inertia_tensor_kg_m2": [
+                            list(row) for row in element.inertia_tensor_kg_m2
+                        ],
+                    }
+                    for element in inventory.elements
+                ],
+            }
+        else:
+            reports_mass_inventory = None
         reports[name] = {
             "mission_converged": evaluation.converged,
+            "mass_inventory": reports_mass_inventory,
             "nodewise_trim_diagnostics": trim_report,
             "pitch_moment_trim_enabled": args.pitch_moment_trim,
             "pitch_control_surfaces": list(control_surface_tags),
