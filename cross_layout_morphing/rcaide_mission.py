@@ -308,6 +308,40 @@ def set_control_surface_deflections(
         )
 
 
+
+def apply_scheduled_control_allocation(
+    vehicle: Any,
+    schedule: Any,
+    state: Any,
+    target_residual: Any,
+    *,
+    wing_tag: str | None = None,
+    **allocation_options: Any,
+) -> Any:
+    """Apply one state-scheduled allocation to a fresh RCAIDE vehicle.
+
+    This is the vehicle-side bridge used before constructing/evaluating a
+    segment. A later Mission integration can call the same operation from a
+    segment-specific configuration/update hook so each mission segment uses
+    its own scheduled command.
+    """
+    from .control_allocation import (
+        ControlEffectivenessSchedule,
+        allocate_scheduled_controls,
+    )
+
+    if not isinstance(schedule, ControlEffectivenessSchedule):
+        raise TypeError("schedule must be a ControlEffectivenessSchedule.")
+    result = allocate_scheduled_controls(
+        schedule, state, target_residual, **allocation_options
+    )
+    if not result.allocation.success:
+        raise RuntimeError("Scheduled control allocation did not converge.")
+    commands = dict(zip(schedule.control_names, result.allocation.commands))
+    set_control_surface_deflections(vehicle, commands, wing_tag=wing_tag)
+    return result
+
+
 def shift_payload_loading_stations(
     vehicle: Any,
     shift_m: float,

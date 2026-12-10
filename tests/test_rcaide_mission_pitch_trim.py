@@ -146,3 +146,39 @@ def test_vlm_control_flags_are_enabled_from_upstream_registry_rows():
         surface_lookup=lambda surface: registry[surface],
     )
     assert enabled == ("elevator_flag", "elevon_flag", "flap_flag", "ruddervator_flag")
+
+    
+def test_scheduled_control_allocation_applies_commands_to_native_vehicle_tags():
+    from types import SimpleNamespace
+
+    from cross_layout_morphing.control_allocation import ControlEffectivenessSchedule
+    from cross_layout_morphing.rcaide_mission import apply_scheduled_control_allocation
+
+    vehicle = SimpleNamespace(wings=[
+        SimpleNamespace(
+            tag="main_wing",
+            control_surfaces=[
+                SimpleNamespace(tag="elevator", deflection=0.0),
+                SimpleNamespace(tag="flap", deflection=0.0),
+            ],
+        )
+    ])
+    schedule = ControlEffectivenessSchedule(
+        state_names=("mach",),
+        control_names=("elevator", "flap"),
+        sample_states=np.array([[0.7]]),
+        effectiveness=np.eye(2)[None, :, :],
+    )
+    result = apply_scheduled_control_allocation(
+        vehicle,
+        schedule,
+        {"mach": 0.7},
+        [0.1, 0.2],
+        lower_bounds=[-0.3, -0.3],
+        upper_bounds=[0.3, 0.3],
+        regularization=0.0,
+        wing_tag="main_wing",
+    )
+    assert result.allocation.success
+    assert vehicle.wings[0].control_surfaces[0].deflection == pytest.approx(0.1)
+    assert vehicle.wings[0].control_surfaces[1].deflection == pytest.approx(0.2)
