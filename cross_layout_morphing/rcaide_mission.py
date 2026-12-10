@@ -501,6 +501,12 @@ def _apply_segment_control_configuration(
             surface_tag=surface_tag,
             deflection_radians=deflection,
         )
+    # Config(vehicle) snapshots an initially empty diff. Refresh it after
+    # changing surface deflections; unlike Config_Container.append(), direct
+    # assignment to segment.analyses.vehicle does not refresh the diff.
+    store_diff = getattr(configuration, "store_diff", None)
+    if callable(store_diff):
+        store_diff()
     # The upstream mission configurations pre-process converts this Diffed_Data
     # configuration back to the shared base vehicle and applies its own values
     # immediately before each segment is initialized and solved.

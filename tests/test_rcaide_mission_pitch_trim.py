@@ -203,7 +203,14 @@ def test_segment_control_configuration_uses_rcaide_diffed_config():
     segment = SimpleNamespace(tag="cruise", analyses=SimpleNamespace(vehicle=vehicle))
 
     def config_factory(base):
-        return deepcopy(base)
+        config = deepcopy(base)
+        config.store_diff_called = False
+
+        def store_diff():
+            config.store_diff_called = True
+
+        config.store_diff = store_diff
+        return config
 
     _apply_segment_control_configuration(
         segment,
@@ -212,5 +219,6 @@ def test_segment_control_configuration_uses_rcaide_diffed_config():
         config_factory=config_factory,
     )
     assert segment.analyses.vehicle is not vehicle
+    assert segment.analyses.vehicle.store_diff_called
     assert segment.analyses.vehicle.wings[0].control_surfaces[0].deflection == pytest.approx(0.04)
     assert segment.analyses.vehicle.wings[0].control_surfaces[1].deflection == pytest.approx(0.02)
