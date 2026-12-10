@@ -245,6 +245,14 @@ The second command is a hard acceptance gate. It must export the 737,
 Check that native payload and propellant subclasses are preserved and excluded
 from OEW. Retain per-component path, category, mass, CG and inertia data.
 
+The inventory inertia tensor is an OEW-only aggregation. Do not compare it
+directly with `vehicle.mass_properties.moments_of_inertia.tensor`: the pinned
+RCAIDE vehicle MOI recursion includes dynamic Cabin/Propellant descendants
+that the OEW inventory deliberately excludes. The report therefore records
+both tensors with an explicit non-comparable status. A separate native
+OEW-only inertia recursion is a follow-on closure item; no direct parity claim
+is made in this stage.
+
 Important limitation: this stage provides a native mass-inventory and
 installation framework. It does not yet provide an engineering-approved
 737/50%-transition/BWB structural component correspondence table or a
