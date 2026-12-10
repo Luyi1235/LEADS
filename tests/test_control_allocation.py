@@ -154,3 +154,69 @@ def test_scheduled_control_allocation_uses_state_specific_matrix():
     )
     np.testing.assert_allclose(result.effectiveness, [[1.5, 0.0], [0.0, 1.5]])
     np.testing.assert_allclose(result.allocation.commands, [0.2 / 1.5, -0.1 / 1.5])
+
+    
+def test_native_vlm_derivatives_are_extracted_by_physical_control_channel():
+    from types import SimpleNamespace
+
+    from cross_layout_morphing.control_allocation import (
+        extract_native_vlm_trim_effectiveness,
+    )
+
+    derivatives = SimpleNamespace(
+        Clift_alpha=np.array([[5.0], [7.0]]),
+        CM_alpha=np.array([[-0.4], [-0.6]]),
+        Clift_delta_e=np.array([[1.0], [1.4]]),
+        CM_delta_e=np.array([[0.1], [0.3]]),
+        Clift_delta_f=np.array([[0.5], [0.7]]),
+        CM_delta_f=np.array([[-0.05], [-0.07]]),
+        Clift_delta_pe=np.array([[0.8], [1.0]]),
+        CM_delta_pe=np.array([[0.2], [0.4]]),
+    )
+    conditions = SimpleNamespace(
+        static_stability=SimpleNamespace(derivatives=derivatives)
+    )
+    flight, controls = extract_native_vlm_trim_effectiveness(
+        conditions,
+        {"elevator": "e", "flap": "f", "outboard_elevon": "pe"},
+    )
+    np.testing.assert_allclose(flight, [6.0, -0.5])
+    np.testing.assert_allclose(
+        controls,
+        [[1.2, 0.6, 0.9], [0.2, -0.06, 0.3]],
+    )
+    flight_at_node, controls_at_node = extract_native_vlm_trim_effectiveness(
+        conditions,
+        {"elevator": "e", "outboard_elevon": "pe"},
+        point_index=0,
+    )
+    np.testing.assert_allclose(flight_at_node, [5.0, -0.4])
+    np.testing.assert_allclose(controls_at_node, [[1.0, 0.8], [0.1, 0.2]])
+
+
+def test_native_vlm_schedule_builder_uses_all_sample_conditions():
+    from types import SimpleNamespace
+
+    from cross_layout_morphing.control_allocation import (
+        build_native_vlm_control_effectiveness_schedule,
+    )
+
+    conditions = []
+    for scale in (1.0, 2.0):
+        conditions.append(SimpleNamespace(
+            static_stability=SimpleNamespace(derivatives=SimpleNamespace(
+                Clift_alpha=np.array([[5.0]]),
+                CM_alpha=np.array([[-0.5]]),
+                Clift_delta_e=np.array([[scale]]),
+                CM_delta_e=np.array([[0.1 * scale]]),
+            ))
+        ))
+    schedule = build_native_vlm_control_effectiveness_schedule(
+        state_names=("mach",),
+        control_channels={"elevator": "e"},
+        sample_states=np.array([[0.5], [0.9]]),
+        native_conditions=conditions,
+        neighbors=2,
+    )
+    np.testing.assert_allclose(schedule.evaluate([0.5]), [[1.0], [0.1]])
+    np.testing.assert_allclose(schedule.evaluate([0.9]), [[2.0], [0.2]])

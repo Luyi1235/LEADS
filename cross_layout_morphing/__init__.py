@@ -75,7 +75,9 @@ from .control_allocation import (
     allocate_control_authority,
     allocate_control_commands,
     allocate_scheduled_controls,
+    build_native_vlm_control_effectiveness_schedule,
     estimate_control_effectiveness,
+    extract_native_vlm_trim_effectiveness,
 )
 from .joint_optimization import (
     DesignVariable,
@@ -127,7 +129,9 @@ __all__ = [
     "allocate_control_authority",
     "allocate_control_commands",
     "allocate_scheduled_controls",
+    "build_native_vlm_control_effectiveness_schedule",
     "estimate_control_effectiveness",
+    "extract_native_vlm_trim_effectiveness",
     "AircraftIntersectionReport",
     "PatchCorrespondence",
     "PatchLifecycle",

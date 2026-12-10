@@ -411,6 +411,102 @@ def allocate_control_commands(
     )
 
 
+
+def _native_derivative_value(conditions: Any, name: str, point_index: int | None) -> float:
+    derivatives = getattr(getattr(conditions, "static_stability", None), "derivatives", None)
+    if derivatives is None:
+        raise ValueError("Native RCAIDE conditions are missing static-stability derivatives.")
+    value = getattr(derivatives, name, None)
+    if value is None:
+        raise ValueError(f"Native RCAIDE derivatives are missing {name!r}.")
+    values = np.asarray(value, dtype=float).reshape(-1)
+    if values.size < 1 or not np.all(np.isfinite(values)):
+        raise ValueError(f"Native RCAIDE derivative {name!r} must be finite and non-empty.")
+    if point_index is None:
+        return float(np.mean(values))
+    if isinstance(point_index, bool) or int(point_index) != point_index:
+        raise ValueError("point_index must be an integer or None.")
+    index = int(point_index)
+    if index < 0:
+        index += values.size
+    if index < 0 or index >= values.size:
+        raise IndexError(f"point_index {point_index} is outside derivative history {name!r}.")
+    return float(values[index])
+
+
+def extract_native_vlm_trim_effectiveness(
+    conditions: Any,
+    control_channels: Mapping[str, str],
+    *,
+    point_index: int | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Extract native RCAIDE VLM [CLift, CM] derivatives for trim allocation.
+
+    control_channels maps physical actuator names to the VLM registry suffix:
+    e.g. elevator -> 'e', flap -> 'f', and an Elevon's symmetric pitch channel
+    -> 'pe'. The returned flight vector is d[CLift, CM]/d(alpha); the matrix
+    columns are d[CLift, CM]/d(delta_control). Derivatives may be selected at
+    one control point or averaged across a single segment's history.
+    """
+    if not isinstance(control_channels, Mapping) or not control_channels:
+        raise ValueError("control_channels must map physical control names to VLM suffixes.")
+    names = tuple(control_channels)
+    suffixes = tuple(control_channels.values())
+    if any(not isinstance(name, str) or not name.strip() for name in names):
+        raise ValueError("Physical control names must be non-empty strings.")
+    if any(not isinstance(suffix, str) or not suffix.strip() for suffix in suffixes):
+        raise ValueError("VLM control-channel suffixes must be non-empty strings.")
+    if len(set(names)) != len(names):
+        raise ValueError("Physical control names must be unique.")
+    flight = np.asarray([
+        _native_derivative_value(conditions, "Clift_alpha", point_index),
+        _native_derivative_value(conditions, "CM_alpha", point_index),
+    ], dtype=float)
+    controls = np.column_stack([
+        [
+            _native_derivative_value(conditions, f"Clift_delta_{suffix}", point_index),
+            _native_derivative_value(conditions, f"CM_delta_{suffix}", point_index),
+        ]
+        for suffix in suffixes
+    ])
+    return flight, controls
+
+
+def build_native_vlm_control_effectiveness_schedule(
+    state_names: tuple[str, ...],
+    control_channels: Mapping[str, str],
+    sample_states: Any,
+    native_conditions: Any,
+    *,
+    state_scales: Any = None,
+    neighbors: int = 8,
+    power: float = 2.0,
+    max_normalized_distance: float | None = None,
+    point_index: int | None = None,
+) -> ControlEffectivenessSchedule:
+    """Build a state-indexed schedule directly from native RCAIDE VLM outputs."""
+    states = np.asarray(sample_states, dtype=float)
+    conditions_list = tuple(native_conditions)
+    if states.ndim != 2 or len(conditions_list) != states.shape[0]:
+        raise ValueError("native_conditions must provide one condition object per sample state.")
+    matrices = [
+        extract_native_vlm_trim_effectiveness(
+            conditions, control_channels, point_index=point_index
+        )[1]
+        for conditions in conditions_list
+    ]
+    return ControlEffectivenessSchedule(
+        state_names=state_names,
+        control_names=tuple(control_channels),
+        sample_states=states,
+        effectiveness=np.stack(matrices, axis=0),
+        state_scales=state_scales,
+        neighbors=neighbors,
+        power=power,
+        max_normalized_distance=max_normalized_distance,
+    )
+
+
 def allocate_scheduled_controls(
     schedule: ControlEffectivenessSchedule,
     state: Any,
@@ -443,6 +539,8 @@ __all__ = [
     "allocate_control_authority",
     "allocate_control_commands",
     "allocate_scheduled_controls",
+    "build_native_vlm_control_effectiveness_schedule",
     "estimate_control_effectiveness",
+    "extract_native_vlm_trim_effectiveness",
 ]
 
