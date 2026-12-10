@@ -161,13 +161,27 @@ def main():
             result, residual_tolerance=1.0e-5,
             require_pitch_moment_trim=True,
         )
-        if not converged:
-            raise RuntimeError(
-                f"Native RCAIDE force/pitch-moment Mission failed at morph fraction {alpha:.2f}."
-            )
         metrics = extract_sequential_mission_metrics(
             result, vehicle, control_surface_tags=("elevator",)
         )
+        if not converged:
+            diagnostic = {
+                "failed_morph_fraction": alpha,
+                "mission_metrics": metrics,
+                "morphed_control_command_samples": len(installation.control_command_history),
+                "morphed_control_command_abs_max": {
+                    name: max(
+                        (abs(float(item.get(name, 0.0)))
+                         for item in installation.control_command_history),
+                        default=0.0,
+                    )
+                    for name in ("elevator",)
+                },
+            }
+            print(json.dumps(diagnostic, indent=2, sort_keys=True, allow_nan=False))
+            raise RuntimeError(
+                f"Native RCAIDE force/pitch-moment Mission failed at morph fraction {alpha:.2f}."
+            )
         if installation.aerodynamic_vlm_calls < 1:
             raise AssertionError("Native Mission did not call the installed morphed aerodynamic VLM.")
         if installation.stability_vlm_calls < 1:
@@ -179,6 +193,15 @@ def main():
             "aerodynamic_analysis_count": installation.aerodynamic_analysis_count,
             "stability_analysis_count": installation.stability_analysis_count,
             "active_patch_weights": dict(installation.patch_activation_weights),
+            "morphed_control_command_samples": len(installation.control_command_history),
+            "morphed_control_command_abs_max": {
+                name: max(
+                    (abs(float(item.get(name, 0.0)))
+                     for item in installation.control_command_history),
+                    default=0.0,
+                )
+                for name in ("elevator",)
+            },
             "metrics": metrics,
         }
 

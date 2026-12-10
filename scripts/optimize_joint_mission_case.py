@@ -314,7 +314,6 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, *,
         return metrics
 
     def failure_metrics(mission_result, vehicle, vector):
-        del mission_result, vector
         cg = float(np.asarray(vehicle.mass_properties.center_of_gravity).reshape(-1, 3)[0, 0])
         metrics = {
             "fuel_burn": 1.0e6,
@@ -349,6 +348,36 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, *,
         for surface_tag in control_surface_tags:
             metrics[f"{surface_tag}_deflection_rad"] = 1.0
             metrics[f"{surface_tag}_deflection_max"] = 1.0
+
+        # Failed Missions still carry useful residual histories. Preserve them
+        # in the report instead of replacing every diagnostic with sentinels.
+        try:
+            partial = extract_sequential_mission_metrics(
+                mission_result,
+                vehicle,
+                vector,
+                control_surface_tags=control_surface_tags,
+                control_condition_names={"aileron": "elevon"} if layout_name == "bwb" else None,
+            )
+            metrics.update(partial)
+            metrics["mission_metric_extraction_failed"] = 0.0
+        except Exception:
+            metrics["mission_metric_extraction_failed"] = 1.0
+
+        installation = installation_state.get("installation")
+        if installation is not None:
+            metrics["morphed_aerodynamic_vlm_calls"] = float(
+                installation.aerodynamic_vlm_calls
+            )
+            metrics["morphed_stability_vlm_calls"] = float(
+                installation.stability_vlm_calls
+            )
+            history = installation.control_command_history
+            metrics["morphed_control_command_samples"] = float(len(history))
+            for mode_name in ("elevator", "flap", "aileron"):
+                metrics[f"morphed_{mode_name}_command_abs_max"] = float(
+                    max((abs(float(item.get(mode_name, 0.0))) for item in history), default=0.0)
+                )
         return metrics
 
     installation_state = {}

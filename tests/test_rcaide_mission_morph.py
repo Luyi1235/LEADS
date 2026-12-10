@@ -265,10 +265,15 @@ def test_installer_redirects_native_stability_neutral_point_to_morphed_lattice()
         state=SimpleNamespace(numerics=SimpleNamespace(number_of_control_points=3)),
     )
     mission = SimpleNamespace(segments={"climb": segment})
+    elevator_mode = MorphedControlSurfaceMode(
+        "elevator", _fake_control_basis(pair.source),
+        "horizontal_stabilizer", "elevator", "main_wing", "elevator",
+    )
     installation = install_morphed_vlm_on_mission(
         mission, pair, 0.5,
         patch_order=whole_vehicle_vlm_patch_order(),
         vlm_solver_factory=_solver_factory,
+        control_surface_modes={"elevator": elevator_mode},
     )
     aero.initialize(_vehicle())
     vehicle = _vehicle()
@@ -277,6 +282,7 @@ def test_installer_redirects_native_stability_neutral_point_to_morphed_lattice()
     assert installation.stability_analysis_count == 1
     assert installation.stability_vlm_calls == 1
     assert installation.aerodynamic_vlm_calls == 0
+    assert installation.control_command_history == ()
 
 
 
@@ -376,6 +382,7 @@ def test_native_compute_rebuilds_morphed_lattice_at_each_control_command(monkeyp
     native_compute = FunctionType(
         _native_compute_stub.__code__, {"VLM": _native_vlm_stub}
     )
+    command_history = []
     compute = make_morphed_vlm_compute(
         native_compute,
         pair.source,
@@ -384,6 +391,7 @@ def test_native_compute_rebuilds_morphed_lattice_at_each_control_command(monkeyp
         transition=pair,
         morph_fraction=0.5,
         control_surface_modes={"elevator": mode},
+        command_history=command_history,
     )
     vehicle = _vehicle_with_elevators(source_deflection=0.02)
     first = compute("conditions", "settings", vehicle)[3]
@@ -392,6 +400,7 @@ def test_native_compute_rebuilds_morphed_lattice_at_each_control_command(monkeyp
     assert first.control_surface_commands["elevator"] == pytest.approx(0.02)
     assert second.control_surface_commands["elevator"] == pytest.approx(0.07)
     assert np.max(np.abs(second.X - first.X)) > 0.04
+    assert [item["elevator"] for item in command_history] == pytest.approx([0.02, 0.07])
 
 
 

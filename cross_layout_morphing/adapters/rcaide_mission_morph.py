@@ -99,6 +99,7 @@ class MorphedMissionVLMInstallation:
     stability_analysis_count: int
     _aerodynamic_calls: list[int]
     _stability_calls: list[int]
+    _control_command_history: list[Mapping[str, float]]
 
     def __post_init__(self):
         object.__setattr__(
@@ -113,6 +114,10 @@ class MorphedMissionVLMInstallation:
     @property
     def stability_vlm_calls(self) -> int:
         return int(self._stability_calls[0])
+
+    @property
+    def control_command_history(self) -> tuple[Mapping[str, float], ...]:
+        return tuple(MappingProxyType(dict(item)) for item in self._control_command_history)
 
 
 def build_morphed_vlm_distribution(
@@ -349,6 +354,7 @@ def make_morphed_vlm_compute(
     transition: Any | None = None,
     morph_fraction: float | None = None,
     control_surface_modes: Mapping[str, MorphedControlSurfaceMode] | None = None,
+    command_history: list[Mapping[str, float]] | None = None,
 ) -> Callable[..., Any]:
     """Clone RCAIDE evaluate_no_surrogate with a bound activation-aware native VLM."""
     if not isinstance(native_compute, FunctionType):
@@ -373,6 +379,8 @@ def make_morphed_vlm_compute(
             )
             if modes else distribution
         )
+        if command_history is not None and modes:
+            command_history.append(dict(current_distribution["control_surface_commands"]))
         proxy = build_morphed_vlm_geometry_proxy(
             vehicle, aircraft_geometry, current_distribution
         )
@@ -388,9 +396,6 @@ def _make_morphed_neutral_point_initializer(
     *,
     vlm_solver_factory: Callable[[Callable[..., Any]], Callable[..., Any]],
     call_counter: list[int],
-    transition: Any,
-    morph_fraction: float,
-    control_surface_modes: Mapping[str, MorphedControlSurfaceMode],
 ) -> Callable[..., Any]:
     original_initialize = stability.initialize
     initializer_function = getattr(original_initialize, "__func__", original_initialize)
@@ -407,13 +412,13 @@ def _make_morphed_neutral_point_initializer(
     def bound_vlm(conditions: Any, settings: Any, vehicle: Any, VD: Any = None) -> Any:
         del VD
         call_counter[0] += 1
-        current_distribution = _distribution_for_vehicle(
-            transition, morph_fraction, distribution, vehicle, control_surface_modes
-        )
+        # RCAIDE computes the neutral point on a clean-wing copy with control
+        # surfaces stripped. Static stability is therefore evaluated on the
+        # zero-deflection morph lattice, not through the mission control modes.
         proxy = build_morphed_vlm_geometry_proxy(
-            vehicle, aircraft_geometry, current_distribution
+            vehicle, aircraft_geometry, distribution
         )
-        return solver(conditions, settings, proxy, VD=current_distribution)
+        return solver(conditions, settings, proxy, VD=distribution)
 
     neutral_globals = dict(neutral_point_function.__globals__)
     neutral_globals["VLM"] = bound_vlm
@@ -470,6 +475,7 @@ def install_morphed_vlm_on_mission(
     if segments is None or not callable(getattr(segments, "items", None)):
         raise TypeError("mission must expose an RCAIDE-like segments mapping.")
     aero_counter, stability_counter = [0], [0]
+    control_command_history: list[Mapping[str, float]] = []
     seen_aero: dict[int, tuple[int, Any]] = {}
     seen_stability: set[int] = set()
     aero_count = 0
@@ -512,6 +518,7 @@ def install_morphed_vlm_on_mission(
                     transition=transition,
                     morph_fraction=alpha,
                     control_surface_modes=modes,
+                    command_history=control_command_history,
                 )
                 _aero.vortex_distribution = _distribution
 
@@ -550,9 +557,6 @@ def install_morphed_vlm_on_mission(
                     stability, transition.source, stability_distribution,
                     vlm_solver_factory=vlm_solver_factory,
                     call_counter=stability_counter,
-                    transition=transition,
-                    morph_fraction=alpha,
-                    control_surface_modes=modes,
                 )
                 seen_stability.add(id(stability))
                 stability_count += 1
@@ -567,6 +571,7 @@ def install_morphed_vlm_on_mission(
         stability_analysis_count=stability_count,
         _aerodynamic_calls=aero_counter,
         _stability_calls=stability_counter,
+        _control_command_history=control_command_history,
     )
 
 
