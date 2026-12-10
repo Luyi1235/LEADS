@@ -67,6 +67,13 @@ from .optimization import (
     MorphOptimizationResult,
 )
 from .mission import MissionEvaluation, RCAIDEMissionEvaluator
+from .mass_properties import (
+    MassElement,
+    VehicleMassProperties,
+    aggregate_mass_properties,
+    apply_mass_properties_to_vehicle,
+    interpolate_mass_ledgers,
+)
 from .trim_diagnostics import (
     MissionTrimDiagnostics,
     SegmentTrimDiagnostics,
@@ -161,6 +168,11 @@ __all__ = [
     "TriangleIntersection",
     "MorphOptimizationProblem",
     "MorphOptimizationResult",
+    "MassElement",
+    "VehicleMassProperties",
+    "aggregate_mass_properties",
+    "apply_mass_properties_to_vehicle",
+    "interpolate_mass_ledgers",
     "MissionEvaluation",
     "RCAIDEMissionEvaluator",
     "MissionTrimDiagnostics",

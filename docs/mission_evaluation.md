@@ -254,3 +254,21 @@ RCAIDE's force and moment residuals are normalized by mass and the relevant
 principal moment of inertia. The supplied tolerances therefore apply to the
 normalized acceleration residuals, not directly to force in newtons or moment
 in newton-metres.
+
+
+## Layout-dependent component mass ledger
+
+`cross_layout_morphing.mass_properties` provides an explicit, layout-specific
+component ledger. Each element carries mass, body-axis CG and centroidal inertia.
+The aggregator computes vehicle CG and the full inertia tensor with the
+parallel-axis theorem, retaining products of inertia. Stable component IDs allow
+endpoint ledgers to be interpolated across topology changes; a component absent
+at one endpoint fades from/to zero mass at its declared endpoint location.
+
+This is an aggregation and bookkeeping layer, not a structural weight estimator.
+Endpoint component masses and local inertias must come from a validated sizing
+or mass-properties source. For RCAIDE Mission use, write the aggregated CG and
+inertia to the Vehicle before mission initialization and disable native CG/MOI
+recalculation in the weights-analysis settings, otherwise RCAIDE's
+`mass_properties` pre-process will overwrite the prescribed values. This helper
+does not size fuel, payload, OEW or MTOW and does not infer mass from VLM sheets.
