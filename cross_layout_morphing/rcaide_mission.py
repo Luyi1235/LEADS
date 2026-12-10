@@ -37,6 +37,47 @@ def _propulsor_tags(vehicle: Any) -> list[str]:
     return tags
 
 
+def _enable_vlm_control_surface_flags(
+    aerodynamics: Any,
+    vehicle: Any,
+    *,
+    surface_lookup: Any = None,
+) -> tuple[str, ...]:
+    """Enable native VLM surrogate channels for the physical control surfaces.
+
+    RCAIDE's VLM analysis defaults every control-surface flag to False. The
+    surrogate evaluator skips a surface unless its matching flag is enabled,
+    even when the vehicle contains that component and Mission supplies a
+    nonzero deflection. Use the upstream control-surface registry so compound
+    surfaces (Elevon, Flaperon and Ruddervator) activate both registered modes.
+    """
+    if surface_lookup is None:
+        try:
+            from RCAIDE.Library.Methods.Aerodynamics.Vortex_Lattice_Method.control_surface_registry import (
+                lookup as surface_lookup,
+            )
+        except ImportError as error:
+            raise ImportError(
+                "Enabling native VLM controls requires the pinned RCAIDE control-surface registry."
+            ) from error
+    if not callable(surface_lookup):
+        raise TypeError("surface_lookup must be callable.")
+    enabled: set[str] = set()
+    for wing in vehicle.wings:
+        for control_surface in wing.control_surfaces:
+            for row in surface_lookup(control_surface):
+                if len(row) != 5:
+                    raise ValueError("Control-surface registry rows must contain five fields.")
+                flag = row[3]
+                if not isinstance(flag, str) or not flag.strip():
+                    raise ValueError("Control-surface registry flags must be non-empty strings.")
+                if not hasattr(aerodynamics, flag):
+                    raise AttributeError(f"Native VLM analysis does not expose {flag!r}.")
+                setattr(aerodynamics, flag, True)
+                enabled.add(flag)
+    return tuple(sorted(enabled))
+
+
 def build_vehicle_analyses(
     vehicle: Any,
     *,
@@ -91,6 +132,8 @@ def build_vehicle_analyses(
     aerodynamics = RCAIDE.Framework.Analyses.Aerodynamics.Vortex_Lattice_Method()
     aerodynamics.settings.number_of_spanwise_panels = int(spanwise_panels)
     aerodynamics.settings.number_of_chordwise_panels = int(chordwise_panels)
+    enabled_control_flags = _enable_vlm_control_surface_flags(aerodynamics, vehicle)
+    aerodynamics.active_control_surface_flags = enabled_control_flags
     mach_grid = np.unique(np.asarray([0.50, 0.60, 0.70, 0.78, 0.85, mach], dtype=float))
     mach_grid = mach_grid[(mach_grid >= 0.30) & (mach_grid <= 0.95)]
     aerodynamics.training.Mach = mach_grid

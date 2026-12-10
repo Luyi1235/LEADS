@@ -103,3 +103,46 @@ def test_pitch_trim_bounds_and_guess_are_validated():
             pitch_moment_trim=True,
             elevator_trim_guess_degrees=30.0,
         )
+
+    
+def test_vlm_control_flags_are_enabled_from_upstream_registry_rows():
+    from cross_layout_morphing.rcaide_mission import _enable_vlm_control_surface_flags
+
+    class Wing:
+        def __init__(self, surfaces):
+            self.control_surfaces = surfaces
+
+    class Vehicle:
+        wings = [
+            Wing(["elevator", "flap", "elevon"]),
+            Wing(["ruddervator"]),
+        ]
+
+    class Aerodynamics:
+        elevator_flag = False
+        flap_flag = False
+        elevon_flag = False
+        ruddervator_flag = False
+        aileron_flag = False
+
+    registry = {
+        "elevator": [("e", "elevator", "elevator", "elevator_flag", "deflection")],
+        "flap": [("f", "flap", "flap", "flap_flag", "deflection")],
+        "elevon": [
+            ("pe", "elevon", "elevator", "elevon_flag", "deflection"),
+            ("se", "elevon", "aileron", "elevon_flag", "secondary_deflection"),
+        ],
+        "ruddervator": [
+            ("pr", "ruddervator", "elevator", "ruddervator_flag", "deflection"),
+            ("sr", "ruddervator", "rudder", "ruddervator_flag", "secondary_deflection"),
+        ],
+    }
+    # Include the additional flags expected by the registry rows.
+    Aerodynamics.flap_flag = False
+    Aerodynamics.ruddervator_flag = False
+    enabled = _enable_vlm_control_surface_flags(
+        Aerodynamics(),
+        Vehicle(),
+        surface_lookup=lambda surface: registry[surface],
+    )
+    assert enabled == ("elevon_flag", "elevator_flag", "flap_flag", "ruddervator_flag")
