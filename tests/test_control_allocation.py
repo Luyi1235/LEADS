@@ -220,3 +220,51 @@ def test_native_vlm_schedule_builder_uses_all_sample_conditions():
     )
     np.testing.assert_allclose(schedule.evaluate([0.5]), [[1.0], [0.1]])
     np.testing.assert_allclose(schedule.evaluate([0.9]), [[2.0], [0.2]])
+
+    
+def test_native_vlm_schedule_can_be_built_from_mission_state_histories():
+    from types import SimpleNamespace
+
+    from cross_layout_morphing.control_allocation import (
+        build_native_vlm_schedule_from_mission,
+    )
+
+    def make_segment(mach, alpha, cg_x, derivative):
+        n = len(mach)
+        derivatives = SimpleNamespace(
+            Clift_alpha=np.full((n, 1), 5.0),
+            CM_alpha=np.full((n, 1), -0.5),
+            Clift_delta_e=np.asarray(derivative, dtype=float).reshape(n, 1),
+            CM_delta_e=0.1 * np.asarray(derivative, dtype=float).reshape(n, 1),
+        )
+        conditions = SimpleNamespace(
+            freestream=SimpleNamespace(mach_number=np.asarray(mach).reshape(n, 1)),
+            aerodynamics=SimpleNamespace(
+                angles=SimpleNamespace(alpha=np.asarray(alpha).reshape(n, 1))
+            ),
+            weights=SimpleNamespace(
+                vehicle=SimpleNamespace(
+                    global_center_of_gravity=np.column_stack((
+                        cg_x, np.zeros(n), np.zeros(n)
+                    ))
+                )
+            ),
+            static_stability=SimpleNamespace(derivatives=derivatives),
+        )
+        return SimpleNamespace(conditions=conditions)
+
+    mission = SimpleNamespace(segments={
+        "climb": make_segment([0.3, 0.4], [0.02, 0.03], [18.0, 18.1], [1.0, 1.2]),
+        "cruise": make_segment([0.7, 0.78], [0.04, 0.05], [18.2, 18.3], [1.4, 1.6]),
+    })
+    schedule = build_native_vlm_schedule_from_mission(
+        mission,
+        {"elevator": "e"},
+        layout_fraction=0.0,
+        segment_tags=("climb", "cruise"),
+        state_names=("layout_fraction", "mach", "alpha_rad", "cg_x_m"),
+        neighbors=4,
+    )
+    assert schedule.sample_states.shape == (4, 4)
+    np.testing.assert_allclose(schedule.effectiveness[:, 0, 0], [1.0, 1.2, 1.4, 1.6])
+    np.testing.assert_allclose(schedule.effectiveness[:, 1, 0], [0.1, 0.12, 0.14, 0.16])

@@ -507,6 +507,80 @@ def build_native_vlm_control_effectiveness_schedule(
     )
 
 
+
+def build_native_vlm_schedule_from_mission(
+    mission_result: Any,
+    control_channels: Mapping[str, str],
+    *,
+    layout_fraction: float,
+    segment_tags: tuple[str, ...] = ("climb", "cruise", "descent"),
+    state_names: tuple[str, ...] = ("layout_fraction", "mach", "alpha_rad", "cg_x_m"),
+    state_scales: Any = None,
+    neighbors: int = 8,
+    power: float = 2.0,
+    max_normalized_distance: float | None = None,
+) -> ControlEffectivenessSchedule:
+    """Build an E(layout, Mach, alpha, CG) schedule from native Mission histories.
+
+    Each control point in the selected mission segments becomes one schedule
+    sample. The control Jacobian is read from the native RCAIDE static-stability
+    derivative fields at that exact point; no generic or hand-tuned derivative
+    values are introduced.
+    """
+    fraction = float(layout_fraction)
+    if not np.isfinite(fraction) or not 0.0 <= fraction <= 1.0:
+        raise ValueError("layout_fraction must lie in [0, 1].")
+    allowed = {
+        "layout_fraction", "mach", "alpha_rad", "cg_x_m",
+    }
+    names = tuple(state_names)
+    if not names or any(name not in allowed for name in names) or len(set(names)) != len(names):
+        raise ValueError(f"state_names must be unique members of {sorted(allowed)}.")
+    if not segment_tags:
+        raise ValueError("segment_tags must select at least one mission segment.")
+    state_rows = []
+    conditions_list = []
+    for segment_tag in segment_tags:
+        try:
+            conditions = mission_result.segments[segment_tag].conditions
+            mach = np.asarray(conditions.freestream.mach_number, dtype=float).reshape(-1)
+            alpha = np.asarray(conditions.aerodynamics.angles.alpha, dtype=float).reshape(-1)
+            cg = np.asarray(
+                conditions.weights.vehicle.global_center_of_gravity, dtype=float
+            ).reshape((-1, 3))
+        except (AttributeError, KeyError, TypeError, ValueError) as error:
+            raise ValueError(
+                f"Mission segment {segment_tag!r} is missing Mach, alpha or CG histories."
+            ) from error
+        if mach.size < 1 or alpha.size != mach.size or cg.shape[0] != mach.size:
+            raise ValueError(f"Mission segment {segment_tag!r} has inconsistent state histories.")
+        for index in range(mach.size):
+            values = {
+                "layout_fraction": fraction,
+                "mach": float(mach[index]),
+                "alpha_rad": float(alpha[index]),
+                "cg_x_m": float(cg[index, 0]),
+            }
+            state_rows.append([values[name] for name in names])
+            conditions_list.append((conditions, index))
+    matrices = [
+        extract_native_vlm_trim_effectiveness(
+            conditions, control_channels, point_index=index
+        )[1]
+        for conditions, index in conditions_list
+    ]
+    return ControlEffectivenessSchedule(
+        state_names=names,
+        control_names=tuple(control_channels),
+        sample_states=np.asarray(state_rows, dtype=float),
+        effectiveness=np.stack(matrices, axis=0),
+        state_scales=state_scales,
+        neighbors=neighbors,
+        power=power,
+        max_normalized_distance=max_normalized_distance,
+    )
+
+
 def allocate_scheduled_controls(
     schedule: ControlEffectivenessSchedule,
     state: Any,
@@ -540,6 +614,7 @@ __all__ = [
     "allocate_control_commands",
     "allocate_scheduled_controls",
     "build_native_vlm_control_effectiveness_schedule",
+    "build_native_vlm_schedule_from_mission",
     "estimate_control_effectiveness",
     "extract_native_vlm_trim_effectiveness",
 ]
