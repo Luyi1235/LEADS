@@ -484,7 +484,7 @@ def test_native_compute_uses_mission_unknown_then_vehicle_control_probe(monkeypa
     command_history = []
     native_compute = FunctionType(
         _native_state_compute_with_control_probe.__code__,
-        {"VLM": _native_vlm_stub},
+        {"VLM": _native_vlm_stub, "SimpleNamespace": SimpleNamespace},
     )
     compute = make_morphed_vlm_compute(
         native_compute,
