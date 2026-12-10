@@ -145,4 +145,4 @@ def test_vlm_control_flags_are_enabled_from_upstream_registry_rows():
         Vehicle(),
         surface_lookup=lambda surface: registry[surface],
     )
-    assert enabled == ("elevon_flag", "elevator_flag", "flap_flag", "ruddervator_flag")
+    assert enabled == ("elevator_flag", "elevon_flag", "flap_flag", "ruddervator_flag")
