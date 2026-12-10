@@ -34,6 +34,8 @@ class MorphedControlSurfaceMode:
     source_surface_tag: str
     target_wing_tag: str
     target_surface_tag: str
+    source_condition_name: str | None = None
+    target_condition_name: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not self.name.strip():
@@ -47,6 +49,14 @@ class MorphedControlSurfaceMode:
             value = getattr(self, field)
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{field} must be a non-empty string.")
+        if self.source_condition_name is None:
+            object.__setattr__(self, "source_condition_name", self.source_surface_tag)
+        elif not isinstance(self.source_condition_name, str) or not self.source_condition_name.strip():
+            raise ValueError("source_condition_name must be a non-empty string or None.")
+        if self.target_condition_name is None:
+            object.__setattr__(self, "target_condition_name", self.target_surface_tag)
+        elif not isinstance(self.target_condition_name, str) or not self.target_condition_name.strip():
+            raise ValueError("target_condition_name must be a non-empty string or None.")
 
     @staticmethod
     def _items(container: Any):
@@ -88,6 +98,29 @@ class MorphedControlSurfaceMode:
                 f"Carrier control command for mode {self.name!r} must be one finite scalar."
             )
         return float(value.reshape(-1)[0])
+
+    def command_from_conditions(self, conditions: Any, morph_fraction: float) -> float:
+        """Read the segment's assigned control unknown from its operating conditions."""
+        alpha = float(morph_fraction)
+        target = alpha >= 1.0 - 1.0e-12
+        channel = self.target_condition_name if target else self.source_condition_name
+        controls = getattr(conditions, "control_surfaces", None)
+        surface = getattr(controls, channel, None)
+        if surface is None or not hasattr(surface, "deflection"):
+            raise ValueError(
+                f"Mission conditions are missing control channel {channel!r} "
+                f"for mode {self.name!r}."
+            )
+        values = np.asarray(surface.deflection, dtype=float).reshape(-1)
+        if values.size < 1 or not np.all(np.isfinite(values)):
+            raise ValueError(
+                f"Mission condition command for mode {self.name!r} must be finite and non-empty."
+            )
+        if not np.allclose(values, values[0], rtol=0.0, atol=1.0e-8):
+            raise NotImplementedError(
+                f"Mission control mode {self.name!r} currently requires one segment-constant command."
+            )
+        return float(values[0])
 
 
 @dataclass(frozen=True)
@@ -310,13 +343,18 @@ def _distribution_for_vehicle(
     base_distribution: Mapping[str, Any],
     vehicle: Any,
     control_surface_modes: Mapping[str, MorphedControlSurfaceMode],
+    control_commands: Mapping[str, float] | None = None,
 ) -> Mapping[str, Any]:
     if not control_surface_modes:
         return base_distribution
-    commands = {
-        name: mode.command_from_vehicle(vehicle, morph_fraction)
-        for name, mode in control_surface_modes.items()
-    }
+    commands = (
+        dict(control_commands)
+        if control_commands is not None
+        else {
+            name: mode.command_from_vehicle(vehicle, morph_fraction)
+            for name, mode in control_surface_modes.items()
+        }
+    )
     return build_morphed_vlm_distribution(
         transition,
         morph_fraction,
@@ -368,25 +406,51 @@ def make_morphed_vlm_compute(
     modes = dict(control_surface_modes or {})
     if modes and (transition is None or morph_fraction is None):
         raise ValueError("Dynamic control modes require transition and morph_fraction.")
+    call_state: dict[str, int | None] = {"primary_conditions_id": None}
 
     def bound_vlm(conditions: Any, settings: Any, vehicle: Any, VD: Any = None) -> Any:
         del VD
         if call_counter is not None:
             call_counter[0] += 1
+        primary = (
+            call_state["primary_conditions_id"] is not None
+            and id(conditions) == call_state["primary_conditions_id"]
+        )
+        commands = (
+            {
+                name: mode.command_from_conditions(conditions, float(morph_fraction))
+                for name, mode in modes.items()
+            }
+            if primary else None
+        )
         current_distribution = (
             _distribution_for_vehicle(
-                transition, float(morph_fraction), distribution, vehicle, modes
+                transition, float(morph_fraction), distribution, vehicle, modes,
+                control_commands=commands,
             )
             if modes else distribution
         )
         if command_history is not None and modes:
-            command_history.append(dict(current_distribution["control_surface_commands"]))
+            history_item = dict(current_distribution["control_surface_commands"])
+            history_item["__primary_conditions__"] = 1.0 if primary else 0.0
+            command_history.append(history_item)
         proxy = build_morphed_vlm_geometry_proxy(
             vehicle, aircraft_geometry, current_distribution
         )
         return solver(conditions, settings, proxy, VD=current_distribution)
 
-    return _clone_function(native_compute, {"VLM": bound_vlm})
+    cloned_compute = _clone_function(native_compute, {"VLM": bound_vlm})
+
+    def morphed_compute(state: Any, settings: Any, vehicle: Any) -> Any:
+        primary_conditions = getattr(state, "conditions", None)
+        call_state["primary_conditions_id"] = (
+            id(primary_conditions) if primary_conditions is not None else None
+        )
+        return cloned_compute(state, settings, vehicle)
+
+    morphed_compute.__name__ = native_compute.__name__
+    morphed_compute.__doc__ = native_compute.__doc__
+    return morphed_compute
 
 
 def _make_morphed_neutral_point_initializer(

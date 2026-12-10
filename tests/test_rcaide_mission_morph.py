@@ -431,3 +431,80 @@ def test_dynamic_stability_distribution_keeps_full_canonical_patch_order():
     assert tuple(moved.canonical_patch_order) == order
     assert tuple(moved.patch_ids) == tuple(base.patch_ids)
     assert moved.control_surface_commands["elevator"] == pytest.approx(0.04)
+
+
+
+def _native_state_compute_with_control_probe(state, settings, vehicle):
+    baseline = VLM(state.conditions, settings, vehicle)
+    source_elevator = vehicle.wings[0].control_surfaces[0]
+    original = source_elevator.deflection
+    source_elevator.deflection = original + 0.01
+    synthetic_conditions = SimpleNamespace(
+        control_surfaces=SimpleNamespace(
+            elevator=SimpleNamespace(deflection=np.zeros((3, 1)))
+        )
+    )
+    probe = VLM(synthetic_conditions, settings, vehicle)
+    source_elevator.deflection = original
+    return baseline, probe
+
+
+def test_morphed_control_mode_reads_segment_assigned_unknown_from_conditions():
+    pair = _pair()
+    mode = MorphedControlSurfaceMode(
+        "elevator", _fake_control_basis(pair.source),
+        "horizontal_stabilizer", "elevator", "main_wing", "elevator",
+    )
+    conditions = SimpleNamespace(
+        control_surfaces=SimpleNamespace(
+            elevator=SimpleNamespace(deflection=np.full((3, 1), 0.08))
+        )
+    )
+    assert mode.command_from_conditions(conditions, 0.5) == pytest.approx(0.08)
+    conditions.control_surfaces.elevator.deflection = np.array([[0.0], [0.02], [0.04]])
+    with pytest.raises(NotImplementedError, match="segment-constant"):
+        mode.command_from_conditions(conditions, 0.5)
+
+
+def test_native_compute_uses_mission_unknown_then_vehicle_control_probe(monkeypatch):
+    pair = _pair()
+    distribution = _distribution(pair)
+    mode = MorphedControlSurfaceMode(
+        "elevator", _fake_control_basis(pair.source),
+        "horizontal_stabilizer", "elevator", "main_wing", "elevator",
+    )
+    monkeypatch.setattr(
+        mission_morph,
+        "build_morphed_vlm_geometry_proxy",
+        lambda vehicle, geometry, current_distribution: SimpleNamespace(
+            reference_area=vehicle.reference_area,
+            wings={},
+        ),
+    )
+    command_history = []
+    native_compute = FunctionType(
+        _native_state_compute_with_control_probe.__code__,
+        {"VLM": _native_vlm_stub},
+    )
+    compute = make_morphed_vlm_compute(
+        native_compute,
+        pair.source,
+        distribution,
+        vlm_solver_factory=_solver_factory,
+        transition=pair,
+        morph_fraction=0.5,
+        control_surface_modes={"elevator": mode},
+        command_history=command_history,
+    )
+    vehicle = _vehicle_with_elevators(source_deflection=0.02)
+    conditions = SimpleNamespace(
+        control_surfaces=SimpleNamespace(
+            elevator=SimpleNamespace(deflection=np.full((3, 1), 0.08))
+        )
+    )
+    baseline, probe = compute(
+        SimpleNamespace(conditions=conditions), "settings", vehicle
+    )
+    assert baseline[3].control_surface_commands["elevator"] == pytest.approx(0.08)
+    assert probe[3].control_surface_commands["elevator"] == pytest.approx(0.03)
+    assert [item["__primary_conditions__"] for item in command_history] == [1.0, 0.0]

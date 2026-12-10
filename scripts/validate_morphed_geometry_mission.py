@@ -177,6 +177,15 @@ def main():
                     )
                     for name in ("elevator",)
                 },
+                "mission_condition_command_abs_max": {
+                    name: max(
+                        (abs(float(item.get(name, 0.0)))
+                         for item in installation.control_command_history
+                         if float(item.get("__primary_conditions__", 0.0)) > 0.5),
+                        default=0.0,
+                    )
+                    for name in ("elevator",)
+                },
             }
             print(json.dumps(diagnostic, indent=2, sort_keys=True, allow_nan=False))
             raise RuntimeError(
@@ -198,6 +207,15 @@ def main():
                 name: max(
                     (abs(float(item.get(name, 0.0)))
                      for item in installation.control_command_history),
+                    default=0.0,
+                )
+                for name in ("elevator",)
+            },
+            "mission_condition_command_abs_max": {
+                name: max(
+                    (abs(float(item.get(name, 0.0)))
+                     for item in installation.control_command_history
+                     if float(item.get("__primary_conditions__", 0.0)) > 0.5),
                     default=0.0,
                 )
                 for name in ("elevator",)

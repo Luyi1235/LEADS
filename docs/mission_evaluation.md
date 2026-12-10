@@ -180,20 +180,22 @@ vehicle's original neutral point.
 ### Control-surface deflection on the morphed lattice
 
 A MorphedControlSurfaceMode pairs a physical source/target control channel
-with its endpoint displacement basis. On every native VLM call, the adapter
-reads the current control deflection from the active carrier Vehicle and
-rebuilds the sectioned distribution as
+with its endpoint displacement basis. On the primary native VLM call, the
+adapter reads the segment-assigned command from Mission conditions. On
+RCAIDE's synthetic finite-difference calls, it reads the temporarily perturbed
+carrier Vehicle control surface. Both paths rebuild the sectioned distribution
+as
 
     X_morphed(alpha, delta) = X_morphed(alpha, 0)
                               + delta * ((1-alpha) B_source + alpha B_target)
 
 The current Mission optimizer supplies elevator, flap and aileron modes. At
-the BWB endpoint the aileron channel is read from the synchronized Elevon;
-at the 737 and intermediate 737-based carrier it is read from the conventional
-aileron. Because RCAIDE's no-surrogate evaluator perturbs each physical
-control
-surface to estimate derivatives, those perturbations now change the morphed
-lattice as well. The same applies to the native pitch-moment trim unknown.
+the BWB endpoint the aileron channel is read from the synchronized Elevon
+condition channel; at the 737 and intermediate 737-based carrier it is read
+from the conventional aileron channel. Because RCAIDE's no-surrogate evaluator
+perturbs each physical control surface to estimate derivatives, those probes
+also change the morphed lattice. Mission trim commands are currently required
+to be constant over the control points of each segment.
 
 These are endpoint finite-difference displacement bases, linearized about the
 zero-deflection reference geometry. They are suitable for small perturbations

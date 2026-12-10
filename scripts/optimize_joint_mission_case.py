@@ -205,6 +205,8 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, *,
             "aileron": MorphedControlSurfaceMode(
                 "aileron", aileron_basis,
                 "main_wing", "aileron", "main_wing", "aileron",
+                source_condition_name="aileron",
+                target_condition_name="elevon",
             ),
         }
         return transition, modes
@@ -311,6 +313,14 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, *,
         metrics["morphed_aerodynamic_vlm_calls"] = float(installation.aerodynamic_vlm_calls)
         metrics["morphed_stability_vlm_calls"] = float(installation.stability_vlm_calls)
         metrics["morphed_layout_fraction"] = float(installation.morph_fraction)
+        primary_history = [
+            item for item in installation.control_command_history
+            if float(item.get("__primary_conditions__", 0.0)) > 0.5
+        ]
+        metrics["morphed_primary_condition_command_samples"] = float(len(primary_history))
+        metrics["morphed_mission_elevator_command_abs_max"] = float(
+            max((abs(float(item.get("elevator", 0.0))) for item in primary_history), default=0.0)
+        )
         return metrics
 
     def failure_metrics(mission_result, vehicle, vector):
@@ -374,9 +384,17 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, *,
             )
             history = installation.control_command_history
             metrics["morphed_control_command_samples"] = float(len(history))
+            primary_history = [
+                item for item in history
+                if float(item.get("__primary_conditions__", 0.0)) > 0.5
+            ]
+            metrics["morphed_primary_condition_command_samples"] = float(len(primary_history))
             for mode_name in ("elevator", "flap", "aileron"):
                 metrics[f"morphed_{mode_name}_command_abs_max"] = float(
                     max((abs(float(item.get(mode_name, 0.0))) for item in history), default=0.0)
+                )
+                metrics[f"morphed_mission_{mode_name}_command_abs_max"] = float(
+                    max((abs(float(item.get(mode_name, 0.0))) for item in primary_history), default=0.0)
                 )
         return metrics
 
