@@ -219,6 +219,13 @@ def main() -> int:
         status = "NOT RUN" if reports.get(report_name) is None else ("PASS" if passed else "FAIL")
         gates.append((name, status, detail))
 
+    add_gate(
+        "Pinned software environment",
+        "environment.json",
+        environment_ok if environment is not None else None,
+        "LEADS commit, pinned RCAIDE/GUI revisions and Python runtime recorded.",
+    )
+
     for layout, filename in (
         ("737", "complete-vehicle-vlm-737.json"),
         ("BWB", "complete-vehicle-vlm-bwb.json"),
