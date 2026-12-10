@@ -27,6 +27,7 @@ from cross_layout_morphing.control_allocation import (
     build_native_vlm_schedule_from_missions,
 )
 from cross_layout_morphing.mission import RCAIDEMissionEvaluator
+from cross_layout_morphing.trim_diagnostics import diagnose_mission_trim
 from cross_layout_morphing.rcaide_mission import (
     build_standard_climb_cruise_descent_mission,
     build_vehicle_analyses,
@@ -193,9 +194,49 @@ def main():
                 f"{name} RCAIDE climb/cruise/descent mission did not converge; "
                 f"force residuals or mission solver require investigation."
             )
+        residual_tolerances = {"force_x": 1.0e-5, "force_z": 1.0e-5}
+        trim_controls = ()
+        if args.pitch_moment_trim:
+            residual_tolerances["moment_y"] = 1.0e-5
+            trim_controls = ("elevator",)
+        trim_diagnostics = diagnose_mission_trim(
+            evaluation.mission_result,
+            segment_tags=("climb", "cruise", "descent"),
+            residual_tolerances=residual_tolerances,
+            control_names=trim_controls,
+            require_solver_converged=True,
+        )
+        if not trim_diagnostics.passed:
+            details = {
+                segment.segment_tag: list(segment.issues)
+                for segment in trim_diagnostics.segments
+                if not segment.passed
+            }
+            raise RuntimeError(
+                f"{name} Mission failed nodewise trim diagnostics: {details}"
+            )
+        trim_report = {
+            "passed": trim_diagnostics.passed,
+            "segments": {
+                segment.segment_tag: {
+                    "control_point_count": segment.control_point_count,
+                    "solver_converged": segment.solver_converged,
+                    "network_converged": segment.network_converged,
+                    "residual_max_abs": dict(segment.residual_max_abs),
+                    "residual_rms": dict(segment.residual_rms),
+                    "control_min": dict(segment.control_min),
+                    "control_max": dict(segment.control_max),
+                    "control_bound_hits": dict(segment.control_bound_hits),
+                    "control_bound_violations": dict(segment.control_bound_violations),
+                    "issues": list(segment.issues),
+                }
+                for segment in trim_diagnostics.segments
+            },
+        }
         mission_results[name] = evaluation.mission_result
         reports[name] = {
             "mission_converged": evaluation.converged,
+            "nodewise_trim_diagnostics": trim_report,
             "pitch_moment_trim_enabled": args.pitch_moment_trim,
             "pitch_control_surfaces": list(control_surface_tags),
             "mission_definition": {
