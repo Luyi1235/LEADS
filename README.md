@@ -55,6 +55,13 @@ git submodule update --init --recursive
 - Record test commands, environment, results, and known limitations.
 - Keep all development on feature branches; do not develop directly on `main`.
 
-## Initial status
+## Initial implementation status
 
-Repository bootstrap. The upstream source is pinned; the cross-layout implementation has not yet been added or validated.
+The first project-owned section-based foundation is available on `feature/section-based-cross-layout`:
+
+- `cross_layout_morphing/representation.py`: fixed-size section representation, RCAIDE wing-segment resampling, layout blending, and reference-surface evaluation.
+- `cross_layout_morphing/validation.py`: host-side geometry validity diagnostics.
+- `tests/test_section_representation.py`: initial representation, blending, and validity tests.
+- `docs/cross_layout_architecture.md`: data contract, pipeline, limitations, and next integration milestones.
+
+This is a geometry-representation foundation only. Airfoil camber extraction, control-surface handling, RCAIDE VLM lattice adaptation, JAX derivative verification, and Mission integration remain outstanding. No upstream RCAIDE files have been modified. Tests have not yet been run in a configured RCAIDE/JAX environment.
