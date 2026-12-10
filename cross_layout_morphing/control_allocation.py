@@ -581,6 +581,55 @@ def build_native_vlm_schedule_from_mission(
     )
 
 
+
+def build_native_vlm_schedule_from_missions(
+    mission_cases: Mapping[float, Any],
+    control_channels: Mapping[str, str],
+    *,
+    segment_tags: tuple[str, ...] = ("climb", "cruise", "descent"),
+    state_names: tuple[str, ...] = ("layout_fraction", "mach", "alpha_rad", "cg_x_m"),
+    state_scales: Any = None,
+    neighbors: int = 8,
+    power: float = 2.0,
+    max_normalized_distance: float | None = None,
+) -> ControlEffectivenessSchedule:
+    """Combine native mission histories from multiple layout fractions.
+
+    mission_cases maps each validated layout fraction (0=737 reference,
+    1=BWB reference, intermediate values=transition candidates) to its native
+    RCAIDE mission result. The resulting schedule interpolates across layout
+    and operating state without extrapolating beyond the combined sample box.
+    """
+    if not isinstance(mission_cases, Mapping) or not mission_cases:
+        raise ValueError("mission_cases must map at least one layout fraction to a mission result.")
+    state_blocks = []
+    effectiveness_blocks = []
+    for fraction, mission_result in sorted(mission_cases.items(), key=lambda item: float(item[0])):
+        schedule = build_native_vlm_schedule_from_mission(
+            mission_result,
+            control_channels,
+            layout_fraction=float(fraction),
+            segment_tags=segment_tags,
+            state_names=state_names,
+            state_scales=state_scales,
+            neighbors=neighbors,
+            power=power,
+            max_normalized_distance=max_normalized_distance,
+        )
+        state_blocks.append(schedule.sample_states)
+        effectiveness_blocks.append(schedule.effectiveness)
+    return ControlEffectivenessSchedule(
+        state_names=state_names,
+        control_names=tuple(control_channels),
+        sample_states=np.concatenate(state_blocks, axis=0),
+        effectiveness=np.concatenate(effectiveness_blocks, axis=0),
+        state_scales=state_scales,
+        neighbors=neighbors,
+        power=power,
+        max_normalized_distance=max_normalized_distance,
+    )
+
+
 def allocate_scheduled_controls(
     schedule: ControlEffectivenessSchedule,
     state: Any,
@@ -615,6 +664,7 @@ __all__ = [
     "allocate_scheduled_controls",
     "build_native_vlm_control_effectiveness_schedule",
     "build_native_vlm_schedule_from_mission",
+    "build_native_vlm_schedule_from_missions",
     "estimate_control_effectiveness",
     "extract_native_vlm_trim_effectiveness",
 ]

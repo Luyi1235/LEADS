@@ -268,3 +268,38 @@ def test_native_vlm_schedule_can_be_built_from_mission_state_histories():
     assert schedule.sample_states.shape == (4, 4)
     np.testing.assert_allclose(schedule.effectiveness[:, 0, 0], [1.0, 1.2, 1.4, 1.6])
     np.testing.assert_allclose(schedule.effectiveness[:, 1, 0], [0.1, 0.12, 0.14, 0.16])
+
+    
+def test_native_vlm_schedule_combines_737_and_bwb_layout_samples():
+    from types import SimpleNamespace
+
+    from cross_layout_morphing.control_allocation import (
+        build_native_vlm_schedule_from_missions,
+    )
+
+    def mission(derivative):
+        conditions = SimpleNamespace(
+            freestream=SimpleNamespace(mach_number=np.array([[0.7]])),
+            aerodynamics=SimpleNamespace(angles=SimpleNamespace(alpha=np.array([[0.04]]))),
+            weights=SimpleNamespace(
+                vehicle=SimpleNamespace(global_center_of_gravity=np.array([[18.0, 0.0, 0.0]]))
+            ),
+            static_stability=SimpleNamespace(derivatives=SimpleNamespace(
+                Clift_alpha=np.array([[5.0]]),
+                CM_alpha=np.array([[-0.5]]),
+                Clift_delta_e=np.array([[derivative]]),
+                CM_delta_e=np.array([[0.1 * derivative]]),
+            )),
+        )
+        return SimpleNamespace(segments={
+            "cruise": SimpleNamespace(conditions=conditions)
+        })
+
+    schedule = build_native_vlm_schedule_from_missions(
+        {0.0: mission(1.0), 1.0: mission(2.0)},
+        {"elevator": "e"},
+        segment_tags=("cruise",),
+        neighbors=2,
+    )
+    np.testing.assert_allclose(schedule.sample_states[:, 0], [0.0, 1.0])
+    np.testing.assert_allclose(schedule.evaluate([0.5, 0.7, 0.04, 18.0]), [[1.5], [0.15]])

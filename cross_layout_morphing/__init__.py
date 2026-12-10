@@ -77,6 +77,7 @@ from .control_allocation import (
     allocate_scheduled_controls,
     build_native_vlm_control_effectiveness_schedule,
     build_native_vlm_schedule_from_mission,
+    build_native_vlm_schedule_from_missions,
     estimate_control_effectiveness,
     extract_native_vlm_trim_effectiveness,
 )
@@ -132,6 +133,7 @@ __all__ = [
     "allocate_scheduled_controls",
     "build_native_vlm_control_effectiveness_schedule",
     "build_native_vlm_schedule_from_mission",
+    "build_native_vlm_schedule_from_missions",
     "estimate_control_effectiveness",
     "extract_native_vlm_trim_effectiveness",
     "AircraftIntersectionReport",
