@@ -269,3 +269,20 @@ def test_inventory_walker_handles_cycles_and_component_aliases():
     assert len(result.elements) == 1
     assert result.elements[0].tag == "wings.main_wing"
     assert result.operating_empty_mass_kg == pytest.approx(125.0)
+
+
+def test_inventory_walker_skips_objects_with_unsafe_dynamic_attribute_lookup():
+    class UnsafeForeignObject:
+        def __getattr__(self, name):
+            if name == "keys":
+                raise OSError("keys: cannot open shared object file")
+            raise AttributeError(name)
+
+    wing = FakeComponent("main_wing", 75.0)
+    vehicle = FakeVehicle({"main_wing": wing}, {})
+    vehicle.foreign_handle = UnsafeForeignObject()
+
+    result = extract_rcaide_mass_inventory(vehicle)
+
+    assert len(result.elements) == 1
+    assert result.operating_empty_mass_kg == pytest.approx(75.0)

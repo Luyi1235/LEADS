@@ -465,15 +465,25 @@ def interpolate_layout_mass_properties(
 def _node_items(node: Any) -> list[tuple[str, Any]]:
     if isinstance(node, Mapping):
         return [(str(key), value) for key, value in node.items()]
-    keys = getattr(node, "keys", None)
+    # RCAIDE Data/Container classes expose keys() on their class. Avoid
+    # unguarded instance getattr here: ctypes.CDLL implements __getattr__ by
+    # attempting to load an arbitrary shared-library symbol, so asking for
+    # a missing "keys" attribute can raise OSError instead of AttributeError.
+    try:
+        keys = getattr(node, "keys", None)
+    except (AttributeError, OSError, TypeError, RuntimeError):
+        return []
     if callable(keys):
         try:
             return [(str(key), node[key]) for key in keys()]
-        except (KeyError, TypeError, AttributeError):
-            pass
+        except (KeyError, TypeError, AttributeError, OSError, RuntimeError):
+            return []
     if isinstance(node, (list, tuple)):
         return [(str(index), value) for index, value in enumerate(node)]
-    attributes = getattr(node, "__dict__", None)
+    try:
+        attributes = getattr(node, "__dict__", None)
+    except (AttributeError, OSError, TypeError, RuntimeError):
+        return []
     if isinstance(attributes, dict):
         return [(str(key), value) for key, value in attributes.items()]
     return []
