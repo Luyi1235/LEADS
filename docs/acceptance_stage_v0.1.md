@@ -296,7 +296,14 @@ The GUI can display native RCAIDE Vehicle models. It does not directly display
 LEADS' activation-weighted VLM morph as a full-thickness OML.
 
 1. Clone `https://github.com/leadsgroup/RCAIDE_GUI.git` next to this
-   repository as `../RCAIDE_GUI`.
+   repository as `../RCAIDE_GUI`, then check out the serializer revision
+   validated by this stage:
+
+   ```bash
+   git clone https://github.com/leadsgroup/RCAIDE_GUI.git ../RCAIDE_GUI
+   git -C ../RCAIDE_GUI checkout 56429200e1e1a2ab0456521405e744c9e8058007
+   ```
+
 2. Install the GUI runtime dependencies into the same environment, but
    deliberately omit `RCAIDE-LEADS` from the GUI dependency install so pip
    cannot replace the pinned `upstream/RCAIDE_LEADS` package:
@@ -311,14 +318,20 @@ LEADS' activation-weighted VLM morph as a full-thickness OML.
    python scripts/export_acceptance_gui_cases.py --gui-root ../RCAIDE_GUI
    ```
 
-4. Launch the GUI from its source checkout:
+4. The exporter round-trips each JSON file through the GUI's
+   `read_from_json` loader and checks the vehicle tag plus the wing, fuselage,
+   nacelle, network and landing-gear component tags. A passing export therefore
+   proves more than JSON syntax; it verifies the pinned GUI deserializer can
+   reconstruct the native vehicle containers.
+
+5. Launch the GUI from its source checkout:
 
    ```bash
    cd ../RCAIDE_GUI
    python main.py
    ```
 
-5. Use `File → Open RCAIDE JSON...` to open the JSON files in
+6. Use `File → Open RCAIDE JSON...` to open the JSON files in
    `LEADS/validation-results/rcaide-gui-cases/`. The GUI opens its 3D
    geometry view after loading.
 
