@@ -203,7 +203,7 @@ Run the baseline and moment-closed cases separately:
 
 ```bash
 python scripts/validate_layout_mission_cases.py
-python scripts/validate_layout_mission_cases.py --pitch-moment-trim
+python scripts/validate_layout_mission_cases.py --pitch-moment-trim --export-mass-inventories
 ```
 
 Pass criteria:
@@ -353,6 +353,17 @@ Using the JSON reports from A2–A10, prepare plots for:
 Every plot must state its model scope, units, flight condition and whether it
 is a native endpoint, screening hybrid or intermediate VLM morph. Do not put
 untrimmed baseline CM beside trimmed CM without labelling the distinction.
+
+Build the machine-generated summary and metric-comparison figure after the
+native validation commands complete:
+
+```bash
+python scripts/build_acceptance_report.py --strict
+```
+
+This writes `validation-results/acceptance-report.md` and
+`validation-results/metric_comparisons.png`. Missing evidence is reported as
+NOT RUN; the strict command exits nonzero unless every required gate is PASS.
 
 ## 5. Required evidence package
 
