@@ -147,7 +147,6 @@ Run:
 python scripts/prepare_737_bwb_morph_pair.py --scan-bwb-cutoffs
 python scripts/prepare_737_bwb_morph_pair.py --body-cutoff-tag Fuel_Wall
 python scripts/prepare_737_bwb_morph_pair.py --body-cutoff-tag fuselage_section_3
-python scripts/prepare_737_bwb_morph_pair.py --body-cutoff-tag fuselage_section_3 --project-c1
 ```
 
 Pass criteria: retain the complete cutoff scan, seam-gap, tangent-mismatch,
