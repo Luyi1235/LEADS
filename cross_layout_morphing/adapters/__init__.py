@@ -10,6 +10,13 @@ from .activation_aware_vlm import (
     panel_activation_from_patch_weights,
     strip_activation_from_panel_weights,
 )
+from .rcaide_mission_morph import (
+    MorphedMissionVLMInstallation,
+    build_morphed_vlm_distribution,
+    build_morphed_vlm_geometry_proxy,
+    install_morphed_vlm_on_mission,
+    make_morphed_vlm_compute,
+)
 from .rcaide_fuselage import rcaide_fuselage_to_sectioned_surfaces
 from .rcaide_vehicle import (
     rcaide_vehicle_to_vlm_geometry,
@@ -37,6 +44,11 @@ from .rcaide_vlm_validation import (
 __all__ = [
     "ActivationAwareNativeRCAIDEVLMObjective",
     "NativeRCAIDEVLMObjective",
+    "MorphedMissionVLMInstallation",
+    "build_morphed_vlm_distribution",
+    "build_morphed_vlm_geometry_proxy",
+    "install_morphed_vlm_on_mission",
+    "make_morphed_vlm_compute",
     "activate_vlm_influence_matrix",
     "activate_vlm_linear_system",
     "activate_vlm_rhs",

@@ -118,6 +118,13 @@ jobs:
           set -o pipefail
           python scripts/validate_whole_vehicle_transition.py | tee validation-results/whole-vehicle-transition.json
 
+      - name: Run native RCAIDE Mission with morphed whole-vehicle VLM geometry
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/validate_morphed_geometry_mission.py \
+            | tee validation-results/morphed-geometry-native-mission.json
+
       - name: Validate activation-aware native VLM circulation and endpoint parity
         shell: bash
         run: |

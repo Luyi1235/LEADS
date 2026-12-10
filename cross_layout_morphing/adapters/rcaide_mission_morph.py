@@ -1,0 +1,416 @@
+"""Inject fixed-topology cross-layout VLM geometry into native RCAIDE missions.
+
+The adapter replaces only the aerodynamic/stability lattice used by RCAIDE.
+The host Vehicle still supplies propulsion, mass, reference dimensions,
+parasite-drag geometry and fuselage correction. It is therefore a mission
+integration bridge, not a full OML/structural morphing Vehicle generator.
+"""
+from __future__ import annotations
+
+from collections import OrderedDict
+from collections.abc import Mapping, Sequence
+from copy import deepcopy
+from dataclasses import dataclass
+from types import FunctionType, MappingProxyType, SimpleNamespace
+from typing import Any, Callable
+
+import numpy as np
+
+from ..geometry.aircraft import AircraftGeometry
+from .activation_aware_vlm import (
+    make_activation_aware_vlm_solver,
+    panel_activation_from_patch_weights,
+)
+from .sectioned_vlm import VLMDistribution, sectioned_aircraft_to_vlm_distribution
+
+
+@dataclass(frozen=True)
+class MorphedMissionVLMInstallation:
+    morph_fraction: float
+    patch_order: tuple[str, ...]
+    patch_activation_weights: Mapping[str, float]
+    aerodynamic_analysis_count: int
+    stability_analysis_count: int
+    _aerodynamic_calls: list[int]
+    _stability_calls: list[int]
+
+    def __post_init__(self):
+        object.__setattr__(
+            self, "patch_activation_weights",
+            MappingProxyType(dict(self.patch_activation_weights)),
+        )
+
+    @property
+    def aerodynamic_vlm_calls(self) -> int:
+        return int(self._aerodynamic_calls[0])
+
+    @property
+    def stability_vlm_calls(self) -> int:
+        return int(self._stability_calls[0])
+
+
+def build_morphed_vlm_distribution(
+    transition: Any,
+    morph_fraction: float,
+    *,
+    n_cases: int = 1,
+    patch_order: Sequence[str] | None = None,
+    include_roles: Sequence[str] | None = None,
+) -> VLMDistribution:
+    """Create a native-compatible VLM lattice and panel activation for a morph state."""
+    alpha = float(morph_fraction)
+    if not np.isfinite(alpha) or not 0.0 <= alpha <= 1.0:
+        raise ValueError("morph_fraction must be finite and lie in [0, 1].")
+    if isinstance(n_cases, bool) or int(n_cases) != n_cases or n_cases < 1:
+        raise ValueError("n_cases must be a positive integer.")
+    source = getattr(transition, "source", None)
+    evaluate = getattr(transition, "evaluate", None)
+    if not isinstance(source, AircraftGeometry) or not callable(evaluate):
+        raise TypeError("transition must expose an AircraftGeometry source and evaluate().")
+
+    state = evaluate(alpha)
+    ids = tuple(source.patch_ids if patch_order is None else patch_order)
+    if len(ids) != len(source.patch_ids) or set(ids) != set(source.patch_ids):
+        raise ValueError("patch_order must contain every canonical patch exactly once.")
+    if include_roles is not None:
+        roles = tuple(include_roles)
+        if not roles or any(not isinstance(role, str) or not role for role in roles):
+            raise ValueError("include_roles must be a non-empty sequence of role names.")
+        ids = tuple(pid for pid in ids if source.patches[pid].role in set(roles))
+        if not ids:
+            raise ValueError("include_roles selected no patches.")
+
+    geometry = AircraftGeometry(
+        {pid: source.patches[pid] for pid in ids},
+        name=f"{source.name}_morph_{alpha:.6f}",
+    )
+    points = {pid: state.points[pid] for pid in ids}
+    weights = {pid: state.activation_weights[pid] for pid in ids}
+    distribution = sectioned_aircraft_to_vlm_distribution(
+        geometry, points, n_cases=int(n_cases), patch_order=ids
+    )
+    activation = panel_activation_from_patch_weights(
+        distribution, ids, weights
+    )
+    distribution["panel_activation"] = activation
+    distribution["morph_fraction"] = alpha
+    distribution["patch_activation_weights"] = {
+        pid: float(np.asarray(weights[pid])) for pid in ids
+    }
+    distribution["patch_ids"] = ids
+    return distribution
+
+
+def _component_groups(
+    aircraft_geometry: AircraftGeometry,
+    distribution: Mapping[str, Any],
+) -> tuple[list[tuple[str, list[str], bool]], np.ndarray]:
+    ids = tuple(distribution.get("patch_ids", ()))
+    if not ids or len(ids) != len(set(ids)):
+        raise ValueError("VLM distribution must declare unique patch_ids.")
+    if set(ids) - set(aircraft_geometry.patch_ids):
+        raise ValueError("VLM distribution contains patch IDs absent from AircraftGeometry.")
+    areas = np.asarray(distribution["wing_areas"], dtype=float)
+    if areas.ndim == 2:
+        if areas.shape[0] < 1:
+            raise ValueError("VLM wing_areas must contain at least one case.")
+        areas = areas[0]
+    if areas.shape != (len(ids),) or not np.all(np.isfinite(areas)):
+        raise ValueError("VLM wing_areas must provide one finite area per patch.")
+
+    groups: OrderedDict[str, list[str]] = OrderedDict()
+    for pid in ids:
+        patch = aircraft_geometry.patches[pid]
+        component = patch.component_id or pid
+        groups.setdefault(component, []).append(pid)
+
+    output = []
+    fuselage_seen = False
+    for component, members in groups.items():
+        patches = [aircraft_geometry.patches[pid] for pid in members]
+        is_fuselage = all(p.role == "fuselage_vlm_surface" for p in patches)
+        if any((p.role == "fuselage_vlm_surface") != is_fuselage for p in patches):
+            raise ValueError(f"Component {component!r} mixes wing and fuselage lifting-plane roles.")
+        if is_fuselage:
+            fuselage_seen = True
+            continue
+        if fuselage_seen:
+            raise ValueError("Fuselage lifting-plane patches must follow all wing patches.")
+        symmetric = patches[0].symmetric
+        if any(p.symmetric != symmetric for p in patches):
+            raise ValueError(f"Component {component!r} has inconsistent symmetry metadata.")
+        if symmetric:
+            if len(members) != 2 or {p.side for p in patches} != {"positive", "negative"}:
+                raise ValueError(
+                    f"Symmetric component {component!r} must contain positive and negative patches."
+                )
+        elif len(members) != 1:
+            raise ValueError(f"Non-symmetric component {component!r} must contain one patch.")
+        group_area = float(sum(areas[ids.index(pid)] for pid in members))
+        if not np.isfinite(group_area) or group_area <= 0.0:
+            raise ValueError(f"Component {component!r} must have positive reference area.")
+        output.append((component, members, symmetric))
+    if not output:
+        raise ValueError("Morphed VLM distribution contains no lifting-wing components.")
+    return output, areas
+
+
+def build_morphed_vlm_geometry_proxy(
+    vehicle: Any,
+    aircraft_geometry: AircraftGeometry,
+    distribution: Mapping[str, Any],
+) -> Any:
+    """Build the minimal geometry object consumed by native RCAIDE VLM(VD=...)."""
+    groups, areas = _component_groups(aircraft_geometry, distribution)
+    ids = tuple(distribution["patch_ids"])
+    wings = OrderedDict()
+    for component, members, symmetric in groups:
+        area = float(sum(areas[ids.index(pid)] for pid in members))
+        wings[component] = SimpleNamespace(
+            tag=component,
+            xz_plane_symmetric=bool(symmetric),
+            areas=SimpleNamespace(reference=area),
+        )
+
+    required = ("reference_area", "reference_span", "reference_chord")
+    reference = {}
+    for name in required:
+        value = getattr(vehicle, name, None)
+        if value is None:
+            raise ValueError(f"Native RCAIDE carrier Vehicle is missing {name}.")
+        scalar = float(np.asarray(value).reshape(-1)[0])
+        if not np.isfinite(scalar) or scalar <= 0.0:
+            raise ValueError(f"Native RCAIDE carrier {name} must be finite and positive.")
+        reference[name] = scalar
+    mass_properties = getattr(vehicle, "mass_properties", None)
+    if mass_properties is None or not hasattr(mass_properties, "center_of_gravity"):
+        raise ValueError("Native RCAIDE carrier Vehicle must expose mass_properties.center_of_gravity.")
+    cg = np.asarray(mass_properties.center_of_gravity, dtype=float)
+    if cg.size != 3 or not np.all(np.isfinite(cg)):
+        raise ValueError("Carrier center_of_gravity must contain one finite 3D point.")
+    return SimpleNamespace(
+        **reference,
+        mass_properties=SimpleNamespace(center_of_gravity=cg.reshape(1, 3).copy()),
+        wings=wings,
+        networks=getattr(vehicle, "networks", []),
+    )
+
+
+def _clone_function(function: Any, globals_override: Mapping[str, Any]) -> FunctionType:
+    if not isinstance(function, FunctionType):
+        raise TypeError("RCAIDE VLM evaluation hooks must be Python functions.")
+    namespace = dict(function.__globals__)
+    namespace.update(globals_override)
+    clone = FunctionType(
+        function.__code__, namespace, name=function.__name__,
+        argdefs=function.__defaults__, closure=function.__closure__,
+    )
+    clone.__kwdefaults__ = function.__kwdefaults__
+    clone.__annotations__ = dict(getattr(function, "__annotations__", {}))
+    return clone
+
+
+def make_morphed_vlm_compute(
+    native_compute: Callable[..., Any],
+    aircraft_geometry: AircraftGeometry,
+    distribution: Mapping[str, Any],
+    *,
+    vlm_solver_factory: Callable[[Callable[..., Any]], Callable[..., Any]] = make_activation_aware_vlm_solver,
+    call_counter: list[int] | None = None,
+) -> Callable[..., Any]:
+    """Clone RCAIDE evaluate_no_surrogate with a bound activation-aware native VLM."""
+    if not isinstance(native_compute, FunctionType):
+        raise TypeError("native_compute must be the native RCAIDE evaluate_no_surrogate function.")
+    native_vlm = native_compute.__globals__.get("VLM")
+    if not isinstance(native_vlm, FunctionType):
+        raise TypeError("Native RCAIDE aerodynamic evaluator does not expose its VLM function.")
+    solver = vlm_solver_factory(native_vlm)
+    if not callable(solver):
+        raise TypeError("vlm_solver_factory must return a callable VLM solver.")
+
+    def bound_vlm(conditions: Any, settings: Any, vehicle: Any, VD: Any = None) -> Any:
+        del VD
+        if call_counter is not None:
+            call_counter[0] += 1
+        proxy = build_morphed_vlm_geometry_proxy(vehicle, aircraft_geometry, distribution)
+        return solver(conditions, settings, proxy, VD=distribution)
+
+    return _clone_function(native_compute, {"VLM": bound_vlm})
+
+
+def _make_morphed_neutral_point_initializer(
+    stability: Any,
+    aircraft_geometry: AircraftGeometry,
+    distribution: Mapping[str, Any],
+    *,
+    vlm_solver_factory: Callable[[Callable[..., Any]], Callable[..., Any]],
+    call_counter: list[int],
+) -> Callable[..., Any]:
+    original_initialize = stability.initialize
+    initializer_function = getattr(original_initialize, "__func__", original_initialize)
+    neutral_point_function = getattr(initializer_function, "__globals__", {}).get(
+        "compute_neutral_point"
+    )
+    if not isinstance(neutral_point_function, FunctionType):
+        raise TypeError("Native RCAIDE stability initializer does not expose compute_neutral_point.")
+    native_vlm = neutral_point_function.__globals__.get("VLM")
+    if not isinstance(native_vlm, FunctionType):
+        raise TypeError("Native RCAIDE neutral-point routine does not expose its VLM function.")
+    solver = vlm_solver_factory(native_vlm)
+
+    def bound_vlm(conditions: Any, settings: Any, vehicle: Any, VD: Any = None) -> Any:
+        del VD
+        call_counter[0] += 1
+        proxy = build_morphed_vlm_geometry_proxy(vehicle, aircraft_geometry, distribution)
+        return solver(conditions, settings, proxy, VD=distribution)
+
+    neutral_globals = dict(neutral_point_function.__globals__)
+    neutral_globals["VLM"] = bound_vlm
+    slope_function = neutral_globals.get("pitching_moment_slope")
+    if not isinstance(slope_function, FunctionType):
+        raise TypeError("Native RCAIDE neutral-point routine has no pitching_moment_slope helper.")
+    neutral_globals["pitching_moment_slope"] = _clone_function(
+        slope_function, {"VLM": bound_vlm}
+    )
+    morphed_neutral_point = _clone_function(neutral_point_function, neutral_globals)
+
+    def initialize(vehicle: Any) -> None:
+        if not bool(getattr(stability.settings, "compute_neutral_point", True)):
+            raise ValueError(
+                "Morphed Mission stability requires RCAIDE compute_neutral_point=True."
+            )
+        working_vehicle = deepcopy(vehicle)
+        morphed_neutral_point(stability, working_vehicle)
+        vehicle.neutral_point = working_vehicle.neutral_point
+
+    return initialize
+
+
+def install_morphed_vlm_on_mission(
+    mission: Any,
+    transition: Any,
+    morph_fraction: float,
+    *,
+    patch_order: Sequence[str] | None = None,
+    patch_stability: bool = True,
+    vlm_solver_factory: Callable[[Callable[..., Any]], Callable[..., Any]] = make_activation_aware_vlm_solver,
+) -> MorphedMissionVLMInstallation:
+    """Install morphed VLM lattices into every native RCAIDE Mission segment.
+
+    Aerodynamic surrogates are disabled because they were trained on the
+    unmorphed carrier Vehicle. The native no-surrogate RCAIDE VLM evaluator is
+    retained; only its VLM call receives the fixed-topology morphed distribution.
+    Static neutral-point initialization is similarly redirected to the same
+    morphed lifting surfaces. Native mass, propulsion, parasite drag and
+    fuselage correction still use the carrier Vehicle.
+    """
+    alpha = float(morph_fraction)
+    if not np.isfinite(alpha) or not 0.0 <= alpha <= 1.0:
+        raise ValueError("morph_fraction must be finite and lie in [0, 1].")
+    if not callable(vlm_solver_factory):
+        raise TypeError("vlm_solver_factory must be callable.")
+    segments = getattr(mission, "segments", None)
+    if segments is None or not callable(getattr(segments, "items", None)):
+        raise TypeError("mission must expose an RCAIDE-like segments mapping.")
+    aero_counter, stability_counter = [0], [0]
+    seen_aero: dict[int, tuple[int, Any]] = {}
+    seen_stability: set[int] = set()
+    aero_count = 0
+    stability_count = 0
+    ids = tuple(transition.source.patch_ids if patch_order is None else patch_order)
+    patch_weights = None
+
+    for segment_tag, segment in segments.items():
+        analyses = getattr(segment, "analyses", None)
+        aero = getattr(analyses, "aerodynamics", None)
+        if aero is None:
+            raise ValueError(f"Mission segment {segment_tag!r} has no native aerodynamics analysis.")
+        n_cases = int(segment.state.numerics.number_of_control_points)
+        if n_cases < 1:
+            raise ValueError(f"Mission segment {segment_tag!r} has invalid control-point count.")
+        if id(aero) not in seen_aero:
+            distribution = build_morphed_vlm_distribution(
+                transition, alpha, n_cases=n_cases, patch_order=ids
+            )
+            aero.settings.use_surrogate = False
+            if bool(getattr(aero.settings, "use_VORLAX_matrix_calculation", False)):
+                raise NotImplementedError(
+                    "Morphed activation-aware Mission currently requires the native body-frame VLM matrix."
+                )
+            original_initialize = aero.initialize
+
+            def initialize_aero(
+                vehicle: Any,
+                _aero: Any = aero,
+                _original: Any = original_initialize,
+                _distribution: Any = distribution,
+            ) -> None:
+                _aero.settings.use_surrogate = False
+                _original(vehicle)
+                compute = _aero.process.compute.lift.inviscid_wings
+                _aero.process.compute.lift.inviscid_wings = make_morphed_vlm_compute(
+                    compute, transition.source, _distribution,
+                    vlm_solver_factory=vlm_solver_factory,
+                    call_counter=aero_counter,
+                )
+                _aero.vortex_distribution = _distribution
+
+            aero.initialize = initialize_aero
+            seen_aero[id(aero)] = (n_cases, distribution)
+            aero_count += 1
+            patch_weights = distribution["patch_activation_weights"]
+        elif seen_aero[id(aero)][0] != n_cases:
+            raise ValueError(
+                "Segments sharing one RCAIDE aerodynamics analysis must use the same control-point count."
+            )
+
+        if patch_stability:
+            stability = getattr(analyses, "stability", None)
+            if stability is None:
+                raise ValueError(f"Mission segment {segment_tag!r} has no native stability analysis.")
+            if id(stability) not in seen_stability:
+                settings = stability.settings
+                include_roles = None
+                if bool(getattr(settings, "fuselage_correction", True)) or not bool(
+                    getattr(settings, "model_fuselage", True)
+                ):
+                    include_roles = (
+                        "wing", "blended_wing_body", "horizontal_tail",
+                        "vertical_tail", "vertical_wing", "centerbody",
+                    )
+                stability_distribution = build_morphed_vlm_distribution(
+                    transition, alpha, n_cases=2, patch_order=ids,
+                    include_roles=include_roles,
+                )
+                if bool(getattr(settings, "use_VORLAX_matrix_calculation", False)):
+                    raise NotImplementedError(
+                        "Morphed stability currently requires the native body-frame VLM matrix."
+                    )
+                stability.initialize = _make_morphed_neutral_point_initializer(
+                    stability, transition.source, stability_distribution,
+                    vlm_solver_factory=vlm_solver_factory,
+                    call_counter=stability_counter,
+                )
+                seen_stability.add(id(stability))
+                stability_count += 1
+
+    if aero_count == 0:
+        raise ValueError("No native RCAIDE aerodynamics analyses were installed.")
+    return MorphedMissionVLMInstallation(
+        morph_fraction=alpha,
+        patch_order=ids,
+        patch_activation_weights=patch_weights or {},
+        aerodynamic_analysis_count=aero_count,
+        stability_analysis_count=stability_count,
+        _aerodynamic_calls=aero_counter,
+        _stability_calls=stability_counter,
+    )
+
+
+__all__ = [
+    "MorphedMissionVLMInstallation",
+    "build_morphed_vlm_distribution",
+    "build_morphed_vlm_geometry_proxy",
+    "make_morphed_vlm_compute",
+    "install_morphed_vlm_on_mission",
+]

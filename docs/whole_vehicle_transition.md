@@ -25,8 +25,16 @@ inactive and partially active proxies would contribute incorrectly.
 
 The validation script checks exact endpoint lattice reconstruction against
 the already validated native-import bridge, and panel degeneracy at five
-fractions. It does not validate intermediate aerodynamic coefficients or
-full-aircraft intersections. The next task is a consistent activation-aware
-circulation solve and force aggregation with reduced-system endpoint parity.
+fractions. The activation-aware solver now applies the topology weights to the
+native circulation system. The Mission adapter in
+`cross_layout_morphing.adapters.rcaide_mission_morph` injects this morphed
+distribution into RCAIDE's native no-surrogate aerodynamic evaluator and its
+native neutral-point calculation. The next validation priority is reduced
+system endpoint parity (737/BWB coefficients and neutral point), intermediate
+morph aerodynamic continuity, and comparison against independent aerodynamic
+references.
 
-Run: python scripts/validate_whole_vehicle_transition.py
+Run:
+
+    python scripts/validate_whole_vehicle_transition.py
+    python scripts/validate_morphed_geometry_mission.py

@@ -153,6 +153,43 @@ effectiveness model; a subsequent step should re-identify or constrain the
 allocation across Mach, lift coefficient, CG and morph fraction, then replace
 the common screening travel limit with verified actuator limits.
 
+## Whole-vehicle morph geometry inside native RCAIDE Mission
+
+The project now exposes `install_morphed_vlm_on_mission` through
+`cross_layout_morphing.adapters`. For each Mission segment it builds the
+fixed-shape sectioned VLM distribution from the canonical 737-to-BWB topology
+morph, expands patch lifecycle weights into panel activation, and installs
+that distribution before RCAIDE allocates aerodynamic operating conditions.
+The native no-surrogate RCAIDE aerodynamic evaluator is retained; its VLM call
+is bound to the activation-aware native solver with the morphed distribution.
+Surrogates are disabled because a surrogate trained on the unmorphed carrier
+vehicle is not valid for the changed lattice.
+
+The adapter also redirects RCAIDE's native neutral-point calculation to the
+same morphed lifting surfaces. When RCAIDE's NACA fuselage correction is
+enabled, the stability lattice excludes fuselage lifting-plane patches and
+retains the native fuselage correction. The stability calculation therefore
+uses morphed wing/tail geometry, rather than silently reporting the carrier
+vehicle's original neutral point.
+
+This is a controlled integration boundary, not a full morphing Vehicle:
+the carrier Vehicle still provides mass properties and inertia, propulsion,
+fuel tanks, reference dimensions, parasite-drag geometry and the fuselage
+correction. The intermediate carrier remains the documented 737-based
+screening hybrid. The adapter does not yet morph full-thickness OML, structure,
+propulsion, fuel capacity or passenger/cargo volume. It requires RCAIDE's
+body-frame VLM matrix (the VORLAX matrix option is not supported for
+activation-aware partial panels).
+
+Run the three-fraction native integration check:
+
+    python scripts/validate_morphed_geometry_mission.py
+
+The report includes the actual number of morphed aerodynamic and stability VLM
+calls, panel activation weights and mission metrics for morph fractions 0,
+0.5 and 1. A successful force-trim Mission is an integration check, not proof
+of a globally feasible or optimized aircraft.
+
 ## Running
 
     python scripts/validate_layout_mission_cases.py
