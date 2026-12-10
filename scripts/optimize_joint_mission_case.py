@@ -70,7 +70,7 @@ def _factories():
     }
 
 
-def _design_variables(layout_name: str):
+def _design_variables(layout_name: str, *, pitch_moment_trim: bool = False):
     variables = [
         DesignVariable("wing_span_scale", "geometry", 1.0, 0.95, 1.05, 1.0),
         DesignVariable("wing_root_chord_scale", "geometry", 1.0, 0.95, 1.05, 1.0),
@@ -78,16 +78,23 @@ def _design_variables(layout_name: str):
         DesignVariable("wing_twist_delta_deg", "geometry", 0.0, -1.0, 1.0, 1.0),
         DesignVariable("payload_mass_kg", "weight", 16000.0, 15500.0, 18000.0, 16000.0),
         DesignVariable("payload_station_shift_m", "cg", 0.0, -1.0, 1.0, 1.0),
-        DesignVariable("elevator_deflection_rad", "control", 0.0, -0.436332, 0.436332, 0.436332),
         DesignVariable("cruise_altitude_m", "mission", 10668.0, 9000.0, 12000.0, 10000.0),
         DesignVariable("cruise_air_speed_m_s", "mission", 230.412, 205.0, 250.0, 230.0),
         DesignVariable("cruise_distance_m", "mission", 1852000.0, 926000.0, 4000000.0, 1852000.0),
     ]
+    if not pitch_moment_trim:
+        variables.insert(
+            6,
+            DesignVariable("elevator_deflection_rad", "control", 0.0, -0.436332, 0.436332, 0.436332),
+        )
     if layout_name == "bwb":
-        variables.extend([
-            DesignVariable("flap_deflection_rad", "control", 0.0, -0.436332, 0.436332, 0.436332),
-            DesignVariable("aileron_deflection_rad", "control", 0.0, -0.436332, 0.436332, 0.436332),
-        ])
+        variables.append(
+            DesignVariable("flap_deflection_rad", "control", 0.0, -0.436332, 0.436332, 0.436332)
+        )
+        if not pitch_moment_trim:
+            variables.append(
+                DesignVariable("aileron_deflection_rad", "control", 0.0, -0.436332, 0.436332, 0.436332)
+            )
     if layout_name == "transition":
         variables.insert(
             0,
@@ -101,10 +108,13 @@ def _design_variables(layout_name: str):
     return variables
 
 def _make_problem(layout_name: str, vehicle_factory, weight_model: str, *,
-                  max_mission_cm: float = 0.01):
+                  max_mission_cm: float = 0.01,
+                  pitch_moment_trim: bool = False):
     if not np.isfinite(max_mission_cm) or max_mission_cm <= 0.0:
         raise ValueError("max_mission_cm must be finite and positive.")
-    variables = _design_variables(layout_name)
+    if not isinstance(pitch_moment_trim, bool):
+        raise TypeError("pitch_moment_trim must be boolean.")
+    variables = _design_variables(layout_name, pitch_moment_trim=pitch_moment_trim)
     names = [item.name for item in variables]
     index = {name: i for i, name in enumerate(names)}
     control_surface_tags = (
@@ -155,7 +165,7 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, *,
             vehicle.mass_properties.fuel = 0.85 * max_fuel
         shift_payload_loading_stations(vehicle, design["payload_station_shift_m"])
         control_commands = {
-            "elevator": design["elevator_deflection_rad"],
+            "elevator": design.get("elevator_deflection_rad", 0.0),
         }
         if layout_name == "bwb":
             # Flap is already symmetric. Convert ONLY the outboard aileron:
@@ -165,10 +175,9 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, *,
                 wing_tag="main_wing",
                 surface_tags=("aileron",),
             )
-            control_commands.update({
-                "flap": design["flap_deflection_rad"],
-                "aileron": design["aileron_deflection_rad"],
-            })
+            control_commands["flap"] = design["flap_deflection_rad"]
+            if "aileron_deflection_rad" in design:
+                control_commands["aileron"] = design["aileron_deflection_rad"]
         set_control_surface_deflections(vehicle, control_commands)
         return vehicle
 
@@ -185,6 +194,7 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, *,
             chordwise_panels=4,
             compute_center_of_gravity=True,
             update_max_fuel_capacity=(layout_name != "transition"),
+            compute_moments_of_inertia=pitch_moment_trim,
         )
 
     def mission_builder(vehicle, analyses, vector):
@@ -198,6 +208,10 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, *,
             solver_tolerance=1.0e-6,
             number_of_control_points=5,
             mission_tag=f"{layout_name}_joint_design_mission",
+            pitch_moment_trim=pitch_moment_trim,
+            elevator_trim_guess_degrees=float(np.rad2deg(
+                design.get("elevator_deflection_rad", 0.0)
+            )),
         )
 
     def metrics_extractor(mission_result, vehicle, vector):
@@ -208,7 +222,9 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, *,
             control_surface_tags=control_surface_tags,
             control_condition_names={"aileron": "elevon"} if layout_name == "bwb" else None,
             expected_control_commands={
-                tag: unpack(vector)[f"{tag}_deflection_rad"] for tag in control_surface_tags
+                tag: unpack(vector)[f"{tag}_deflection_rad"]
+                for tag in control_surface_tags
+                if f"{tag}_deflection_rad" in unpack(vector)
             },
         )
 
@@ -232,6 +248,7 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, *,
             "lift_trim_residual": 1.0,
             "axial_force_residual": 1.0,
             "mission_force_residual_max": 1.0,
+            "mission_pitch_moment_residual_max": 1.0,
             "elevator_deflection_rad": 1.0,
             "elevator_deflection_max": 1.0,
             "range": 0.0,
@@ -255,7 +272,10 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, *,
         mission_builder=mission_builder,
         metrics_extractor=metrics_extractor,
         convergence_checker=lambda result: sequential_mission_converged(
-            result, residual_tolerance=1.0e-5
+            result,
+            residual_tolerance=1.0e-5,
+            require_pitch_moment_trim=pitch_moment_trim,
+            moment_residual_tolerance=1.0e-5,
         ),
         failure_metrics=failure_metrics,
     )
@@ -267,19 +287,29 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str, *,
     mtow = float(reference_vehicle.mass_properties.max_takeoff)
     max_payload = float(reference_vehicle.mass_properties.max_payload)
 
-    constraints = [
-        OutputConstraint("pitch_moment_coefficient", "=", 0.0, 0.05),
-        # Signed cruise means can cancel. Reject excessive moments at ANY
-        # sampled point across climb, cruise and descent.
-        OutputConstraint("pitch_moment_coefficient_mission_abs_max", "<",
-                         max_mission_cm, max_mission_cm),
+    constraints = []
+    if pitch_moment_trim:
+        # The native Mission already closes total moment_y at every point.
+        # Constrain its actual equation residual, not aerodynamic CM alone.
+        constraints.append(
+            OutputConstraint("mission_pitch_moment_residual_max", "<", 1.0e-5, 1.0e-5)
+        )
+    else:
+        constraints.extend([
+            OutputConstraint("pitch_moment_coefficient", "=", 0.0, 0.05),
+            # Signed cruise means can cancel. Reject excessive moments at ANY
+            # sampled point across climb, cruise and descent.
+            OutputConstraint("pitch_moment_coefficient_mission_abs_max", "<",
+                             max_mission_cm, max_mission_cm),
+        ])
+    constraints.extend([
         OutputConstraint("static_margin_min", ">", 0.05, 0.05),
         OutputConstraint("cg_x_drift_abs", "<", 0.50, 0.50),
         OutputConstraint("pitch_control_deflection_max", "<", np.deg2rad(25.0), np.deg2rad(25.0)),
         OutputConstraint("mtow_margin", ">", 0.0, mtow),
         OutputConstraint("payload_margin", ">", 0.0, max_payload),
         OutputConstraint("fuel_margin", ">", 0.15, 0.15),
-    ]
+    ])
     for surface_tag in control_surface_tags:
         constraints.append(
             OutputConstraint(
@@ -311,6 +341,11 @@ def main():
     parser.add_argument("--tolerance", type=float, default=1.0e-4)
     parser.add_argument("--max-mission-cm", type=float, default=0.01,
                         help="Screening bound on absolute aerodynamic CM at every mission point.")
+    parser.add_argument(
+        "--pitch-moment-trim",
+        action="store_true",
+        help="Solve moment_y=0 inside every RCAIDE mission segment with a bounded elevator.",
+    )
     parser.add_argument("--finite-difference-step", type=float, default=1.0e-3,
                         help="Absolute finite-difference step in scaled design coordinates.")
     parser.add_argument(
@@ -325,12 +360,18 @@ def main():
     reports = {}
     for layout in selected:
         factory, weight_model = factories[layout]
-        problem = _make_problem(layout, factory, weight_model,
-                                max_mission_cm=args.max_mission_cm)
+        problem = _make_problem(
+            layout,
+            factory,
+            weight_model,
+            max_mission_cm=args.max_mission_cm,
+            pitch_moment_trim=args.pitch_moment_trim,
+        )
         if args.evaluate_only:
             evaluation = problem.evaluate(problem.initial_design)
             reports[layout] = {
                 "optimization_mode": "initial-design mission evaluation only",
+                "pitch_moment_trim_enabled": args.pitch_moment_trim,
                 "mission_converged": evaluation.mission_converged,
                 "feasible": problem.is_feasible(evaluation),
                 "design": dict(evaluation.design),
@@ -349,6 +390,7 @@ def main():
             )
             reports[layout] = {
                 "optimization_mode": "SLSQP joint optimization",
+                "pitch_moment_trim_enabled": args.pitch_moment_trim,
                 "success": solution.success,
                 "message": solution.message,
                 "iterations": solution.iterations,

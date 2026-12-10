@@ -2,6 +2,12 @@ name: Joint RCAIDE mission optimization
 
 on:
   workflow_dispatch:
+    inputs:
+      pitch_moment_trim:
+        description: "Solve pitch moment inside each RCAIDE mission segment"
+        required: false
+        type: boolean
+        default: false
   push:
     branches:
       - "feature/**"
@@ -65,8 +71,13 @@ jobs:
               --layout "${{ matrix.layout }}" --evaluate-only \
               | tee "validation-results/mission-smoke-${{ matrix.layout }}.log"
           else
+            extra_args=()
+            if [[ "${{ github.event.inputs.pitch_moment_trim }}" == "true" ]]; then
+              extra_args+=(--pitch-moment-trim)
+            fi
             python scripts/optimize_joint_mission_case.py \
               --layout "${{ matrix.layout }}" --max-iterations 12 --tolerance 1.0e-4 \
+              "${extra_args[@]}" \
               | tee "validation-results/joint-optimization-${{ matrix.layout }}.log"
           fi
 
