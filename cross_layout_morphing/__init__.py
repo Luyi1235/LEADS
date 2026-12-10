@@ -67,6 +67,16 @@ from .optimization import (
     MorphOptimizationResult,
 )
 from .mission import MissionEvaluation, RCAIDEMissionEvaluator
+from .control_allocation import (
+    ControlAllocation,
+    ControlCommandAllocation,
+    ControlEffectivenessSchedule,
+    ScheduledControlAllocation,
+    allocate_control_authority,
+    allocate_control_commands,
+    allocate_scheduled_controls,
+    estimate_control_effectiveness,
+)
 from .joint_optimization import (
     DesignVariable,
     OutputConstraint,
@@ -110,6 +120,14 @@ from .geometry.sections import (
 
 __all__ = [
     "AircraftGeometry",
+    "ControlAllocation",
+    "ControlCommandAllocation",
+    "ControlEffectivenessSchedule",
+    "ScheduledControlAllocation",
+    "allocate_control_authority",
+    "allocate_control_commands",
+    "allocate_scheduled_controls",
+    "estimate_control_effectiveness",
     "AircraftIntersectionReport",
     "PatchCorrespondence",
     "PatchLifecycle",
