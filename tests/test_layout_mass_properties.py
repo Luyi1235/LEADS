@@ -328,3 +328,13 @@ def test_inventory_walker_tolerates_keyerror_from_dynamic_attribute_lookup():
     assert [element.tag for element in result.elements] == ["wings.main_wing"]
     assert result.operating_empty_mass_kg == pytest.approx(75.0)
 
+def test_inventory_walker_skips_class_objects_in_foreign_metadata():
+    wing = FakeComponent("main_wing", 75.0)
+    vehicle = FakeVehicle({"main_wing": wing}, {})
+    vehicle.foreign_type_reference = FakeComponent
+
+    result = extract_rcaide_mass_inventory(vehicle)
+
+    assert [element.tag for element in result.elements] == ["wings.main_wing"]
+    assert result.operating_empty_mass_kg == pytest.approx(75.0)
+
