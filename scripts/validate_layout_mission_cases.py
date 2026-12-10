@@ -269,6 +269,28 @@ def main():
                 if native_oew_cg_array is None
                 else float(np.linalg.norm(inventory_cg - native_oew_cg_array.reshape(3)))
             )
+            if native_oew is None:
+                raise RuntimeError(
+                    f"{name} native RCAIDE OEW is unavailable; mass inventory parity cannot be checked."
+                )
+            mass_delta = float(inventory.operating_empty_mass_kg - float(native_oew))
+            mass_tolerance = max(1.0e-6, 1.0e-9 * abs(float(native_oew)))
+            if abs(mass_delta) > mass_tolerance:
+                raise RuntimeError(
+                    f"{name} mass inventory does not reproduce native RCAIDE OEW: "
+                    f"delta={mass_delta:.9g} kg, tolerance={mass_tolerance:.9g} kg. "
+                    "Check dynamic payload/fuel component preservation."
+                )
+            if native_oew_cg_array is None or native_oew_cg_error is None:
+                raise RuntimeError(
+                    f"{name} native RCAIDE OEW CG is unavailable; mass inventory parity cannot be checked."
+                )
+            cg_tolerance = 1.0e-6
+            if native_oew_cg_error > cg_tolerance:
+                raise RuntimeError(
+                    f"{name} mass inventory CG does not reproduce native RCAIDE OEW CG: "
+                    f"error={native_oew_cg_error:.9g} m, tolerance={cg_tolerance:.9g} m."
+                )
             reports_mass_inventory = {
                 "source_tag": inventory.source_tag,
                 "preserve_component_paths": list(inventory.preserve_component_paths),
@@ -276,15 +298,13 @@ def main():
                 "native_operating_empty_mass_kg": (
                     None if native_oew is None else float(native_oew)
                 ),
-                "inventory_oew_mass_delta_kg": (
-                    None
-                    if native_oew is None
-                    else float(inventory.operating_empty_mass_kg - native_oew)
-                ),
+                "inventory_oew_mass_delta_kg": mass_delta,
+                "inventory_oew_mass_tolerance_kg": mass_tolerance,
                 "native_operating_empty_cg_m": (
                     None if native_oew_cg_array is None else native_oew_cg_array.reshape(3).tolist()
                 ),
                 "inventory_to_native_oew_cg_error_m": native_oew_cg_error,
+                "inventory_to_native_oew_cg_tolerance_m": cg_tolerance,
                 "center_of_gravity_m": list(inventory.center_of_gravity_m),
                 "inertia_tensor_kg_m2": [
                     list(row) for row in inventory.inertia_tensor_kg_m2
