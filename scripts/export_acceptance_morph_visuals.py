@@ -41,7 +41,7 @@ def main() -> int:
     except ImportError as error:
         raise SystemExit(
             "Matplotlib is required. Install with "
-            "'python -m pip install -e ".[visualization]"'."
+            "python -m pip install -e '.[visualization]'."
         ) from error
 
     sys.path.insert(0, str(UPSTREAM))
