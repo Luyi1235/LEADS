@@ -82,3 +82,19 @@ mass-inventory-only mode. It skips the later control-allocation probes, enables
 native component inertia calculations, and publishes a compact artifact with
 the 737, 50% transition-carrier and BWB inventories plus native OEW mass/CG
 parity deltas.
+
+## Acceptance parity gate
+
+Dynamic payload/fuel discovery follows the component class MRO, not only the
+concrete class name. This is required for RCAIDE fuel definitions such as
+Jet_A, which inherit from Propellant. Cabin, Cargo_Bay and Propellant
+subclasses are preserved as native dynamic masses and excluded from the OEW
+inventory.
+
+The three-layout export gate now fails unless the extracted inventory
+reproduces RCAIDE's native operating-empty mass, operating-empty CG and
+operating-empty inertia tensor within explicit mass, CG and Frobenius-norm
+inertia tolerances. The inertia tolerance is
+max(1e-6 kg m^2, 1e-9 × the native tensor Frobenius norm). A green export without these parity checks is not sufficient
+evidence of an OEW inventory.
+

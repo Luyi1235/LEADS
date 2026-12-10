@@ -20,6 +20,9 @@ test = [
 jax = [
     "jax>=0.4",
 ]
+visualization = [
+    "matplotlib>=3.7",
+]
 
 [tool.setuptools.packages.find]
 include = ["cross_layout_morphing*"]

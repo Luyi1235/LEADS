@@ -11,8 +11,13 @@ on:
       - "cross_layout_morphing/rcaide_mission.py"
       - "scripts/validate_layout_mission_cases.py"
       - "tests/test_layout_mass_properties.py"
+      - "docs/acceptance_stage_v0.1.md"
       - "upstream/RCAIDE_LEADS"
       - "pyproject.toml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

@@ -470,9 +470,18 @@ def _node_items(node: Any) -> list[tuple[str, Any]]:
 
     node_type = type(node)
     module_name = getattr(node_type, "__module__", "")
-    # Mesh and foreign-library objects can hold large cyclic graphs and may
-    # implement dynamic __getattr__ hooks that load optional native libraries.
-    if module_name.startswith(("ctypes", "_ctypes", "trimesh", "pyvista", "vtk")):
+    # Class objects and some extension metaclasses can expose __module__ as
+    # a descriptor rather than a string. They are not component containers.
+    if not isinstance(module_name, str):
+        return []
+    # Mesh, compiler and accelerator objects can hold large cyclic graphs
+    # and may implement dynamic __getattr__ hooks that raise non-AttributeError
+    # exceptions (for example Numba IR objects raise KeyError for missing
+    # attributes). They are not part of the RCAIDE component hierarchy.
+    if module_name.startswith((
+        "ctypes", "_ctypes", "trimesh", "pyvista", "vtk",
+        "numba", "llvmlite", "jax", "jaxlib",
+    )):
         return []
 
     # RCAIDE Data/Container classes expose keys() on the class. Looking up
@@ -497,11 +506,18 @@ def _node_items(node: Any) -> list[tuple[str, Any]]:
 
 
 def _is_component(node: Any) -> bool:
-    return (
-        getattr(node, "mass_properties", None) is not None
-        and getattr(node, "origin", None) is not None
-        and isinstance(getattr(node, "tag", None), str)
-    )
+    # RCAIDE Data and third-party runtime objects may implement __getattr__
+    # by indexing an internal mapping. A missing attribute can therefore
+    # raise KeyError (or another exception) instead of AttributeError.
+    # Component detection is best-effort introspection: an unsafe foreign
+    # object must be treated as a non-component, not abort inventory traversal.
+    try:
+        mass_properties = getattr(node, "mass_properties", None)
+        origin = getattr(node, "origin", None)
+        tag = getattr(node, "tag", None)
+    except Exception:
+        return False
+    return mass_properties is not None and origin is not None and isinstance(tag, str)
 
 
 def discover_dynamic_mass_component_paths(vehicle: Any) -> tuple[str, ...]:
@@ -530,7 +546,12 @@ def discover_dynamic_mass_component_paths(vehicle: Any) -> tuple[str, ...]:
         if not children:
             return
         visited_nodes.add(node_id)
-        if _is_component(node) and type(node).__name__ in dynamic_names:
+        # RCAIDE reference fuels (for example Jet_A) are concrete
+        # subclasses of Propellant rather than instances named Propellant.
+        # Match the full MRO so fuel mass is preserved just like payload.
+        if _is_component(node) and any(
+            base.__name__ in dynamic_names for base in type(node).__mro__
+        ):
             found.append(path)
             return
         for key, child in children:
@@ -615,8 +636,12 @@ def extract_rcaide_mass_inventory(
                 )
                 origin = _vector3(getattr(node, "origin"), f"{path} origin")
                 global_cg = local_cg + origin
+                if bool(getattr(node, "yz_plane_symmetric", False)):
+                    global_cg[0] = 0.0
                 if bool(getattr(node, "xz_plane_symmetric", False)):
                     global_cg[1] = 0.0
+                if bool(getattr(node, "xy_plane_symmetric", False)):
+                    global_cg[2] = 0.0
                 moi = getattr(mass_properties, "moments_of_inertia", None)
                 tensor = _ZERO_TENSOR if moi is None else getattr(moi, "tensor", _ZERO_TENSOR)
                 validated_tensor = _inertia_tensor(tensor, f"{path} inertia tensor")

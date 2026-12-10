@@ -19,7 +19,12 @@ on:
       - "cross_layout_morphing/mission.py"
       - "cross_layout_morphing/reference_cases/mission_transition.py"
       - "upstream/RCAIDE_LEADS"
+      - "docs/acceptance_stage_v0.1.md"
       - "pyproject.toml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
