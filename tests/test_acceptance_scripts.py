@@ -20,10 +20,10 @@ def test_gui_compatibility_patch_omits_unsupported_hybrid_without_aliasing(tmp_p
     widget = tmp_path / "tabs" / "analysis" / "widgets" / "weights_widget.py"
     widget.parent.mkdir(parents=True)
     widget.write_text(
-        '    _CLASS_MAP = {\\n'
-        '        "Conventional Transport": RCAIDE.Framework.Analyses.Weights.Conventional_Transport,\\n'
-        '        "Hybrid":                        RCAIDE.Framework.Analyses.Weights.Hybrid,\\n'
-        '    }\\n',
+        '    _CLASS_MAP = {\n'
+        '        "Conventional Transport": RCAIDE.Framework.Analyses.Weights.Conventional_Transport,\n'
+        '        "Hybrid":                        RCAIDE.Framework.Analyses.Weights.Hybrid,\n'
+        '    }\n',
         encoding="utf-8",
     )
 
