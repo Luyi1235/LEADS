@@ -206,7 +206,8 @@ def test_install_replaces_native_masses_and_preserves_dynamic_components():
     assert vehicle.mass_properties.operating_empty == pytest.approx(500.0)
     assert vehicle.mass_properties.takeoff == pytest.approx(700.0)
     assert vehicle.mass_properties.max_zero_fuel == pytest.approx(700.0)
-    assert vehicle.systems["layout_mass_element_000"].origin[0][0] == pytest.approx(2.0)
+    installed_origins = sorted(float(item.origin[0][0]) for item in vehicle.systems.values() if item.tag.startswith("layout_mass_element_"))
+    assert installed_origins == pytest.approx([1.0, 2.0])
 
 
 def test_install_is_idempotent_and_rejects_mtow_violation():

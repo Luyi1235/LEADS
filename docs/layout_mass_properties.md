@@ -52,3 +52,14 @@ continues to change with native Mission fuel burn.
 - This infrastructure is not yet connected to an approved 737/50%-transition/
   BWB component correspondence table. Existing mission cases therefore
   continue using their documented carrier Vehicle mass models.
+
+
+## Native RCAIDE installation smoke test
+
+The pinned-upstream integration workflow runs
+`scripts/validate_layout_mass_properties.py`. It creates a minimal RCAIDE
+component container, extracts its native mass inventory, installs a replacement
+mass element, and verifies that RCAIDE's own center-of-gravity and inertia
+recursions return the expected CG and tensor. This validates the adapter
+boundary and mass-recursion contract; it is not a 737/BWB endpoint mass
+correspondence validation.
