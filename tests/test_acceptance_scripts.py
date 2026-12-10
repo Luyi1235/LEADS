@@ -14,24 +14,47 @@ def test_acceptance_export_scripts_are_syntactically_valid():
         source = (ROOT / relative_path).read_text(encoding="utf-8")
         ast.parse(source, filename=relative_path)
 
-def test_gui_compatibility_patch_omits_unsupported_hybrid_without_aliasing(tmp_path):
+def test_gui_compatibility_patch_tracks_pinned_rcaide_api_differences(tmp_path):
     from scripts.export_acceptance_gui_cases import _patch_gui_for_pinned_rcaide
 
-    widget = tmp_path / "tabs" / "analysis" / "widgets" / "weights_widget.py"
-    widget.parent.mkdir(parents=True)
-    widget.write_text(
-        '    _CLASS_MAP = {\n'
-        '        "Conventional Transport": RCAIDE.Framework.Analyses.Weights.Conventional_Transport,\n'
-        '        "Hybrid":                        RCAIDE.Framework.Analyses.Weights.Hybrid,\n'
-        '    }\n',
+    weights_widget = tmp_path / "tabs" / "analysis" / "widgets" / "weights_widget.py"
+    powertrain_widget = tmp_path / "tabs" / "geometry" / "widgets" / "powertrain" / "powertrain_widget.py"
+    battery_widget = (
+        tmp_path / "tabs" / "geometry" / "widgets" / "powertrain"
+        / "sources" / "battery_module_widget.py"
+    )
+    for path in (weights_widget, powertrain_widget, battery_widget):
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+    weights_widget.write_text(
+        '    _CLASS_MAP = {\\n'
+        '        "Conventional Transport": RCAIDE.Framework.Analyses.Weights.Conventional_Transport,\\n'
+        '        "Hybrid":                        RCAIDE.Framework.Analyses.Weights.Hybrid,\\n'
+        '    }\\n',
+        encoding="utf-8",
+    )
+    powertrain_widget.write_text(
+        "_Battery = RCAIDE.Library.Components.Powertrain.Sources.Battery_Modules.Generic_Battery_Module\\n",
+        encoding="utf-8",
+    )
+    battery_widget.write_text(
+        "_BATTERY = RCAIDE.Library.Components.Powertrain.Sources.Battery_Modules.Lithium_Air\\n",
         encoding="utf-8",
     )
 
     status = _patch_gui_for_pinned_rcaide(tmp_path)
-    patched = widget.read_text(encoding="utf-8")
+    patched_weights = weights_widget.read_text(encoding="utf-8")
+    patched_powertrain = powertrain_widget.read_text(encoding="utf-8")
+    patched_battery = battery_widget.read_text(encoding="utf-8")
 
-    assert status == "omitted_unsupported_hybrid_weights_option"
-    assert "RCAIDE.Framework.Analyses.Weights.Hybrid" not in patched
-    assert "LEADS acceptance compatibility" in patched
+    assert status == (
+        "omitted_unsupported_hybrid_weights_option;updated_battery_modules_namespace"
+    )
+    assert "RCAIDE.Framework.Analyses.Weights.Hybrid" not in patched_weights
+    assert "LEADS acceptance compatibility" in patched_weights
+    assert "Sources.Battery_Modules" not in patched_powertrain
+    assert "Sources.Batteries.Modules.Generic_Battery_Module" in patched_powertrain
+    assert "Sources.Battery_Modules" not in patched_battery
+    assert "Sources.Batteries.Modules.Lithium_Air" in patched_battery
     assert _patch_gui_for_pinned_rcaide(tmp_path) == status
 
