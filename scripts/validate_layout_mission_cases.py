@@ -245,7 +245,9 @@ def main():
         control_surface_tags=("elevator", "flap", "aileron"),
         expected_control_commands_by_segment=segment_commands,
         control_commands_by_segment=segment_commands,
-        pitch_moment_trim=args.pitch_moment_trim,
+        # Keep this plumbing check separate from the already-validated
+        # pitch-moment trim solve, so any failure identifies Config injection.
+        pitch_moment_trim=False,
     ).evaluate(mission_design)
     if scheduled_probe.converged is not True:
         raise RuntimeError("BWB segment-specific control configuration Mission did not converge.")
@@ -267,7 +269,8 @@ def main():
             for tag, commands in segment_commands.items()
         },
         "measured_flap_deflection_by_segment_rad": measured_flap_commands,
-        "pitch_moment_trim_enabled": args.pitch_moment_trim,
+        "pitch_moment_trim_enabled": False,
+        "inner_pitch_trim_tested_separately": args.pitch_moment_trim,
         "metrics": dict(scheduled_probe.metrics),
     }
 
