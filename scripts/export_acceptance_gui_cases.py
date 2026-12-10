@@ -19,7 +19,36 @@ UPSTREAM = ROOT / "upstream" / "RCAIDE_LEADS"
 RCAIDE_GUI_COMMIT = "56429200e1e1a2ab0456521405e744c9e8058007"
 
 
+def _patch_gui_for_pinned_rcaide(gui_root: Path) -> str:
+    """Hide only the unavailable Hybrid weights option in the pinned GUI.
+
+    RCAIDE commit 32a9bb1 does not export Weights.Hybrid, while the pinned GUI
+    eagerly imports that symbol from its weights widget during package setup.
+    Removing the unsupported menu entry lets the rest of the GUI load without
+    aliasing it to a different physical weight model.
+    """
+    weights_widget = gui_root / "tabs" / "analysis" / "widgets" / "weights_widget.py"
+    if not weights_widget.is_file():
+        raise SystemExit(f"Pinned RCAIDE GUI weights widget is missing: {weights_widget}")
+    source = weights_widget.read_text(encoding="utf-8")
+    unsupported = '        "Hybrid":                        RCAIDE.Framework.Analyses.Weights.Hybrid,\\n'
+    marker = "        # LEADS acceptance compatibility: pinned RCAIDE has no Hybrid weights analysis.\\n"
+    if unsupported in source:
+        source = source.replace(unsupported, marker, 1)
+        weights_widget.write_text(source, encoding="utf-8")
+        return "omitted_unsupported_hybrid_weights_option"
+    if marker in source:
+        return "omitted_unsupported_hybrid_weights_option"
+    if "RCAIDE.Framework.Analyses.Weights.Hybrid" in source:
+        raise SystemExit(
+            "Pinned RCAIDE GUI contains an unexpected Hybrid weights reference; "
+            "review the compatibility patch before continuing."
+        )
+    return "not_required"
+
+
 def _load_gui_io(gui_root: Path):
+    gui_root = gui_root.resolve()
     if gui_root.is_dir():
         sys.path.insert(0, str(gui_root))
     try:
@@ -98,6 +127,7 @@ def main() -> int:
 
     sys.path.insert(0, str(UPSTREAM))
     sys.path.insert(0, str(ROOT))
+    gui_compatibility = _patch_gui_for_pinned_rcaide(args.gui_root.resolve())
     gui_io = _load_gui_io(args.gui_root)
 
     from RCAIDE.Library.Methods.Geometry.Planform.wing_planform import wing_planform
@@ -136,6 +166,7 @@ def main() -> int:
         "pinned_rcaide_commit": "32a9bb151816f8a9dbcd70f6c340fe9fbb8d4469",
         "gui_source": "https://github.com/leadsgroup/RCAIDE_GUI",
         "gui_commit": RCAIDE_GUI_COMMIT,
+        "gui_compatibility": gui_compatibility,
         "cases": [],
         "limitations": [
             "The GUI displays native RCAIDE Vehicle component geometry.",
