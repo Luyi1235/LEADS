@@ -345,3 +345,50 @@ def test_control_allocator_accepts_one_sided_infinite_actuator_bounds():
     )
     assert result.success
     np.testing.assert_allclose(result.commands, [0.2, 0.3], atol=1.0e-8)
+
+
+def test_schedule_interpolation_reports_support_and_jacobian_conditioning():
+    from cross_layout_morphing.control_allocation import ControlEffectivenessSchedule
+
+    schedule = ControlEffectivenessSchedule(
+        state_names=("mach",),
+        control_names=("elevator", "flap"),
+        sample_states=np.array([[0.5], [0.9]]),
+        effectiveness=np.array([
+            [[1.0, 0.0], [0.0, 2.0]],
+            [[3.0, 0.0], [0.0, 4.0]],
+        ]),
+        neighbors=2,
+    )
+    matrix, report = schedule.evaluate_with_diagnostics({"mach": 0.7})
+    np.testing.assert_allclose(matrix, [[2.0, 0.0], [0.0, 3.0]])
+    assert report["sample_indices"] == (0, 1)
+    np.testing.assert_allclose(report["interpolation_weights"], [0.5, 0.5])
+    assert report["nearest_normalized_distance"] == pytest.approx(0.5)
+    assert report["effective_sample_size"] == pytest.approx(2.0)
+    assert report["rank"] == 2
+    assert report["condition_number"] == pytest.approx(1.5)
+    assert report["exact_sample_match"] is False
+
+    exact_matrix, exact_report = schedule.evaluate_with_diagnostics([0.5])
+    np.testing.assert_allclose(exact_matrix, [[1.0, 0.0], [0.0, 2.0]])
+    assert exact_report["exact_sample_match"] is True
+    assert exact_report["effective_sample_size"] == pytest.approx(1.0)
+
+
+def test_schedule_diagnostics_expose_rank_deficient_control_jacobian():
+    from cross_layout_morphing.control_allocation import ControlEffectivenessSchedule
+
+    schedule = ControlEffectivenessSchedule(
+        state_names=("mach",),
+        control_names=("elevator", "flap"),
+        sample_states=np.array([[0.5], [0.9]]),
+        effectiveness=np.array([
+            [[1.0, 2.0], [0.0, 0.0]],
+            [[2.0, 4.0], [0.0, 0.0]],
+        ]),
+        neighbors=2,
+    )
+    _, report = schedule.evaluate_with_diagnostics([0.7])
+    assert report["rank"] == 1
+    assert np.isinf(report["condition_number"])

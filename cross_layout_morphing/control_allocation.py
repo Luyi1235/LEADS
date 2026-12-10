@@ -249,20 +249,56 @@ class ControlEffectivenessSchedule:
             raise ValueError("Requested flight state lies outside the sampled schedule envelope.")
         return vector
 
-    def evaluate(self, state: Any) -> np.ndarray:
-        """Interpolate the local residual/control Jacobian at one flight state."""
+    def evaluate_with_diagnostics(self, state: Any) -> tuple[np.ndarray, dict[str, Any]]:
+        """Interpolate the local Jacobian and report sample support/authority.
+
+        The diagnostics expose interpolation locality and matrix rank so a
+        downstream trim solver can reject weakly supported or ill-conditioned
+        control schedules rather than treating every interpolant as trustworthy.
+        """
         vector = self._state_vector(state)
         distances = np.linalg.norm((self.sample_states - vector) / self.state_scales, axis=1)
         exact = np.flatnonzero(distances <= 1.0e-12)
         if exact.size:
-            return np.array(self.effectiveness[int(exact[0])], copy=True)
-        indices = np.argpartition(distances, self.neighbors - 1)[:self.neighbors]
-        local_distances = distances[indices]
-        if self.max_normalized_distance is not None and float(np.min(local_distances)) > self.max_normalized_distance:
-            raise ValueError("Requested flight state is too far from the sampled schedule.")
-        weights = np.power(np.maximum(local_distances, 1.0e-15), -self.power)
-        weights /= np.sum(weights)
-        return np.einsum("i,ijk->jk", weights, self.effectiveness[indices])
+            indices = np.asarray([int(exact[0])], dtype=int)
+            weights = np.asarray([1.0])
+        else:
+            indices = np.argpartition(distances, self.neighbors - 1)[:self.neighbors]
+            local_distances = distances[indices]
+            nearest = float(np.min(local_distances))
+            if self.max_normalized_distance is not None and nearest > self.max_normalized_distance:
+                raise ValueError("Requested flight state is too far from the sampled schedule.")
+            weights = np.power(np.maximum(local_distances, 1.0e-15), -self.power)
+            weights /= np.sum(weights)
+
+        matrix = np.einsum("i,ijk->jk", weights, self.effectiveness[indices])
+        singular_values = np.linalg.svd(matrix, compute_uv=False)
+        tolerance = (
+            np.finfo(float).eps * max(matrix.shape) * singular_values[0]
+            if singular_values.size else 0.0
+        )
+        rank = int(np.count_nonzero(singular_values > tolerance))
+        condition = (
+            float(singular_values[0] / singular_values[-1])
+            if singular_values.size and singular_values[-1] > tolerance
+            else float("inf")
+        )
+        diagnostics = {
+            "sample_indices": tuple(int(index) for index in indices),
+            "interpolation_weights": tuple(float(weight) for weight in weights),
+            "nearest_normalized_distance": float(np.min(distances)),
+            "effective_sample_size": float(1.0 / np.sum(weights**2)),
+            "exact_sample_match": bool(exact.size),
+            "singular_values": tuple(float(value) for value in singular_values),
+            "rank": rank,
+            "condition_number": condition,
+        }
+        return matrix, diagnostics
+
+    def evaluate(self, state: Any) -> np.ndarray:
+        """Interpolate the local residual/control Jacobian at one flight state."""
+        matrix, _ = self.evaluate_with_diagnostics(state)
+        return matrix
 
 
 @dataclass(frozen=True)
