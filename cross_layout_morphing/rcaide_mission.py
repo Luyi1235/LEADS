@@ -14,6 +14,8 @@ from typing import Any
 
 import numpy as np
 
+from .mission_feedback import install_sequential_mission_feedback
+
 
 def _finite_array(value: Any, name: str) -> np.ndarray:
     array = np.asarray(value, dtype=float)
@@ -580,6 +582,7 @@ def build_standard_climb_cruise_descent_mission(
     elevator_trim_guess_degrees: float = 0.0,
     elevator_trim_bounds_degrees: tuple[float, float] = (-25.0, 25.0),
     control_commands_by_segment: Mapping[str, Mapping[str, float]] | None = None,
+    warm_start_from_previous_segment: bool = True,
 ) -> Any:
     """Build a native sequential climb/cruise/descent mission.
 
@@ -590,6 +593,9 @@ def build_standard_climb_cruise_descent_mission(
     excludes ground takeoff/landing, approach, alternate and reserve segments.
     control_commands_by_segment applies independently scheduled surface
     deflections through RCAIDE vehicle Configs before each segment is solved.
+    warm_start_from_previous_segment transfers converged solver unknowns to
+    the next segment as bounded initial guesses; it does not impose hard
+    control continuity or actuator-rate constraints.
     """
     values = np.asarray(
         [
@@ -612,6 +618,8 @@ def build_standard_climb_cruise_descent_mission(
         raise ValueError("mission_tag must be a non-empty string.")
     if not isinstance(pitch_moment_trim, bool):
         raise TypeError("pitch_moment_trim must be boolean.")
+    if not isinstance(warm_start_from_previous_segment, bool):
+        raise TypeError("warm_start_from_previous_segment must be boolean.")
     trim_bounds = np.asarray(elevator_trim_bounds_degrees, dtype=float)
     trim_guess = float(elevator_trim_guess_degrees)
     if trim_bounds.shape != (2,) or not np.all(np.isfinite(trim_bounds)) or trim_bounds[0] >= trim_bounds[1]:
@@ -727,6 +735,8 @@ def build_standard_climb_cruise_descent_mission(
         config_factory=RCAIDE.Library.Components.Configs.Config,
     )
     mission.append_segment(descent)
+    if warm_start_from_previous_segment:
+        install_sequential_mission_feedback(mission)
     return mission
 
 
@@ -1141,4 +1151,5 @@ __all__ = [
     "extract_sequential_mission_metrics",
     "cruise_mission_converged",
     "sequential_mission_converged",
+    "install_sequential_mission_feedback",
 ]
