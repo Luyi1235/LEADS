@@ -120,7 +120,9 @@ def _make_evaluator(
             chordwise_panels=4,
             compute_center_of_gravity=True,
             update_max_fuel_capacity=update_max_fuel_capacity,
-            compute_moments_of_inertia=pitch_moment_trim,
+            compute_moments_of_inertia=(
+                pitch_moment_trim or vehicle_capture is not None
+            ),
         )
 
     def mission_builder(vehicle, analyses, design):
@@ -190,7 +192,7 @@ def main():
     reports = {}
     mission_results = {}
     for name, factory, layout, update_max_fuel_capacity, control_surface_tags in cases:
-        vehicle_capture = {}
+        vehicle_capture = {} if args.export_mass_inventories else None
         evaluator = _make_evaluator(
             factory,
             layout=layout,
@@ -247,11 +249,37 @@ def main():
         }
         mission_results[name] = evaluation.mission_result
         if args.export_mass_inventories:
-            inventory = extract_rcaide_mass_inventory(vehicle_capture["vehicle"])
+            captured_vehicle = vehicle_capture["vehicle"]
+            inventory = extract_rcaide_mass_inventory(captured_vehicle)
+            native_oew = getattr(captured_vehicle.mass_properties, "operating_empty", None)
+            native_oew_cg = getattr(
+                captured_vehicle.mass_properties, "operating_empty_center_of_gravity", None
+            )
+            native_oew_cg_array = (
+                None if native_oew_cg is None else np.asarray(native_oew_cg, dtype=float)
+            )
+            inventory_cg = np.asarray(inventory.center_of_gravity_m, dtype=float)
+            native_oew_cg_error = (
+                None
+                if native_oew_cg_array is None
+                else float(np.linalg.norm(inventory_cg - native_oew_cg_array.reshape(3)))
+            )
             reports_mass_inventory = {
                 "source_tag": inventory.source_tag,
                 "preserve_component_paths": list(inventory.preserve_component_paths),
                 "operating_empty_mass_kg": inventory.operating_empty_mass_kg,
+                "native_operating_empty_mass_kg": (
+                    None if native_oew is None else float(native_oew)
+                ),
+                "inventory_oew_mass_delta_kg": (
+                    None
+                    if native_oew is None
+                    else float(inventory.operating_empty_mass_kg - native_oew)
+                ),
+                "native_operating_empty_cg_m": (
+                    None if native_oew_cg_array is None else native_oew_cg_array.reshape(3).tolist()
+                ),
+                "inventory_to_native_oew_cg_error_m": native_oew_cg_error,
                 "center_of_gravity_m": list(inventory.center_of_gravity_m),
                 "inertia_tensor_kg_m2": [
                     list(row) for row in inventory.inertia_tensor_kg_m2

@@ -547,9 +547,11 @@ def extract_rcaide_mass_inventory(
 
     The extraction follows the RCAIDE component hierarchy and uses the same
     component-CG plus origin convention as its native mass-property routines.
-    Preserve paths are skipped with their subtrees (normally payload/propellant
-    masses that remain dynamic in Mission). Run native geometry and weight
-    buildup before calling this function.
+    When preserve_component_paths is omitted, RCAIDE Cabin, Cargo_Bay and
+    Propellant components are discovered automatically and skipped with their
+    subtrees. Pass an explicit sequence (including an empty sequence) to
+    override that behavior. Run native geometry, weight and CG/MOI buildup
+    before calling this function.
     """
 
     if vehicle is None:
