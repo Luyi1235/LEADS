@@ -1,0 +1,54 @@
+# Layout-dependent RCAIDE mass properties
+
+## Purpose
+
+The morphing geometry is not a structural model. This module does not estimate
+mass from VLM panel area or camber-sheet coordinates. It imports component
+masses, CGs and inertia tensors produced by native RCAIDE weight buildup at
+each endpoint, then provides a topology-aware interpolation layer.
+
+## Workflow
+
+1. Build each endpoint RCAIDE Vehicle and initialize its native geometry.
+2. Run its native weight buildup and component CG/MOI calculations.
+3. Call extract_rcaide_mass_inventory with exact component paths to preserve
+   (normally dynamic payload and propellant components).
+4. Supply MassElementCorrespondence groups for components whose topology or
+   names change. One-to-many and many-to-one groups are supported.
+5. Call interpolate_layout_mass_properties for the desired layout fraction.
+6. Pass the resulting LayoutMassProperties to build_vehicle_analyses.
+
+Identical component paths are paired automatically. Unmapped mass-bearing
+components cause an error by default. Lifecycle fade-in/fade-out is available
+only through the explicit allow_unmapped_lifecycle=True opt-in.
+
+## Physics conventions
+
+Each mass element stores mass, global body-axis CG, and an inertia tensor
+about its own CG in common vehicle body axes. Group aggregation and endpoint
+interpolation use first moments and the parallel-axis theorem. Inertia
+matrices are checked for symmetry, positive semidefiniteness and the principal
+moment triangle inequality.
+
+The installation adapter replaces selected original component masses and
+installs equivalent inert RCAIDE Systems components. The native Mission
+pre-process then includes those elements in its existing CG and inertia
+recursions. Exact payload and fuel paths can be preserved so their mass
+continues to change with native Mission fuel burn.
+
+## Important limitations
+
+- Component correspondence is engineering input, not inferred from geometric
+  similarity. Split/merge groups are equivalent rigid-mass groupings, not
+  structural load paths.
+- The interpolation is a conceptual-design mass model. It does not predict
+  structural sizing, aeroelasticity, stress, buckling, or certification loads.
+- The native endpoint weight buildup must be run before inventory extraction.
+- Preserve paths must be selected carefully. Preserving a cabin or propellant
+  subtree excludes its entire mass from the interpolated OEW model.
+- The installer disables the empirical OEW buildup for that analysis and
+  requires a valid MTOW and takeoff dispatch mass. Native CG/MOI calculations
+  remain enabled.
+- This infrastructure is not yet connected to an approved 737/50%-transition/
+  BWB component correspondence table. Existing mission cases therefore
+  continue using their documented carrier Vehicle mass models.

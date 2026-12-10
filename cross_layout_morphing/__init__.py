@@ -67,6 +67,16 @@ from .optimization import (
     MorphOptimizationResult,
 )
 from .mission import MissionEvaluation, RCAIDEMissionEvaluator
+from .mass_properties import (
+    LayoutMassProperties,
+    MassElement,
+    MassElementCorrespondence,
+    MassPropertiesInstallation,
+    MassPropertiesInventory,
+    extract_rcaide_mass_inventory,
+    install_layout_mass_properties,
+    interpolate_layout_mass_properties,
+)
 from .trim_diagnostics import (
     MissionTrimDiagnostics,
     SegmentTrimDiagnostics,
@@ -163,6 +173,14 @@ __all__ = [
     "MorphOptimizationResult",
     "MissionEvaluation",
     "RCAIDEMissionEvaluator",
+    "LayoutMassProperties",
+    "MassElement",
+    "MassElementCorrespondence",
+    "MassPropertiesInstallation",
+    "MassPropertiesInventory",
+    "extract_rcaide_mass_inventory",
+    "install_layout_mass_properties",
+    "interpolate_layout_mass_properties",
     "MissionTrimDiagnostics",
     "SegmentTrimDiagnostics",
     "diagnose_mission_trim",
