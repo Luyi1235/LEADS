@@ -314,6 +314,7 @@ def main() -> int:
     gui_ok = (
         isinstance(gui_manifest, dict)
         and gui_manifest.get("gui_commit") == "56429200e1e1a2ab0456521405e744c9e8058007"
+        and gui_manifest.get("pinned_rcaide_commit") == "32a9bb151816f8a9dbcd70f6c340fe9fbb8d4469"
         and gui_manifest.get("gui_compatibility") == (
             "omitted_unsupported_hybrid_weights_option;updated_battery_modules_namespace"
         )
