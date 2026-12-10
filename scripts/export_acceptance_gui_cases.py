@@ -33,8 +33,8 @@ def _patch_gui_for_pinned_rcaide(gui_root: Path) -> str:
     if not weights_widget.is_file():
         raise SystemExit(f"Pinned RCAIDE GUI weights widget is missing: {weights_widget}")
     source = weights_widget.read_text(encoding="utf-8")
-    unsupported = '        "Hybrid":                        RCAIDE.Framework.Analyses.Weights.Hybrid,\\n'
-    marker = "        # LEADS acceptance compatibility: pinned RCAIDE has no Hybrid weights analysis.\\n"
+    unsupported = '        "Hybrid":                        RCAIDE.Framework.Analyses.Weights.Hybrid,\n'
+    marker = "        # LEADS acceptance compatibility: pinned RCAIDE has no Hybrid weights analysis.\n"
     if unsupported in source:
         source = source.replace(unsupported, marker, 1)
         weights_widget.write_text(source, encoding="utf-8")
