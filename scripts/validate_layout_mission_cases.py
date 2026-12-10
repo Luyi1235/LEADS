@@ -92,6 +92,8 @@ def _make_evaluator(
     update_max_fuel_capacity: bool,
     control_surface_tags: tuple[str, ...] = ("elevator",),
     expected_control_commands=None,
+    expected_control_commands_by_segment=None,
+    control_commands_by_segment=None,
     pitch_moment_trim: bool = False,
 ):
     def vehicle_builder(design):
@@ -123,6 +125,7 @@ def _make_evaluator(
             number_of_control_points=5,
             mission_tag=f"{case_name}_standardized_climb_cruise_descent",
             pitch_moment_trim=pitch_moment_trim,
+            control_commands_by_segment=control_commands_by_segment,
         )
 
     def metrics_extractor(mission_result, vehicle, design):
@@ -133,6 +136,7 @@ def _make_evaluator(
             control_surface_tags=control_surface_tags,
             control_condition_names={"aileron": "elevon"} if layout == "bwb" else None,
             expected_control_commands=expected_control_commands,
+            expected_control_commands_by_segment=expected_control_commands_by_segment,
         )
 
     return RCAIDEMissionEvaluator(
@@ -225,6 +229,45 @@ def main():
             "cruise_cm_change": cm_change,
             "metrics": dict(probe.metrics),
         }
+
+    segment_commands = {
+        "climb": {"flap": float(np.deg2rad(2.0))},
+        "cruise": {"flap": float(np.deg2rad(4.0))},
+        "descent": {"flap": float(np.deg2rad(1.0))},
+    }
+    scheduled_probe = _make_evaluator(
+        lambda: factories[2](),
+        layout="bwb",
+        case_name="BWB_segment_scheduled_controls",
+        update_max_fuel_capacity=True,
+        control_surface_tags=("elevator", "flap", "aileron"),
+        expected_control_commands_by_segment=segment_commands,
+        control_commands_by_segment=segment_commands,
+        pitch_moment_trim=args.pitch_moment_trim,
+    ).evaluate(mission_design)
+    if scheduled_probe.converged is not True:
+        raise RuntimeError("BWB segment-specific control configuration Mission did not converge.")
+    measured_flap_commands = {
+        tag: float(scheduled_probe.metrics[f"{tag}_flap_deflection_rad"])
+        for tag in segment_commands
+    }
+    for tag, command in segment_commands.items():
+        if not np.isclose(
+            measured_flap_commands[tag], command["flap"], rtol=0.0, atol=1.0e-8
+        ):
+            raise AssertionError(
+                f"{tag} flap command was not applied by the RCAIDE segment configuration."
+            )
+    reports["BWB_segment_scheduled_controls"] = {
+        "mission_converged": scheduled_probe.converged,
+        "commands_by_segment_rad": {
+            tag: {name: float(value) for name, value in commands.items()}
+            for tag, commands in segment_commands.items()
+        },
+        "measured_flap_deflection_by_segment_rad": measured_flap_commands,
+        "pitch_moment_trim_enabled": args.pitch_moment_trim,
+        "metrics": dict(scheduled_probe.metrics),
+    }
 
     print(json.dumps(reports, indent=2, sort_keys=True, allow_nan=False))
     return reports

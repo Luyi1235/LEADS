@@ -733,6 +733,7 @@ def extract_sequential_mission_metrics(
     control_surface_tags: tuple[str, ...] = ("elevator",),
     control_condition_names: Mapping[str, str] | None = None,
     expected_control_commands: Mapping[str, float] | None = None,
+    expected_control_commands_by_segment: Mapping[str, Mapping[str, float]] | None = None,
 ) -> dict[str, float]:
     """Aggregate mission-wide fuel, mass, CG, stability and selected controls."""
     del design
@@ -760,6 +761,14 @@ def extract_sequential_mission_metrics(
         raise ValueError("Expected control commands must refer to selected physical tags.")
     if any(not np.isfinite(float(value)) for value in expected.values()):
         raise ValueError("Expected control commands must be finite.")
+    expected_by_segment = dict(expected_control_commands_by_segment or {})
+    if set(expected_by_segment) - set(segment_tags):
+        raise ValueError("Per-segment expected commands reference an unselected mission segment.")
+    for segment_tag, commands in expected_by_segment.items():
+        if not isinstance(commands, Mapping) or set(commands) - set(control_surface_tags):
+            raise ValueError(f"Expected commands for {segment_tag!r} must use selected control-surface tags.")
+        if any(not np.isfinite(float(value)) for value in commands.values()):
+            raise ValueError(f"Expected commands for {segment_tag!r} must be finite.")
     segments = [mission_result.segments[tag] for tag in segment_tags]
     if "cruise" not in segment_tags:
         raise ValueError("segment_tags must include the cruise segment.")
@@ -829,6 +838,14 @@ def extract_sequential_mission_metrics(
                 raise ValueError(
                     f"{segment_tag} {surface_tag} command mismatch on native "
                     f"channel {channels[surface_tag]!r}."
+                )
+            segment_expected = expected_by_segment.get(segment_tag, {})
+            if surface_tag in segment_expected and not np.allclose(
+                history, float(segment_expected[surface_tag]), rtol=0.0, atol=1.0e-8
+            ):
+                raise ValueError(
+                    f"{segment_tag} {surface_tag} command mismatch against its "
+                    "segment-specific RCAIDE configuration."
                 )
             histories.append(history)
         control_surface_histories[surface_tag] = histories
@@ -901,6 +918,9 @@ def extract_sequential_mission_metrics(
         cruise_values = histories[segment_tags.index("cruise")]
         outputs[f"{surface_tag}_deflection_rad"] = float(np.mean(cruise_values))
         outputs[f"{surface_tag}_deflection_max"] = float(np.max(np.abs(all_values)))
+        for segment_tag, history in zip(segment_tags, histories):
+            outputs[f"{segment_tag}_{surface_tag}_deflection_rad"] = float(np.mean(history))
+            outputs[f"{segment_tag}_{surface_tag}_deflection_max"] = float(np.max(np.abs(history)))
         all_control_deflections.append(all_values)
     all_control_values = np.concatenate(all_control_deflections)
     outputs["pitch_control_deflection_max"] = float(
