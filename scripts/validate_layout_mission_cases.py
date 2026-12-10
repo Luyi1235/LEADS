@@ -230,10 +230,12 @@ def main():
             "metrics": dict(probe.metrics),
         }
 
+    # Small, distinct commands isolate the Config-to-Mission plumbing
+    # without turning this integration probe into a high-lift cruise study.
     segment_commands = {
-        "climb": {"flap": float(np.deg2rad(2.0))},
-        "cruise": {"flap": float(np.deg2rad(4.0))},
-        "descent": {"flap": float(np.deg2rad(1.0))},
+        "climb": {"flap": float(np.deg2rad(0.5))},
+        "cruise": {"flap": float(np.deg2rad(1.0))},
+        "descent": {"flap": float(np.deg2rad(0.25))},
     }
     scheduled_probe = _make_evaluator(
         lambda: factories[2](),
