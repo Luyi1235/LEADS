@@ -239,8 +239,9 @@ The second command is a hard acceptance gate. It must export the 737,
 - inventory OEW mass differs from RCAIDE native OEW beyond
   `max(1e-6 kg, 1e-9 × native OEW)`;
 - inventory OEW CG differs from RCAIDE native OEW CG by more than 1e-6 m;
-- inventory OEW inertia-tensor Frobenius error exceeds
-  `max(1e-6 kg m^2, 1e-9 × ||native OEW inertia||_F)`.
+- inventory OEW inertia is finite and symmetric, positive semidefinite,
+  and satisfies the principal-moment triangle inequality. This is a physical
+  validity check, not a native RCAIDE inertia-parity check.
 
 Check that native payload and propellant subclasses are preserved and excluded
 from OEW. Retain per-component path, category, mass, CG and inertia data.
@@ -248,10 +249,10 @@ from OEW. Retain per-component path, category, mass, CG and inertia data.
 The inventory inertia tensor is an OEW-only aggregation. Do not compare it
 directly with `vehicle.mass_properties.moments_of_inertia.tensor`: the pinned
 RCAIDE vehicle MOI recursion includes dynamic Cabin/Propellant descendants
-that the OEW inventory deliberately excludes. The report therefore records
-both tensors with an explicit non-comparable status. A separate native
-OEW-only inertia recursion is a follow-on closure item; no direct parity claim
-is made in this stage.
+that the OEW inventory deliberately excludes. The report records the native
+full-vehicle tensor for context and marks it explicitly non-comparable. A
+separate native OEW-only inertia recursion is a follow-on closure item; no
+native inertia-parity claim is made in this stage.
 
 Important limitation: this stage provides a native mass-inventory and
 installation framework. It does not yet provide an engineering-approved
