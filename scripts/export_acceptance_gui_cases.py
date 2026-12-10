@@ -43,6 +43,37 @@ def _serialize_vehicle(gui_io, vehicle) -> dict:
     }
 
 
+def _component_tags(container) -> tuple[str, ...]:
+    if container is None:
+        return ()
+    try:
+        return tuple(sorted(str(getattr(item, "tag", "")) for item in container))
+    except TypeError:
+        return ()
+
+
+def _verify_gui_roundtrip(gui_io, output: Path, original_vehicle) -> None:
+    # Exercise the same loader used by File > Open RCAIDE JSON..., rather than
+    # merely checking that the exported file is valid JSON.
+    gui_io.read_from_json(output.read_text(encoding="utf-8"), source_dir=str(output.parent))
+    loaded = getattr(gui_io, "vehicle", None)
+    if loaded is None:
+        raise RuntimeError(f"RCAIDE GUI did not create a vehicle when loading {output.name}.")
+    if str(getattr(loaded, "tag", "")) != str(getattr(original_vehicle, "tag", "")):
+        raise RuntimeError(
+            f"RCAIDE GUI round-trip changed vehicle tag for {output.name}: "
+            f"{getattr(loaded, 'tag', None)!r} != {getattr(original_vehicle, 'tag', None)!r}"
+        )
+    for collection_name in ("wings", "fuselages", "nacelles", "networks", "landing_gears"):
+        expected = _component_tags(getattr(original_vehicle, collection_name, None))
+        actual = _component_tags(getattr(loaded, collection_name, None))
+        if actual != expected:
+            raise RuntimeError(
+                f"RCAIDE GUI round-trip changed {collection_name} for {output.name}: "
+                f"{actual!r} != {expected!r}"
+            )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -117,6 +148,7 @@ def main() -> int:
             json.dumps(_serialize_vehicle(gui_io, vehicle), indent=4),
             encoding="utf-8",
         )
+        _verify_gui_roundtrip(gui_io, output, vehicle)
         manifest["cases"].append({
             "file": output.name,
             "vehicle_tag": str(getattr(vehicle, "tag", stem)),
