@@ -331,3 +331,17 @@ def test_allocate_mission_segment_commands_uses_state_specific_effectiveness():
     )
     np.testing.assert_allclose(list(commands["climb"].values()), [0.1, 0.2])
     np.testing.assert_allclose(list(commands["cruise"].values()), [0.1, 0.2])
+
+    
+def test_control_allocator_accepts_one_sided_infinite_actuator_bounds():
+    from cross_layout_morphing.control_allocation import allocate_control_commands
+
+    result = allocate_control_commands(
+        np.eye(2),
+        [0.2, 0.3],
+        lower_bounds=[-np.inf, 0.0],
+        upper_bounds=[np.inf, np.inf],
+        regularization=0.0,
+    )
+    assert result.success
+    np.testing.assert_allclose(result.commands, [0.2, 0.3], atol=1.0e-8)

@@ -357,9 +357,15 @@ def allocate_control_commands(
             raise ValueError(f"{name} must be a finite vector with shape {default.shape}.")
         return np.asarray(result, dtype=float)
 
-    lower = np.full(n_controls, -np.inf) if lower_bounds is None else finite_vector(lower_bounds, np.empty(n_controls), "lower_bounds")
-    upper = np.full(n_controls, np.inf) if upper_bounds is None else finite_vector(upper_bounds, np.empty(n_controls), "upper_bounds")
-    if np.any(np.isnan(lower)) or np.any(np.isnan(upper)) or np.any(lower >= upper):
+    def bound_vector(value: Any, default: np.ndarray, name: str) -> np.ndarray:
+        result = default if value is None else np.asarray(value, dtype=float)
+        if result.shape != default.shape or np.any(np.isnan(result)):
+            raise ValueError(f"{name} must be a non-NaN vector with shape {default.shape}.")
+        return np.asarray(result, dtype=float)
+
+    lower = bound_vector(lower_bounds, np.full(n_controls, -np.inf), "lower_bounds")
+    upper = bound_vector(upper_bounds, np.full(n_controls, np.inf), "upper_bounds")
+    if np.any(lower >= upper):
         raise ValueError("Actuator bounds must satisfy lower < upper and may not contain NaN.")
     residual_scale = finite_vector(residual_weights, np.ones(n_residuals), "residual_weights")
     actuator_scale = finite_vector(command_weights, np.ones(n_controls), "command_weights")
