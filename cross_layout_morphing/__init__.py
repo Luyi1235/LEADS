@@ -67,6 +67,11 @@ from .optimization import (
     MorphOptimizationResult,
 )
 from .mission import MissionEvaluation, RCAIDEMissionEvaluator
+from .trim_diagnostics import (
+    MissionTrimDiagnostics,
+    SegmentTrimDiagnostics,
+    diagnose_mission_trim,
+)
 from .mission_feedback import (
     MissionFeedbackRecord,
     install_sequential_mission_feedback,
@@ -158,6 +163,9 @@ __all__ = [
     "MorphOptimizationResult",
     "MissionEvaluation",
     "RCAIDEMissionEvaluator",
+    "MissionTrimDiagnostics",
+    "SegmentTrimDiagnostics",
+    "diagnose_mission_trim",
     "MissionFeedbackRecord",
     "install_sequential_mission_feedback",
     "mission_feedback_records",

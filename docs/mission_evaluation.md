@@ -232,3 +232,25 @@ check, not proof of a globally feasible or optimized aircraft.
 The current profile includes climb, cruise and descent but excludes takeoff
 ground run, landing roll, approach, alternate and dispatch-reserve segments.
 Do not interpret its fuel burn as a complete dispatch fuel requirement.
+
+
+## Per-control-point Mission trim diagnostics
+
+Use `diagnose_mission_trim` after a native RCAIDE Mission evaluation to retain
+a segment-by-segment record of the solver convergence flags, maximum and RMS
+residuals, control histories, actuator-bound hits and actual bound violations.
+The default residual set follows each segment's enabled `flight_dynamics`
+flags; pass explicit tolerances to require a particular equation, for example
+`force_x`, `force_z` and `moment_y` for longitudinal trim.
+
+The check uses the complete residual history rather than a mean residual, so
+one poorly balanced control point cannot be hidden by otherwise converged
+nodes. A command exactly at a declared actuator bound is reported as
+saturation, while a command outside the bound fails the diagnostic. Solver
+convergence and physical residual closure are reported separately and both
+are required by default.
+
+RCAIDE's force and moment residuals are normalized by mass and the relevant
+principal moment of inertia. The supplied tolerances therefore apply to the
+normalized acceleration residuals, not directly to force in newtons or moment
+in newton-metres.
