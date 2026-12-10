@@ -60,9 +60,15 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p validation-results
-          python scripts/optimize_joint_mission_case.py \
-            --layout "${{ matrix.layout }}" --max-iterations 12 --tolerance 1.0e-4 \
-            | tee "validation-results/joint-optimization-${{ matrix.layout }}.log"
+          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+            python scripts/optimize_joint_mission_case.py \
+              --layout "${{ matrix.layout }}" --evaluate-only \
+              | tee "validation-results/mission-smoke-${{ matrix.layout }}.log"
+          else
+            python scripts/optimize_joint_mission_case.py \
+              --layout "${{ matrix.layout }}" --max-iterations 12 --tolerance 1.0e-4 \
+              | tee "validation-results/joint-optimization-${{ matrix.layout }}.log"
+          fi
 
       - name: Upload joint optimization report
         if: always()

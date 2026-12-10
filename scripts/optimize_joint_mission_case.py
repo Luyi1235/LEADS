@@ -313,6 +313,11 @@ def main():
                         help="Screening bound on absolute aerodynamic CM at every mission point.")
     parser.add_argument("--finite-difference-step", type=float, default=1.0e-3,
                         help="Absolute finite-difference step in scaled design coordinates.")
+    parser.add_argument(
+        "--evaluate-only",
+        action="store_true",
+        help="Run one converged initial-design Mission evaluation without finite-difference optimization.",
+    )
     args = parser.parse_args()
 
     factories = _factories()
@@ -322,27 +327,45 @@ def main():
         factory, weight_model = factories[layout]
         problem = _make_problem(layout, factory, weight_model,
                                 max_mission_cm=args.max_mission_cm)
-        solution = problem.optimize(
-            max_iterations=args.max_iterations,
-            tolerance=args.tolerance,
-            finite_difference_step=args.finite_difference_step,
-            display=True,
-        )
-        reports[layout] = {
-            "success": solution.success,
-            "message": solution.message,
-            "iterations": solution.iterations,
-            "design": dict(solution.design),
-            "objective_range_m": solution.objective,
-            "outputs": dict(solution.outputs),
-            "constraint_residuals": dict(solution.constraint_residuals),
-            "mission_evaluations": len(solution.history),
-            "max_mission_cm_limit": args.max_mission_cm,
-            "finite_difference_step_scaled": args.finite_difference_step,
-        }
+        if args.evaluate_only:
+            evaluation = problem.evaluate(problem.initial_design)
+            reports[layout] = {
+                "optimization_mode": "initial-design mission evaluation only",
+                "mission_converged": evaluation.mission_converged,
+                "feasible": problem.is_feasible(evaluation),
+                "design": dict(evaluation.design),
+                "objective_range_m": float(evaluation.outputs["range"]),
+                "outputs": dict(evaluation.outputs),
+                "constraint_residuals": dict(problem.constraint_residuals(evaluation)),
+                "mission_evaluations": 1,
+                "max_mission_cm_limit": args.max_mission_cm,
+            }
+        else:
+            solution = problem.optimize(
+                max_iterations=args.max_iterations,
+                tolerance=args.tolerance,
+                finite_difference_step=args.finite_difference_step,
+                display=True,
+            )
+            reports[layout] = {
+                "optimization_mode": "SLSQP joint optimization",
+                "success": solution.success,
+                "message": solution.message,
+                "iterations": solution.iterations,
+                "design": dict(solution.design),
+                "objective_range_m": solution.objective,
+                "outputs": dict(solution.outputs),
+                "constraint_residuals": dict(solution.constraint_residuals),
+                "mission_evaluations": len(solution.history),
+                "max_mission_cm_limit": args.max_mission_cm,
+                "finite_difference_step_scaled": args.finite_difference_step,
+            }
 
     print(json.dumps(reports, indent=2, sort_keys=True, allow_nan=False))
-    if any(not report["success"] for report in reports.values()):
+    if args.evaluate_only:
+        if any(report["mission_converged"] is not True for report in reports.values()):
+            raise SystemExit("One or more initial-design native RCAIDE missions did not converge.")
+    elif any(not report["success"] for report in reports.values()):
         raise SystemExit("One or more layout joint optimizations did not converge feasibly.")
 
 
