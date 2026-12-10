@@ -338,3 +338,29 @@ def test_inventory_walker_skips_class_objects_in_foreign_metadata():
     assert [element.tag for element in result.elements] == ["wings.main_wing"]
     assert result.operating_empty_mass_kg == pytest.approx(75.0)
 
+def test_inventory_discovery_preserves_concrete_propellant_subclasses():
+    class Propellant(FakeComponent):
+        pass
+
+    class Jet_A(Propellant):
+        pass
+
+    wing = FakeComponent("main_wing", 75.0)
+    fuel = Jet_A("Jet_A", 120.0)
+    vehicle = FakeVehicle({"main_wing": wing}, {})
+    vehicle.networks = {
+        "fuel": {
+            "sources": {
+                "integral_tank": SimpleNamespace(fuel=fuel),
+            },
+        },
+    }
+
+    result = extract_rcaide_mass_inventory(vehicle)
+
+    assert result.preserve_component_paths == (
+        "networks.fuel.sources.integral_tank.fuel",
+    )
+    assert [element.tag for element in result.elements] == ["wings.main_wing"]
+    assert result.operating_empty_mass_kg == pytest.approx(75.0)
+
