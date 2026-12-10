@@ -57,7 +57,7 @@ def _reference_vehicle_factories():
             vehicle.mass_properties.fuel = 0.85 * max_fuel
         return vehicle
 
-    def vehicle_bwb():
+    def vehicle_bwb(commands=None):
         vehicle = vehicle_bwb_module.vehicle_setup()
         vehicle.mass_properties.payload = COMMON_PAYLOAD_KG
         max_fuel = float(getattr(vehicle.mass_properties, "max_fuel", 0.0) or 0.0)
@@ -66,11 +66,12 @@ def _reference_vehicle_factories():
         configure_symmetric_elevons(
             vehicle,
             wing_tag="main_wing",
-            surface_tags=("flap", "aileron"),
+            surface_tags=("aileron",),
         )
         set_control_surface_deflections(
             vehicle,
-            {"elevator": 0.0, "flap": 0.0, "aileron": 0.0},
+            {"elevator": 0.0, "flap": 0.0, "aileron": 0.0}
+            if commands is None else commands,
             wing_tag="main_wing",
         )
         return vehicle
@@ -90,6 +91,7 @@ def _make_evaluator(
     case_name: str,
     update_max_fuel_capacity: bool,
     control_surface_tags: tuple[str, ...] = ("elevator",),
+    expected_control_commands=None,
 ):
     def vehicle_builder(design):
         del design
@@ -126,6 +128,8 @@ def _make_evaluator(
             vehicle,
             design,
             control_surface_tags=control_surface_tags,
+            control_condition_names={"aileron": "elevon"} if layout == "bwb" else None,
+            expected_control_commands=expected_control_commands,
         )
 
     return RCAIDEMissionEvaluator(
@@ -180,6 +184,30 @@ def main():
             },
             "metrics": dict(evaluation.metrics),
         }
+
+    # Probe every channel at a different nonzero command. Zero histories
+    # cannot reveal a wrong condition alias or overwritten Elevon channel.
+    commands = dict(zip(("elevator", "flap", "aileron"), np.deg2rad([2.0, 1.0, -3.0])))
+    probe = _make_evaluator(
+        lambda: factories[2](commands),
+        layout="bwb",
+        case_name="BWB_nonzero_pitch_controls",
+        update_max_fuel_capacity=True,
+        control_surface_tags=tuple(commands),
+        expected_control_commands=commands,
+    ).evaluate(mission_design)
+    if probe.converged is not True:
+        raise RuntimeError("BWB nonzero control mission did not converge.")
+    cm_change = (probe.metrics["pitch_moment_coefficient"]
+                 - reports["BWB"]["metrics"]["pitch_moment_coefficient"])
+    if abs(cm_change) < 1.0e-5:
+        raise AssertionError("BWB nonzero pitch controls produced no detectable CM response.")
+    reports["BWB_nonzero_pitch_controls"] = {
+        "mission_converged": probe.converged,
+        "commands_rad": {tag: float(value) for tag, value in commands.items()},
+        "cruise_cm_change": cm_change,
+        "metrics": dict(probe.metrics),
+    }
 
     print(json.dumps(reports, indent=2, sort_keys=True, allow_nan=False))
     return reports

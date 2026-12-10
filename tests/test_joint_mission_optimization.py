@@ -479,3 +479,56 @@ def test_payload_loading_station_shift_rejects_nonfinite_shift():
             np.nan,
             layout_rebuilder=lambda parent: None,
         )
+
+
+def test_native_condition_alias_and_nonzero_command_validation():
+    result = SimpleNamespace(segments={
+        tag: _fake_cruise_result().segments["cruise"]
+        for tag in ("climb", "cruise", "descent")
+    })
+    commands = {"elevator": 0.05, "flap": 0.02, "aileron": -0.03}
+    for segment in result.segments.values():
+        controls = segment.conditions.control_surfaces
+        controls.flap = SimpleNamespace(deflection=np.full((3, 1), 0.02))
+        controls.elevon = SimpleNamespace(deflection=np.full((3, 1), -0.03))
+        controls.aileron = SimpleNamespace(deflection=np.zeros((3, 1)))
+    result.segments["climb"].conditions.static_stability.coefficients.M = np.array(
+        [[-0.1], [0.0], [0.1]]
+    )
+    vehicle = SimpleNamespace(mass_properties=SimpleNamespace())
+    kwargs = dict(control_surface_tags=tuple(commands),
+                  control_condition_names={"aileron": "elevon"},
+                  expected_control_commands=commands)
+    metrics = extract_sequential_mission_metrics(result, vehicle, **kwargs)
+    assert metrics["aileron_deflection_rad"] == pytest.approx(-0.03)
+    assert metrics["climb_pitch_moment_coefficient_abs_max"] == pytest.approx(0.1)
+    assert metrics["pitch_moment_coefficient_mission_abs_max"] == pytest.approx(0.1)
+    with pytest.raises(ValueError, match="command mismatch"):
+        extract_sequential_mission_metrics(
+            result, vehicle, **{**kwargs, "control_condition_names": {}}
+        )
+    with pytest.raises(ValueError, match="distinct native"):
+        extract_sequential_mission_metrics(
+            result, vehicle, **{**kwargs, "control_condition_names": {
+                "flap": "elevon", "aileron": "elevon"
+            }}
+        )
+
+
+def test_mission_pointwise_moment_bound_rejects_cancelled_mean():
+    class Evaluator:
+        def evaluate(self, vector):
+            return MissionEvaluation(
+                design=vector, metrics={"range": 100.0,
+                    "pitch_moment_coefficient": 0.0,
+                    "pitch_moment_coefficient_mission_abs_max": 0.1},
+                converged=True, mission_result=None)
+    problem = JointDesignProblem(
+        Evaluator(), [DesignVariable("x", "geometry", 0.0, -1.0, 1.0, 1.0)],
+        objective="range",
+        constraints=[
+            OutputConstraint("pitch_moment_coefficient", "=", 0.0),
+            OutputConstraint("pitch_moment_coefficient_mission_abs_max", "<", 0.01, 0.01),
+        ],
+    )
+    assert not problem.is_feasible(problem.evaluate([0.0]))

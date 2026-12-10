@@ -113,21 +113,38 @@ horizontal-tail elevator as their longitudinal control variable. The BWB
 Mission case now promotes three pitch-capable main-wing surfaces to separate
 design variables: the inboard elevator, flap and outboard aileron.
 
-For the BWB candidate only, the flap and aileron are copied into RCAIDE Elevon
-components with synchronized duplicate-side deflection. This avoids applying
-the ordinary differential aileron sign convention to a symmetric pitch
-command. The optimizer then sets each physical surface command independently
+For the BWB candidate only, the outboard aileron is copied into a RCAIDE
+Elevon with synchronized duplicate-side deflection. The flap is already
+symmetric and retains its native Flap type. The pinned RCAIDE surrogate
+training and result conditions are keyed by component type, not physical tag;
+converting both to Elevon would overwrite one derivative/condition channel.
+The physical aileron tag is explicitly mapped to the native elevon condition
+channel, and each fixed command is checked against every returned control
+point. The optimizer then sets each physical surface command independently
 in radians. The sequential metric extractor reports each surface's cruise
 deflection and mission-wide absolute maximum, together with a combined
 pitch-control maximum and RMS effort. Each surface and the combined mode are
 screened against a 25-degree travel limit.
 
-The native integration runner also evaluates the BWB with its flap and aileron
-converted to Elevons and explicitly requests elevator/flap/aileron histories
-from every climb, cruise and descent segment. This verifies the real RCAIDE
-component conversion and result-data path, rather than relying only on fake
-mission objects in unit tests. The validation case uses neutral commands so
-the historical baseline mission coefficients remain comparable.
+The native integration runner keeps neutral baseline cases and adds a BWB
+nonzero command probe (elevator +2 deg, flap +1 deg, symmetric outboard
+aileron -3 deg). It verifies each actual condition history, force convergence,
+and a detectable aggregate CM change. This is not a per-actuator derivative
+parity test.
+
+## Mission-wide aerodynamic pitch moment screening
+
+The range optimizer retains its signed cruise mean CM equality and adds
+max(abs(CM)) <= 0.01 across all sampled climb/cruise/descent points, adjustable
+using --max-mission-cm. Segment maxima are reported independently. This
+prevents cancellation of positive and negative moments from being reported as
+trim feasibility. The 0.01 limit is a provisional numerical screening target,
+not a certification requirement or a total thrust-plus-aerodynamic moment
+balance. Fixed commands may be insufficient; an infeasible result must be
+reported honestly. Segment-dependent control schedules and full moment
+equilibrium remain future work. The CLI uses a provisional 0.001 absolute
+finite-difference step in scaled coordinates to reduce solver-noise effects;
+a step-size convergence study is still needed.
 
 This is a nonlinear mission-level control parameterization, not a claim that
 the local VLM control-allocation weights are universally optimal at every

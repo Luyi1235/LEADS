@@ -521,6 +521,8 @@ def extract_sequential_mission_metrics(
     *,
     segment_tags: tuple[str, ...] = ("climb", "cruise", "descent"),
     control_surface_tags: tuple[str, ...] = ("elevator",),
+    control_condition_names: Mapping[str, str] | None = None,
+    expected_control_commands: Mapping[str, float] | None = None,
 ) -> dict[str, float]:
     """Aggregate mission-wide fuel, mass, CG, stability and selected controls."""
     del design
@@ -533,6 +535,21 @@ def extract_sequential_mission_metrics(
         or len(set(control_surface_tags)) != len(control_surface_tags)
     ):
         raise ValueError("control_surface_tags must be a non-empty tuple of unique tags.")
+    # Native RCAIDE conditions are indexed by component TYPE, not physical
+    # tag. For example, an aileron converted to Elevon writes to "elevon".
+    aliases = dict(control_condition_names or {})
+    if set(aliases) - set(control_surface_tags):
+        raise ValueError("Control condition aliases must refer to selected physical tags.")
+    channels = {tag: aliases.get(tag, tag) for tag in control_surface_tags}
+    if any(not isinstance(name, str) or not name.strip() for name in channels.values()):
+        raise ValueError("Control condition names must be non-empty strings.")
+    if len(set(channels.values())) != len(channels):
+        raise ValueError("Physical control surfaces must use distinct native condition channels.")
+    expected = dict(expected_control_commands or {})
+    if set(expected) - set(control_surface_tags):
+        raise ValueError("Expected control commands must refer to selected physical tags.")
+    if any(not np.isfinite(float(value)) for value in expected.values()):
+        raise ValueError("Expected control commands must be finite.")
     segments = [mission_result.segments[tag] for tag in segment_tags]
     if "cruise" not in segment_tags:
         raise ValueError("segment_tags must include the cruise segment.")
@@ -583,19 +600,27 @@ def extract_sequential_mission_metrics(
         histories = []
         for segment_tag, segment in zip(segment_tags, segments):
             surface = getattr(
-                segment.conditions.control_surfaces, surface_tag, None
+                segment.conditions.control_surfaces, channels[surface_tag], None
             )
             if surface is None or not hasattr(surface, "deflection"):
                 raise ValueError(
                     f"{segment_tag} mission output is missing control surface "
                     f"{surface_tag!r}."
                 )
-            histories.append(
-                _finite_array(
-                    surface.deflection,
-                    f"{segment_tag} {surface_tag} deflection",
-                ).reshape(-1)
-            )
+            history = _finite_array(
+                surface.deflection,
+                f"{segment_tag} {surface_tag} deflection",
+            ).reshape(-1)
+            if history.size != cm_all[segment_tags.index(segment_tag)].size:
+                raise ValueError(f"{segment_tag} {surface_tag} control history size mismatch.")
+            if surface_tag in expected and not np.allclose(
+                history, float(expected[surface_tag]), rtol=0.0, atol=1.0e-8
+            ):
+                raise ValueError(
+                    f"{segment_tag} {surface_tag} command mismatch on native "
+                    f"channel {channels[surface_tag]!r}."
+                )
+            histories.append(history)
         control_surface_histories[surface_tag] = histories
     force_x_histories = [
         _finite_array(
@@ -642,6 +667,10 @@ def extract_sequential_mission_metrics(
         "mission_force_residual_max": float(np.max(force_all)),
         "range": float(range_history[-1]),
     }
+    for tag, history in zip(segment_tags, cm_all):
+        outputs[f"{tag}_pitch_moment_coefficient_abs_max"] = float(
+            np.max(np.abs(history))
+        )
     all_control_deflections = []
     for surface_tag, histories in control_surface_histories.items():
         all_values = np.concatenate(histories)

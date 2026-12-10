@@ -19,8 +19,13 @@ permissions:
   contents: read
 
 jobs:
-  joint-737-range-optimization:
-    name: Joint 737 geometry, trim, CG and mission optimization
+  joint-range-optimization:
+    name: Joint ${{ matrix.layout }} geometry, trim, CG and mission optimization
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        layout: ["737", "transition", "bwb"]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -50,21 +55,20 @@ jobs:
           python --version
           python -m pip freeze > validation-environment.txt
 
-      - name: Optimize the 737 joint design
+      - name: Optimize the selected joint design
         shell: bash
         run: |
           set -o pipefail
           mkdir -p validation-results
-          mkdir -p validation-results
           python scripts/optimize_joint_mission_case.py \
-            --layout 737 --max-iterations 12 --tolerance 1.0e-4 \
-            | tee validation-results/joint-optimization-737.log
+            --layout "${{ matrix.layout }}" --max-iterations 12 --tolerance 1.0e-4 \
+            | tee "validation-results/joint-optimization-${{ matrix.layout }}.log"
 
       - name: Upload joint optimization report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: joint-rcaide-mission-optimization
+          name: joint-rcaide-mission-optimization-${{ matrix.layout }}
           path: |
             validation-results/
             validation-environment.txt

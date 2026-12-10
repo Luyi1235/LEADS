@@ -100,7 +100,10 @@ def _design_variables(layout_name: str):
         )
     return variables
 
-def _make_problem(layout_name: str, vehicle_factory, weight_model: str):
+def _make_problem(layout_name: str, vehicle_factory, weight_model: str, *,
+                  max_mission_cm: float = 0.01):
+    if not np.isfinite(max_mission_cm) or max_mission_cm <= 0.0:
+        raise ValueError("max_mission_cm must be finite and positive.")
     variables = _design_variables(layout_name)
     names = [item.name for item in variables]
     index = {name: i for i, name in enumerate(names)}
@@ -155,12 +158,12 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str):
             "elevator": design["elevator_deflection_rad"],
         }
         if layout_name == "bwb":
-            # The BWB uses its inboard elevator plus symmetric flap/aileron
-            # elevons as independent pitch-control design variables.
+            # Flap is already symmetric. Convert ONLY the outboard aileron:
+            # two Elevons would overwrite the same native VLM channel.
             configure_symmetric_elevons(
                 vehicle,
                 wing_tag="main_wing",
-                surface_tags=("flap", "aileron"),
+                surface_tags=("aileron",),
             )
             control_commands.update({
                 "flap": design["flap_deflection_rad"],
@@ -203,6 +206,10 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str):
             vehicle,
             vector,
             control_surface_tags=control_surface_tags,
+            control_condition_names={"aileron": "elevon"} if layout_name == "bwb" else None,
+            expected_control_commands={
+                tag: unpack(vector)[f"{tag}_deflection_rad"] for tag in control_surface_tags
+            },
         )
 
     def failure_metrics(mission_result, vehicle, vector):
@@ -262,6 +269,10 @@ def _make_problem(layout_name: str, vehicle_factory, weight_model: str):
 
     constraints = [
         OutputConstraint("pitch_moment_coefficient", "=", 0.0, 0.05),
+        # Signed cruise means can cancel. Reject excessive moments at ANY
+        # sampled point across climb, cruise and descent.
+        OutputConstraint("pitch_moment_coefficient_mission_abs_max", "<",
+                         max_mission_cm, max_mission_cm),
         OutputConstraint("static_margin_min", ">", 0.05, 0.05),
         OutputConstraint("cg_x_drift_abs", "<", 0.50, 0.50),
         OutputConstraint("pitch_control_deflection_max", "<", np.deg2rad(25.0), np.deg2rad(25.0)),
@@ -298,6 +309,10 @@ def main():
     )
     parser.add_argument("--max-iterations", type=int, default=8)
     parser.add_argument("--tolerance", type=float, default=1.0e-4)
+    parser.add_argument("--max-mission-cm", type=float, default=0.01,
+                        help="Screening bound on absolute aerodynamic CM at every mission point.")
+    parser.add_argument("--finite-difference-step", type=float, default=1.0e-3,
+                        help="Absolute finite-difference step in scaled design coordinates.")
     args = parser.parse_args()
 
     factories = _factories()
@@ -305,10 +320,12 @@ def main():
     reports = {}
     for layout in selected:
         factory, weight_model = factories[layout]
-        problem = _make_problem(layout, factory, weight_model)
+        problem = _make_problem(layout, factory, weight_model,
+                                max_mission_cm=args.max_mission_cm)
         solution = problem.optimize(
             max_iterations=args.max_iterations,
             tolerance=args.tolerance,
+            finite_difference_step=args.finite_difference_step,
             display=True,
         )
         reports[layout] = {
@@ -320,6 +337,8 @@ def main():
             "outputs": dict(solution.outputs),
             "constraint_residuals": dict(solution.constraint_residuals),
             "mission_evaluations": len(solution.history),
+            "max_mission_cm_limit": args.max_mission_cm,
+            "finite_difference_step_scaled": args.finite_difference_step,
         }
 
     print(json.dumps(reports, indent=2, sort_keys=True, allow_nan=False))
