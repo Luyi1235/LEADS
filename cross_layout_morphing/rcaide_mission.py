@@ -87,6 +87,7 @@ def build_vehicle_analyses(
     chordwise_panels: int = 4,
     compute_center_of_gravity: bool = True,
     update_max_fuel_capacity: bool = True,
+    compute_moments_of_inertia: bool = False,
 ) -> Any:
     """Create native RCAIDE geometry, weights, VLM, stability, energy and atmosphere analyses."""
     if not isinstance(layout, str) or not layout.strip():
@@ -101,6 +102,8 @@ def build_vehicle_analyses(
         raise TypeError("compute_center_of_gravity must be boolean.")
     if not isinstance(update_max_fuel_capacity, bool):
         raise TypeError("update_max_fuel_capacity must be boolean.")
+    if not isinstance(compute_moments_of_inertia, bool):
+        raise TypeError("compute_moments_of_inertia must be boolean.")
 
     try:
         import RCAIDE
@@ -126,7 +129,9 @@ def build_vehicle_analyses(
     weights.settings.FLOPS.fidelity = "Simple"
     weights.settings.update_max_fuel_mass = update_max_fuel_capacity
     weights.settings.run_center_of_gravity_analysis = compute_center_of_gravity
-    weights.settings.run_moments_of_inertia_analysis = False
+    # Mission moment_y residuals are normalized by Iyy. Keep this optional
+    # for force-only runs, but enable it for any true pitch-moment trim.
+    weights.settings.run_moments_of_inertia_analysis = compute_moments_of_inertia
     analysis.append(weights)
 
     aerodynamics = RCAIDE.Framework.Analyses.Aerodynamics.Vortex_Lattice_Method()

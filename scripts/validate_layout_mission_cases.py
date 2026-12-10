@@ -108,6 +108,7 @@ def _make_evaluator(
             chordwise_panels=4,
             compute_center_of_gravity=True,
             update_max_fuel_capacity=update_max_fuel_capacity,
+            compute_moments_of_inertia=pitch_moment_trim,
         )
 
     def mission_builder(vehicle, analyses, design):
