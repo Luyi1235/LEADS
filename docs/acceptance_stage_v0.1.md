@@ -238,7 +238,9 @@ The second command is a hard acceptance gate. It must export the 737,
 
 - inventory OEW mass differs from RCAIDE native OEW beyond
   `max(1e-6 kg, 1e-9 × native OEW)`;
-- inventory OEW CG differs from RCAIDE native OEW CG by more than 1e-6 m;\n- inventory OEW inertia-tensor Frobenius error exceeds\n  `max(1e-6 kg m^2, 1e-9 × ||native OEW inertia||_F)`.
+- inventory OEW CG differs from RCAIDE native OEW CG by more than 1e-6 m;
+- inventory OEW inertia-tensor Frobenius error exceeds
+  `max(1e-6 kg m^2, 1e-9 × ||native OEW inertia||_F)`.
 
 Check that native payload and propellant subclasses are preserved and excluded
 from OEW. Retain per-component path, category, mass, CG and inertia data.
