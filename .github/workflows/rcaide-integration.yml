@@ -27,6 +27,7 @@ on:
       - "scripts/prepare_737_bwb_morph_pair.py"
       - "scripts/export_acceptance_gui_cases.py"
       - "scripts/export_acceptance_morph_visuals.py"
+      - "scripts/build_acceptance_report.py"
       - "docs/acceptance_stage_v0.1.md"
       - "upstream/RCAIDE_LEADS"
       - "pyproject.toml"
@@ -73,6 +74,33 @@ jobs:
 
       - name: Prepare validation output directory
         run: mkdir -p validation-results
+
+      - name: Record acceptance environment
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import platform
+          import subprocess
+          from pathlib import Path
+          data = {
+              "leads_commit": subprocess.check_output(
+                  ["git", "rev-parse", "HEAD"], text=True
+              ).strip(),
+              "rcaide_commit": subprocess.check_output(
+                  ["git", "-C", "upstream/RCAIDE_LEADS", "rev-parse", "HEAD"], text=True
+              ).strip(),
+              "rcaide_gui_commit": subprocess.check_output(
+                  ["git", "-C", "RCAIDE_GUI", "rev-parse", "HEAD"], text=True
+              ).strip(),
+              "python_version": platform.python_version(),
+              "platform": platform.platform(),
+          }
+          Path("validation-results/environment.json").write_text(
+              json.dumps(data, indent=2) + "\\n", encoding="utf-8"
+          )
+          print(json.dumps(data, indent=2))
+          PY
 
       - name: Export whole-vehicle topology morph visuals
         shell: bash
@@ -189,7 +217,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          python scripts/validate_layout_mission_cases.py --pitch-moment-trim \
+          python scripts/validate_layout_mission_cases.py --pitch-moment-trim --export-mass-inventories \
             | tee validation-results/layout-mission-pitch-trim.json
 
       - name: Validate deflected 737 horizontal-tail elevator geometry
@@ -282,6 +310,13 @@ jobs:
           python scripts/validate_native_vlm_jax_gradient.py \
             --body-cutoff-tag fuselage_section_3 --project-c1 \
             | tee validation-results/native-vlm-jax-gradient-c1-projected.json
+
+      - name: Build supervisor-facing acceptance report and metric plots
+        shell: bash
+        run: |
+          set -o pipefail
+          python scripts/build_acceptance_report.py --strict \
+            | tee validation-results/acceptance-report-build.json
 
       - name: Upload native validation reports
         if: always()
