@@ -99,7 +99,7 @@ class MorphedControlSurfaceMode:
             )
         return float(value.reshape(-1)[0])
 
-    def command_from_conditions(self, conditions: Any, morph_fraction: float) -> float:
+    def commands_from_conditions(self, conditions: Any, morph_fraction: float) -> np.ndarray:
         """Read the segment's assigned control unknown from its operating conditions."""
         alpha = float(morph_fraction)
         target = alpha >= 1.0 - 1.0e-12
@@ -116,6 +116,10 @@ class MorphedControlSurfaceMode:
             raise ValueError(
                 f"Mission condition command for mode {self.name!r} must be finite and non-empty."
             )
+        return values.copy()
+
+    def command_from_conditions(self, conditions: Any, morph_fraction: float) -> float:
+        values = self.commands_from_conditions(conditions, morph_fraction)
         if not np.allclose(values, values[0], rtol=0.0, atol=1.0e-8):
             raise NotImplementedError(
                 f"Mission control mode {self.name!r} currently requires one segment-constant command."
@@ -355,10 +359,39 @@ def _distribution_for_vehicle(
             for name, mode in control_surface_modes.items()
         }
     )
+    n_cases = int(base_distribution["n_cases"])
+    vectors = {name: np.asarray(value, dtype=float).reshape(-1)
+               for name, value in commands.items()}
+    if any(v.size not in (1, n_cases) or not np.all(np.isfinite(v))
+           for v in vectors.values()):
+        raise ValueError("Control commands must be finite scalars or one value per case.")
+    if any(v.size > 1 and np.any(v != v[0]) for v in vectors.values()):
+        cases = [
+            _distribution_for_vehicle(
+                transition, morph_fraction, {**base_distribution, "n_cases": 1},
+                vehicle, control_surface_modes,
+                {name: float(v[0 if v.size == 1 else i]) for name, v in vectors.items()},
+            )
+            for i in range(n_cases)
+        ]
+        combined = VLMDistribution(cases[0])
+        for key, value in cases[0].items():
+            if isinstance(value, np.ndarray) and value.ndim >= 2 and value.shape[0] == 1:
+                combined[key] = np.concatenate([case[key] for case in cases], axis=0)
+        combined["n_cases"] = n_cases
+        combined["case_dependent_geometry"] = True
+        combined["control_surface_commands"] = {
+            name: float(v[np.argmax(np.abs(v))]) for name, v in vectors.items()
+        }
+        combined["control_surface_command_histories"] = {
+            name: np.broadcast_to(v, (n_cases,)).copy() for name, v in vectors.items()
+        }
+        return combined
+    commands = {name: float(v[0]) for name, v in vectors.items()}
     return build_morphed_vlm_distribution(
         transition,
         morph_fraction,
-        n_cases=int(base_distribution["n_cases"]),
+        n_cases=n_cases,
         patch_order=tuple(base_distribution.get(
             "canonical_patch_order", base_distribution["patch_ids"]
         )),
@@ -418,7 +451,7 @@ def make_morphed_vlm_compute(
         )
         commands = (
             {
-                name: mode.command_from_conditions(conditions, float(morph_fraction))
+                name: mode.commands_from_conditions(conditions, float(morph_fraction))
                 for name, mode in modes.items()
             }
             if primary else None

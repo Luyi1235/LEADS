@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from functools import wraps
+import inspect
+import textwrap
 from types import FunctionType
 from typing import Any
 
@@ -230,6 +232,8 @@ def make_activation_aware_vlm_solver(native_vlm_solver: Callable[..., Any]):
     if not callable(native_vlm_solver) or not isinstance(native_vlm_solver, FunctionType):
         raise TypeError("native_vlm_solver must be a Python function, such as RCAIDE VLM.")
 
+    case_dependent_code = None
+
     @wraps(native_vlm_solver)
     def activation_aware_vlm(conditions, settings, geometry, VD=None):
         if VD is None:
@@ -294,8 +298,27 @@ def make_activation_aware_vlm_solver(native_vlm_solver: Callable[..., Any]):
 
         namespace_globals["compute_wing_induced_velocity"] = weighted_induced_velocity
         namespace_globals["compute_RHS_matrix"] = weighted_rhs_builder
+        nonlocal case_dependent_code
+        solver_code = native_vlm_solver.__code__
+        if VD.get("case_dependent_geometry", False):
+            # Pinned RCAIDE shares the influence matrix for identical Mach.
+            # Different control-point geometry invalidates that optimization.
+            # Compile only a private copy; fail closed if upstream changes.
+            if case_dependent_code is None:
+                source = textwrap.dedent(inspect.getsource(native_vlm_solver))
+                anchor = "if one_mach:"
+                if source.count(anchor) != 2:
+                    raise RuntimeError("Pinned RCAIDE VLM matrix-sharing contract changed.")
+                source = source.replace(
+                    "    if one_mach:", "    one_mach = False\n    if one_mach:", 1
+                )
+                local = {}
+                exec(compile(source, inspect.getfile(native_vlm_solver), "exec"),
+                     dict(native_vlm_solver.__globals__), local)
+                case_dependent_code = local[native_vlm_solver.__name__].__code__
+            solver_code = case_dependent_code
         isolated_solver = FunctionType(
-            native_vlm_solver.__code__, namespace_globals,
+            solver_code, namespace_globals,
             name=native_vlm_solver.__name__,
             argdefs=native_vlm_solver.__defaults__,
             closure=native_vlm_solver.__closure__,

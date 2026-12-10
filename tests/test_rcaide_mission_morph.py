@@ -484,7 +484,7 @@ def test_native_compute_uses_mission_unknown_then_vehicle_control_probe(monkeypa
     command_history = []
     native_compute = FunctionType(
         _native_state_compute_with_control_probe.__code__,
-        {"VLM": _native_vlm_stub, "SimpleNamespace": SimpleNamespace},
+        {"VLM": _native_vlm_stub, "SimpleNamespace": SimpleNamespace, "np": np},
     )
     compute = make_morphed_vlm_compute(
         native_compute,
@@ -508,3 +508,28 @@ def test_native_compute_uses_mission_unknown_then_vehicle_control_probe(monkeypa
     assert baseline[3].control_surface_commands["elevator"] == pytest.approx(0.08)
     assert probe[3].control_surface_commands["elevator"] == pytest.approx(0.03)
     assert [item["__primary_conditions__"] for item in command_history] == [1.0, 0.0]
+
+
+def test_nodewise_commands_create_distinct_lattice_rows():
+    pair = _pair()
+    mode = MorphedControlSurfaceMode(
+        "elevator", _fake_control_basis(pair.source),
+        "horizontal_stabilizer", "elevator", "main_wing", "elevator",
+    )
+    base = _distribution(pair)
+    vehicle = _vehicle_with_elevators(source_deflection=0.0)
+    values = np.array([0.0, 1.0e-8, 0.04])
+    moved = mission_morph._distribution_for_vehicle(
+        pair, 0.5, base, vehicle, {"elevator": mode}, {"elevator": values}
+    )
+    assert moved.case_dependent_geometry
+    np.testing.assert_array_equal(moved.control_surface_command_histories["elevator"], values)
+    for i, value in enumerate(values):
+        expected = mission_morph._distribution_for_vehicle(
+            pair, 0.5, {**base, "n_cases": 1}, vehicle,
+            {"elevator": mode}, {"elevator": float(value)}
+        )
+        np.testing.assert_array_equal(moved.X[i], expected.X[0])
+    assert np.max(np.abs(moved.X[1] - moved.X[0])) > 0
+    assert np.max(np.abs(moved.X[2] - moved.X[0])) > 0.01
+    np.testing.assert_array_equal(moved.panel_activation, base.panel_activation)
