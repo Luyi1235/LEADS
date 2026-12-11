@@ -41,8 +41,13 @@ $env:QT_QPA_PLATFORM='offscreen'
 $env:OPENBLAS_NUM_THREADS='1'
 $env:MPLCONFIGDIR = Join-Path $env:RUNNER_TEMP 'leads-mpl'
 & (Join-Path $runtime 'python.exe') -B -c "import sys, main, RCAIDE, cross_layout_morphing; from PyQt6.QtWidgets import QApplication; app = QApplication([]); assert sys.flags.isolated and sys.version_info[:3] == (3, 11, 9)"
+$missionSmoke = Join-Path $env:RUNNER_TEMP 'leads-build-0324'
+& (Join-Path $runtime 'python.exe') -B -X utf8 (Join-Path $root 'RCAIDE_GUI/scripts/evaluate_hwb_mission.py') --fraction 0.324 --timeout 180 --build-only --output $missionSmoke
+$missionSummary = Get-Content (Join-Path $missionSmoke 'mission.json') -Raw | ConvertFrom-Json
+if ($missionSummary.status -ne 'BUILT') { throw 'RCAIDE Mission inputs were not built' }
 $zip = 'LEADS-Windows-x64-2026-12-11.zip'
 python -m zipfile -c $zip $bundleName
 $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
 "$hash  $zip" | Set-Content -Encoding ascii "$zip.sha256"
+
 
