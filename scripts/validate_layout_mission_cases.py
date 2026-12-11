@@ -181,7 +181,7 @@ def main() -> int:
     parser.add_argument(
         "--mass-inventory-only",
         action="store_true",
-        help="Run the three layout missions and export mass inventories, skipping control-allocation probes.",
+        help="Run only the three layout missions, skipping control-allocation probes. Combine with --export-mass-inventories to export component inventories.",
     )
     parser.add_argument(
         "--report-output",

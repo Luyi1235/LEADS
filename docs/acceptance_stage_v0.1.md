@@ -240,10 +240,10 @@ propulsion morph.
 Run the baseline and moment-closed cases separately:
 
 ```bash
-python scripts/validate_layout_mission_cases.py \
+python scripts/validate_layout_mission_cases.py --mass-inventory-only \
   --report-output validation-results/layout-mission-cases.json
 python scripts/validate_layout_mission_cases.py \
-  --pitch-moment-trim --export-mass-inventories \
+  --pitch-moment-trim --export-mass-inventories --mass-inventory-only \
   --report-output validation-results/layout-mission-pitch-trim.json
 ```
 
@@ -443,10 +443,10 @@ python scripts/validate_morphed_geometry_mission.py \
   --output validation-results/morphed-geometry-native-mission.json
 
 # Goal 6: baseline, pitch trim, stability and OEW inventory comparisons.
-python scripts/validate_layout_mission_cases.py \
+python scripts/validate_layout_mission_cases.py --mass-inventory-only \
   --report-output validation-results/layout-mission-cases.json
 python scripts/validate_layout_mission_cases.py \
-  --pitch-moment-trim --export-mass-inventories \
+  --pitch-moment-trim --export-mass-inventories --mass-inventory-only \
   --report-output validation-results/layout-mission-pitch-trim.json
 
 # Assemble the supervisor-facing report and figures.
