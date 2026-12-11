@@ -6,15 +6,15 @@ This utility exports an offline browser viewer with a draggable continuous layou
 
 From the LEADS repository root:
 
-\`\`\`bash
+~~~bash
 python -m pip install -e ".[visualization]"
 python scripts/export_interactive_morph_viewer.py
-\`\`\`
+~~~
 
 Default outputs:
 
-- \`validation-results/interactive-morph/interactive_morph_viewer.html\`
-- \`validation-results/interactive-morph/morph_geometry_continuity_scan.json\`
+- validation-results/interactive-morph/interactive_morph_viewer.html
+- validation-results/interactive-morph/morph_geometry_continuity_scan.json
 
 Open the HTML file in a modern browser. Dragging the slider from 0% to 100% evaluates the LEADS fixed-grid endpoint interpolation at the selected alpha and updates the VLM camber-sheet patches and their lifecycle opacity. The slider is not limited to the 0/25/50/75/100% demonstration samples.
 
