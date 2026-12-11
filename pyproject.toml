@@ -22,6 +22,7 @@ jax = [
 ]
 visualization = [
     "matplotlib>=3.7",
+    "plotly>=5.18",
 ]
 
 [tool.setuptools.packages.find]
