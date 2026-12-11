@@ -248,7 +248,7 @@ input[type=range] { width:100%; accent-color:#2563eb; cursor:ew-resize; }
     <div id="patchStatus"></div>
   </div>
   <div class="card meta-card">
-    <div class="meta-title">101-point geometry scan</div>
+    <div class="meta-title" id="scanTitle">Geometry continuity scan</div>
     <div id="scanStatus"></div>
   </div>
 </section>
@@ -345,9 +345,10 @@ function updateGeometry(value) {
 
 const scan = DATA.scan.summary;
 const scanPass = scan.basic_geometry_scan_pass;
+document.getElementById("scanTitle").textContent = DATA.scan.sample_count + "-point geometry scan";
 scanStatus.textContent = scanPass
   ? "PASS · " + DATA.scan.sample_count + " samples; all coordinates finite and no active-patch collapsed edges or degenerate panels detected."
-  : "REVIEW · " + scan.invalid_basic_geometry_sample_count + " samples contain basic geometry issues. See morph_geometry_continuity_scan.json.";
+  : "REVIEW · finite coordinates: " + (scan.all_coordinates_finite ? "yes" : "no") + "; invalid samples: " + scan.invalid_basic_geometry_sample_count + ". See morph_geometry_continuity_scan.json.";
 
 Plotly.newPlot(plot, traces, layout, {
   responsive:true,
