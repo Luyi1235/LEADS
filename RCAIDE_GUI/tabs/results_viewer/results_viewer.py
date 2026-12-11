@@ -29,9 +29,11 @@ from PyQt6.QtWidgets import (
 
 from tabs import TabWidget
 
-CONTINUOUS_LAYOUT_RESULTS = (
-    Path(__file__).resolve().parents[3] / "LEADS" / "validation-results" / "hybrid-wing-body"
+_GUI_PARENT = Path(__file__).resolve().parents[3]
+_LEADS_ROOT = (
+    _GUI_PARENT if (_GUI_PARENT / "cross_layout_morphing").is_dir() else _GUI_PARENT / "LEADS"
 )
+CONTINUOUS_LAYOUT_RESULTS = _LEADS_ROOT / "validation-results" / "hybrid-wing-body"
 _FINAL_MISSION_STATUSES = {"PASS", "FAIL", "ERROR", "TIMEOUT"}
 _NATIVE_X_AXES = ["Time (s)", "Range (m)", "Altitude (m)", "Mach", "Index"]
 _ARCHIVE_X_AXES = ["Range (m)", "Index"]
