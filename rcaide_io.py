@@ -927,6 +927,26 @@ def _network_dict_to_ui(net_dict):
 
     distributor_data = []
     source_by_tag = {}
+    for tag, source in (net_dict.get("sources") or {}).items():
+        if isinstance(source, dict):
+            source_class = source.get("__type__", "").rsplit(".", 1)[-1]
+            if source_class in _FUEL_TANK_TYPE_LABEL:
+                source_by_tag[tag] = ("fuel_tank", source)
+    for tag, distributor in (net_dict.get("distributors") or {}).items():
+        if not isinstance(distributor, dict):
+            continue
+        entry = _distributor_dict_to_ui(distributor)
+        for entry_key, components in (
+            ("assigned_sources", {key: source for key, (_, source) in source_by_tag.items()}),
+            ("assigned_propulsors", propulsors),
+        ):
+            for component_tag, component in components.items():
+                if not isinstance(component, dict):
+                    continue
+                assigned = component.get("assigned_distributors") or []
+                if any(tag in group for group in assigned) and component_tag not in entry[entry_key]:
+                    entry[entry_key].append(component_tag)
+        distributor_data.append(entry)
     for container_key in ('fuel_lines', 'busses', 'coolant_lines'):
         container = net_dict.get(container_key, {})
         if not isinstance(container, dict):
@@ -1016,10 +1036,12 @@ def vehicle_dict_to_ui_list_structure(vehicle_dict):
         }
 
     def wing_control_surface_to_ui(cs):
+        class_name = cs.get("__type__", "").rsplit(".", 1)[-1].lower()
         cs_type = {
             "aileron": 0, "slat": 1, "flap": 2,
-            "elevator": 3, "rudder": 4, "spoiler": 5,
-        }.get(cs.get("tag", "").lower(), 0)
+            "elevator": 3, "rudder": 4, "spoiler": 5, "elevon": 6,
+        }
+        cs_type = cs_type.get(class_name, cs_type.get(cs.get("tag", "").lower(), 0))
         return {
             "CS name":            cs.get("tag", ""),
             "CS type":            cs_type,
@@ -1027,6 +1049,7 @@ def vehicle_dict_to_ui_list_structure(vehicle_dict):
             "Span Fraction End":  [cs.get("span_fraction_end", 0), 0],
             "Deflection":         [cs.get("deflection", 0), 0],
             "Chord Fraction":     [cs.get("chord_fraction", 0), 0],
+            "Roll Deflection":    [cs.get("secondary_deflection", 0), 0],
             "Number of Slots":    [1, 0],
         }
 

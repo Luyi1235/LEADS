@@ -12,12 +12,12 @@ from utilities import Units, BTN_STYLE
 
 # Map display name → RCAIDE battery class
 _BATTERY_CLASS_MAP = {
-    "Lithium Ion NMC":   RCAIDE.Library.Components.Powertrain.Sources.Battery_Modules.Lithium_Ion_NMC,
-    "Lithium Ion LFP":   RCAIDE.Library.Components.Powertrain.Sources.Battery_Modules.Lithium_Ion_LFP,
-    "Lithium Sulfur":    RCAIDE.Library.Components.Powertrain.Sources.Battery_Modules.Lithium_Sulfur,
-    "Aluminum Air":      RCAIDE.Library.Components.Powertrain.Sources.Battery_Modules.Aluminum_Air,
-    "Lithium Air":       RCAIDE.Library.Components.Powertrain.Sources.Battery_Modules.Lithium_Air,
-    "Generic":           RCAIDE.Library.Components.Powertrain.Sources.Battery_Modules.Generic_Battery_Module,
+    "Lithium Ion NMC":   RCAIDE.Library.Components.Powertrain.Sources.Batteries.Modules.Lithium_Ion_NMC,
+    "Lithium Ion LFP":   RCAIDE.Library.Components.Powertrain.Sources.Batteries.Modules.Lithium_Ion_LFP,
+    "Lithium Sulfur":    RCAIDE.Library.Components.Powertrain.Sources.Batteries.Modules.Lithium_Sulfur,
+    "Aluminum Air":      RCAIDE.Library.Components.Powertrain.Sources.Batteries.Modules.Aluminum_Air,
+    "Lithium Air":       RCAIDE.Library.Components.Powertrain.Sources.Batteries.Modules.Lithium_Air,
+    "Generic":           RCAIDE.Library.Components.Powertrain.Sources.Batteries.Modules.Generic_Battery_Module,
 }
 
 # Map RCAIDE __type__ suffix → display name (for JSON loading)
@@ -134,7 +134,7 @@ class BatteryModuleWidget(GeometryDataWidget):
     def create_rcaide_structure(self, data, fields_si=None):
         chemistry = data.get("Chemistry", "Lithium Ion NMC")
         cls = _BATTERY_CLASS_MAP.get(chemistry,
-              RCAIDE.Library.Components.Powertrain.Sources.Battery_Modules.Generic_Battery_Module)
+              RCAIDE.Library.Components.Powertrain.Sources.Batteries.Modules.Generic_Battery_Module)
         module = cls()
         module.tag = data["Source Name"]
         if fields_si:

@@ -22,7 +22,8 @@ from RCAIDE.Library.Methods.Geometry.LOPA                       import compute_l
 
 # PyQt imports
 from PyQt6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QTreeWidget, QPushButton, QTreeWidgetItem, QHeaderView, QLabel, QToolBar, QColorDialog, QSpacerItem, QSizePolicy, QFrame, QLineEdit, QScrollArea
-from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QAbstractSpinBox, QDoubleSpinBox, QMessageBox, QSlider
+from PyQt6.QtCore import QSignalBlocker, Qt, QTimer, pyqtSignal
 from tabs import TabWidget
 from pyvistaqt import QtInteractor
 from PyQt6.QtGui import QIcon
@@ -35,6 +36,7 @@ import rcaide_io
 import os
 from copy import deepcopy
 from vtkmodules.vtkInteractionStyle import vtkInteractorStyleTrackballCamera
+from vtkmodules.vtkFiltersCore import vtkPolyDataNormals
 
 # ------------------------------------------------------------------------------
 # make_object
@@ -149,7 +151,7 @@ class ColorBar(QWidget):
         edit_val.setText(f"{val:.2f}")
         self.color_changed(part_name, opacity=val)
 
-    def update_parts(self, new_parts_dict):
+    def update_parts(self, new_parts_dict, opacity_defaults=None):
         # After load the geometry, upload the color buttom and opacity value
         for part_name, actors in new_parts_dict.items():
             enabled = bool(actors)
@@ -159,7 +161,8 @@ class ColorBar(QWidget):
                 controls["opacity_input"].setEnabled(enabled)
                 controls["color_buttom"].setEnabled(enabled)
                 # Reset to per-component default
-                controls["opacity_input"].setText(f"{_DEFAULT_OPACITY.get(part_name, 1.0):.2f}")
+                opacity = (opacity_defaults or _DEFAULT_OPACITY).get(part_name, 1.0)
+                controls["opacity_input"].setText(f"{opacity:.2f}")
                 if part_name == "Fuselage":
                     controls["color_buttom"].setStyleSheet("background-color: #648eee; border: 1px solid #888;")
                 else:
@@ -212,6 +215,8 @@ class CustomPanInteractorStyle(vtkInteractorStyleTrackballCamera):
         interactor.GetRenderWindow().Render()  
 
 class VisualizeGeometryWidget(TabWidget):
+    layout_path_changed = pyqtSignal()
+    layout_mission_requested = pyqtSignal()
     def __init__(self, show_lopa=True, show_fuel_tanks=True, show_cargo_bays=True, start_interactor=True):
         super(VisualizeGeometryWidget, self).__init__()
         self._show_lopa        = show_lopa
@@ -261,9 +266,12 @@ class VisualizeGeometryWidget(TabWidget):
         # Creating PyVista Qt widget
         self.plotter = QtInteractor(self)
         self.vtkWidget = self.plotter  # alias so feature files keep working
+        self.update_toolbar()
 
         self.colorbar_widget = None
         graph_layout.addWidget(self.colorbar())
+        if start_interactor:
+            self._add_morph_controls(main_layout, graph_layout)
         graph_layout.addWidget(self.plotter)
 
         graph_widget = QWidget()
@@ -277,6 +285,326 @@ class VisualizeGeometryWidget(TabWidget):
 
         # Store selected option
         self.selected_option = None
+
+    def _add_morph_controls(self, main_layout, graph_layout):
+        self._transition = None
+        self._morph_actors = {}
+        self._aircraft_parts = None
+        self._aircraft_actors = []
+        self._legacy_fade = False
+        self._legacy_opacity_overrides = {}
+        self._hwb_layout = False
+        self._hwb_anchors = None
+        self.morph_button = QPushButton("VLM Patches")
+        self.morph_button.setCheckable(True)
+        self.morph_button.setToolTip("Show the continuous 737-to-BWB VLM camber surfaces and patch weights")
+        self.morph_button.clicked.connect(self.set_morph_preview)
+        self.toolbar.addSeparator()
+        self._morph_action = self.toolbar.addWidget(self.morph_button)
+
+        self._morph_controls = QWidget()
+        controls = QHBoxLayout(self._morph_controls)
+        self._morph_start = QPushButton("737")
+        self._morph_start.clicked.connect(lambda: self.morph_slider.setValue(0))
+        controls.addWidget(self._morph_start)
+        self.morph_slider = QSlider(Qt.Orientation.Horizontal)
+        self.morph_slider.setRange(0, 1000)
+        self.morph_slider.setSingleStep(1)
+        self.morph_slider.setAccessibleName("Transition percentage from 737 to BWB")
+        self.morph_slider.valueChanged.connect(self._transition_value_changed)
+        self.morph_slider.sliderReleased.connect(self._finish_transition_drag)
+        self._transition_drag_timer = QTimer(self)
+        self._transition_drag_timer.setSingleShot(True)
+        self._transition_drag_timer.timeout.connect(self._render_transition_drag)
+        controls.addWidget(self.morph_slider, 1)
+        self._morph_mid = QPushButton("50% HWB")
+        self._morph_mid.clicked.connect(lambda: self.morph_slider.setValue(500))
+        self._morph_mid.hide()
+        controls.addWidget(self._morph_mid)
+        self._morph_end = QPushButton("BWB")
+        self._morph_end.clicked.connect(lambda: self.morph_slider.setValue(1000))
+        controls.addWidget(self._morph_end)
+        self._morph_percent = QDoubleSpinBox()
+        self._morph_percent.setRange(0, 100)
+        self._morph_percent.setDecimals(1)
+        self._morph_percent.setSingleStep(0.1)
+        self._morph_percent.setSuffix("%")
+        self._morph_percent.setKeyboardTracking(False)
+        self._morph_percent.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self._morph_percent.setMinimumWidth(75)
+        self._morph_percent.setAccessibleName("Layout percentage")
+        self._morph_percent.setToolTip("Type a layout percentage and press Enter")
+        self._morph_percent.valueChanged.connect(lambda percent: self.morph_slider.setValue(round(percent * 10)))
+        controls.addWidget(self._morph_percent)
+        self.layout_mission_button = QPushButton("Run Mission")
+        self.layout_mission_button.clicked.connect(self.layout_mission_requested)
+        self.layout_mission_button.hide()
+        controls.addWidget(self.layout_mission_button)
+        self._close_layout = QPushButton("Close path")
+        self._close_layout.clicked.connect(self.close_hwb_layout)
+        self._close_layout.hide()
+        controls.addWidget(self._close_layout)
+        self._morph_controls.hide()
+        main_layout.addWidget(self._morph_controls)
+
+        self._morph_sidebar = QWidget()
+        self._morph_sidebar.setFixedWidth(250)
+        sidebar = QVBoxLayout(self._morph_sidebar)
+        title = QLabel("VLM camber surfaces")
+        sidebar.addWidget(title)
+        self._morph_weights = QTreeWidget()
+        self._morph_weights.setHeaderLabels(["Patch", "Weight"])
+        self._morph_weights.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self._morph_weights.setColumnWidth(1, 62)
+        self._morph_weights.setRootIsDecorated(False)
+        sidebar.addWidget(self._morph_weights)
+        self._morph_sidebar.hide()
+        graph_layout.addWidget(self._morph_sidebar)
+
+    def set_morph_preview(self, enabled, *, redraw=True):
+        if enabled and not self._morph_actors:
+            try:
+                if self._transition is None:
+                    from VnV.Vehicles import Boeing_737, BWB
+                    from cross_layout_morphing.reference_cases.whole_vehicle_transition import (
+                        build_737_bwb_whole_vehicle_transition,
+                    )
+
+                    source = Boeing_737.vehicle_setup()
+                    target = BWB.vehicle_setup()
+                    for vehicle in (source, target):
+                        for wing in vehicle.wings:
+                            wing_planform(wing)
+                    self._transition = build_737_bwb_whole_vehicle_transition(
+                        source, target, n_spanwise_panels=24, n_chordwise_panels=8,
+                    )
+                self._build_morph_scene()
+            except Exception as error:
+                self.set_morph_preview(False, redraw=False)
+                if self.isVisible():
+                    self.run_solve()
+                QMessageBox.warning(self, "737 to BWB", str(error))
+                return
+        if not enabled and self._morph_actors:
+            self._clear_transition_scene()
+            self._morph_actors.clear()
+            self._morph_weights.clear()
+
+        self.morph_button.setChecked(enabled)
+        self.morph_button.setText("Aircraft View" if enabled else "VLM Patches")
+        self._morph_controls.setVisible(enabled or self._aircraft_parts is not None)
+        self._morph_sidebar.setVisible(enabled)
+        self.colorbar_scroll.setVisible(not enabled)
+        if not enabled and redraw:
+            if self._aircraft_parts is None:
+                self.run_solve()
+            else:
+                self._show_aircraft_morph()
+
+    def enable_aircraft_morph(self, *, legacy_fade=False):
+        from VnV.Vehicles import Boeing_737, BWB
+        from .aircraft_morph import build_aircraft_morph
+
+        parts = build_aircraft_morph(
+            VisualizeGeometryWidget._draw_vehicle, Boeing_737.vehicle_setup(), BWB.vehicle_setup(),
+            legacy_fade=legacy_fade,
+        )
+        self._aircraft_parts = parts
+        self._set_hwb_layout_controls(False)
+        self._legacy_fade = legacy_fade
+        self._legacy_opacity_overrides.clear()
+        self.morph_slider.setToolTip("Legacy fade preview" if legacy_fade else "Aircraft layout")
+        self.set_morph_preview(False, redraw=False)
+        self._show_aircraft_morph()
+
+    def enable_hwb_layout(self, fraction=0.5, *, three_engine_bwb=False):
+        from .hwb_layout_path import build_hwb_layout_path, build_hwb_layout_vehicles
+
+        vehicles = build_hwb_layout_vehicles(three_engine_bwb=three_engine_bwb)
+        parts = build_hwb_layout_path(VisualizeGeometryWidget._draw_vehicle, vehicles)
+        self.set_morph_preview(False, redraw=False)
+        self._aircraft_parts = parts
+        self._legacy_fade = False
+        self._legacy_opacity_overrides.clear()
+        self._set_hwb_layout_controls(True)
+        self._hwb_anchors = vehicles
+        self._morph_end.setText("BWB (3 engines)" if three_engine_bwb else "BWB (2 engines)")
+        self._morph_controls.show()
+        self._aircraft_actors.clear()
+        self.morph_slider.setValue(round(fraction * 1000))
+        self._show_aircraft_morph()
+        self.layout_mission_button.setVisible(not three_engine_bwb)
+        self.layout_path_changed.emit()
+
+    def _set_hwb_layout_controls(self, enabled):
+        self._transition_drag_timer.stop()
+        was_enabled = self._hwb_layout
+        self._hwb_layout = enabled
+        self._morph_mid.setVisible(enabled)
+        self._close_layout.setVisible(enabled)
+        self._morph_action.setVisible(not enabled)
+        if not enabled:
+            self._hwb_anchors = None
+            self._morph_end.setText("BWB")
+            self.layout_mission_button.hide()
+            if was_enabled:
+                self.layout_path_changed.emit()
+        if enabled:
+            self.morph_slider.setToolTip("Exterior geometry through the 737, HWB and BWB anchors")
+
+    def close_hwb_layout(self):
+        self.clear_aircraft_morph()
+        self.set_morph_preview(False)
+
+    def evaluate_hwb_layout(self, airfoil_directory, *, spanwise=24, chordwise=12):
+        from .hwb_layout_analysis import build_screening_vehicle, evaluate_fixed_condition
+
+        if self._hwb_anchors is None:
+            raise ValueError("Open a continuous layout and select a slider position first.")
+        fraction = self.morph_slider.value() / 1000
+        vehicle = build_screening_vehicle(self._hwb_anchors, self._aircraft_parts, fraction, airfoil_directory)
+        return fraction, evaluate_fixed_condition(vehicle, spanwise=spanwise, chordwise=chordwise, trim=True)
+
+    def clear_aircraft_morph(self):
+        self._aircraft_parts = None
+        self._aircraft_actors.clear()
+        self._legacy_fade = False
+        self._legacy_opacity_overrides.clear()
+        self._set_hwb_layout_controls(False)
+
+    def _clear_transition_scene(self):
+        renderer = self.plotter.renderer
+        lights = list(renderer.GetLights())
+        self.plotter.clear()
+        for light in lights:
+            renderer.AddLight(light)
+
+    def _show_aircraft_morph(self):
+        self._aircraft_actors.clear()
+        self._clear_transition_scene()
+        for group in self.part_actors.values():
+            group.clear()
+        self.renderer = self.plotter.renderer
+        opacity_defaults = {
+            name: 0.0 for name in ("Cabins", "Cargo Bays", "Fuel Tanks", "Systems", "Landing Gear")
+        }
+        for part in self._aircraft_parts:
+            mesh = part.mesh.copy()
+            actor = self.plotter.add_mesh(
+                mesh, copy_mesh=False, render=False, reset_camera=False,
+                show_scalar_bar=False,
+            )
+            actor.GetProperty().DeepCopy(part.style.GetProperty())
+            if part.group in {"Wings", "Fuselages", "Nacelles", "Propulsors", "Booms"}:
+                normals = vtkPolyDataNormals()
+                normals.SetInputData(mesh)
+                normals.SplittingOff()
+                actor.GetMapper().SetInputConnection(normals.GetOutputPort())
+                actor.GetProperty().SetInterpolationToPhong()
+            if not self._legacy_fade:
+                actor.GetProperty().SetOpacity(opacity_defaults.get(part.group, 1.0))
+            self.part_actors[part.group].append(actor)
+            self._aircraft_actors.append((part, mesh, actor))
+        self._update_transition_view(self.morph_slider.value())
+        self.colorbar_widget.update_parts(self.part_actors, None if self._legacy_fade else opacity_defaults)
+        self.isometric_function()
+
+    def _transition_value_changed(self, value):
+        if self._hwb_layout and self.morph_slider.isSliderDown() and 0 < value < 500:
+            self._set_transition_percentage(value)
+            if not self._transition_drag_timer.isActive():
+                self._transition_drag_timer.start(0)
+        else:
+            self._transition_drag_timer.stop()
+            self._update_transition_view(value)
+
+    def _render_transition_drag(self):
+        self._update_transition_view(self.morph_slider.value(), interactive=True)
+
+    def _finish_transition_drag(self):
+        self._transition_drag_timer.stop()
+        value = self.morph_slider.value()
+        if self._hwb_layout and 0 < value < 500:
+            self._update_transition_view(value)
+
+    def _set_transition_percentage(self, value):
+        with QSignalBlocker(self._morph_percent):
+            self._morph_percent.setValue(value / 10)
+
+    def _update_transition_view(self, value, *, interactive=False):
+        self._set_transition_percentage(value)
+        if self._morph_actors:
+            self._update_morph_scene(value)
+        elif self._aircraft_actors:
+            alpha = value / 1000
+            for part, mesh, actor in self._aircraft_actors:
+                scale = part.scale_at(alpha)
+                active = scale > 0
+                actor.SetVisibility(active)
+                if active:
+                    if getattr(part, "surface", None) is not None:
+                        mesh.copy_from(part.mesh_at(alpha, interactive=interactive), deep=False)
+                    else:
+                        mesh.points = (part.points_at(alpha, interactive=True) if interactive
+                                       else part.points_at(alpha))
+                    if self._legacy_fade:
+                        base = self._legacy_opacity_overrides.get(
+                            part.group, part.style.GetProperty().GetOpacity()
+                        )
+                        actor.GetProperty().SetOpacity(base * scale)
+            self.renderer.ResetCameraClippingRange()
+            self.plotter.render()
+
+    def _build_morph_scene(self):
+        colors = {
+            "wing": "#417fc5",
+            "blended_wing_body": "#417fc5",
+            "horizontal_tail": "#d98b32",
+            "vertical_tail": "#258c69",
+            "fuselage_vlm_surface": "#8190a4",
+        }
+        self._aircraft_actors.clear()
+        self._clear_transition_scene()
+        self.renderer = self.plotter.renderer
+        self.render_window_interactor = self.vtkWidget.GetRenderWindow().GetInteractor()
+        self.render_window_interactor.SetInteractorStyle(CustomInteractorStyle())
+        self.render_window_interactor.Initialize()
+        self.pen_style = False
+        self.get_camera = self.renderer.GetActiveCamera()
+        self.renderer.SetBackground(1, 1, 1)
+        state = self._transition.evaluate(self.morph_slider.value() / 1000)
+        for patch_id, points in state.points.items():
+            index = np.arange(points.shape[0] * points.shape[1]).reshape(points.shape[:2])
+            corners = np.column_stack([
+                side.ravel() for side in
+                (index[:-1, :-1], index[1:, :-1], index[1:, 1:], index[:-1, 1:])
+            ])
+            faces = np.column_stack([np.full(len(corners), 4), corners])
+            mesh = pv.PolyData(points.reshape(-1, 3).copy(), faces.ravel())
+            patch = self._transition.source.patches[patch_id]
+            actor = self.plotter.add_mesh(
+                mesh, color=colors.get(patch.role, "#8190a4"), name=patch_id,
+                copy_mesh=False, render=False, reset_camera=False,
+            )
+            row = QTreeWidgetItem([f"{patch.role.replace('_', ' ')} · {patch.side}", ""])
+            row.setToolTip(0, f"{row.text(0)}\n{patch_id}")
+            self._morph_weights.addTopLevelItem(row)
+            self._morph_actors[patch_id] = (mesh, actor, row)
+        self._update_morph_scene(self.morph_slider.value())
+        self.isometric_function()
+
+    def _update_morph_scene(self, value):
+        if not self._morph_actors:
+            return
+        state = self._transition.evaluate(value / 1000)
+        for patch_id, (mesh, actor, row) in self._morph_actors.items():
+            mesh.points = state.points[patch_id].reshape(-1, 3).copy()
+            weight = float(state.activation_weights[patch_id])
+            actor.SetVisibility(weight > 1e-8)
+            actor.GetProperty().SetOpacity(weight)
+            row.setText(1, f"{weight:.1%}")
+        self.renderer.ResetCameraClippingRange()
+        self.plotter.render()
         
     def colorbar(self):
         self.part_actors = {
@@ -300,6 +628,12 @@ class VisualizeGeometryWidget(TabWidget):
                     temp.SetOpacity(color.alphaF())
                 if opacity is not None:
                     temp.SetOpacity(opacity)
+            if getattr(self, "_legacy_fade", False) and self._aircraft_actors:
+                if opacity is not None:
+                    self._legacy_opacity_overrides[part_name] = opacity
+                elif color:
+                    self._legacy_opacity_overrides[part_name] = color.alphaF()
+                self._update_transition_view(self.morph_slider.value())
             self.vtkWidget.GetRenderWindow().Render()
 
         self.colorbar_widget = ColorBar(self.part_actors, color_changed)
@@ -439,6 +773,51 @@ class VisualizeGeometryWidget(TabWidget):
         self.selected_option = item.text(0)       
      
     def run_solve(self):
+        # Clear previous scene and actor lists
+        if self.renderer is not None:
+            self.renderer.RemoveAllViewProps()
+        self.wing_actors.clear()
+        self.fuselage_actors.clear()
+        self.nacelle_actors.clear()
+        self.propulsor_actors.clear()
+        self.propulsor_actors.clear()
+        self.boom_actors.clear()
+        self.fuel_tank_actors.clear()
+        self.cargo_bay_actors.clear()
+        self.landing_gear_actors.clear()
+        self.cabin_actors.clear()
+        self.system_actors.clear()
+
+        self.renderer = self.plotter.renderer
+        self.render_window_interactor = self.vtkWidget.GetRenderWindow().GetInteractor()
+
+        self._draw_vehicle(deepcopy(rcaide_io.vehicle))
+
+        # Set camera and background
+        cam = self.renderer.GetActiveCamera()
+        cam.SetPosition(-1, -1, 0.35)
+        cam.SetFocalPoint(0, 0, 0)
+        cam.SetViewUp(0, 0, 1)
+        self.renderer.ResetCamera()
+        self.renderer.SetBackground(1.0, 1.0, 1.0)
+
+        # Use the custom interactor style
+        custom_style = CustomInteractorStyle()
+        self.render_window_interactor.SetInteractorStyle(custom_style)
+
+        # self.vtkWidget.show()
+        # Start the VTK interactor
+        self.render_window_interactor.Initialize()
+        # Skip Start() for embedded previews.
+        # Full visualization starts VTK; embedded previews only render.
+        if self._start_interactor:
+            self.render_window_interactor.Start()
+        self.get_camera=self.renderer.GetActiveCamera()
+        if rcaide_io.vehicle.wings:
+            self.colorbar_widget.update_parts(self.part_actors)
+        self.isometric_function()
+
+    def _draw_vehicle(self, geometry, *, main_wing_actors=None):
         wing_color           = 'grey'
         fuselage_color       = 'grey'
         nacelle_color        = 'grey'
@@ -466,9 +845,6 @@ class VisualizeGeometryWidget(TabWidget):
         lopa_opacity         = 1.0
         number_of_airfoil_points = 101
         tessellation         = 96
-        camera_eye_x         = -1
-        camera_eye_y         = -1
-        camera_eye_z         = 0.35
 
         fuel_tank_rgb_color    = mcolors.to_rgb(fuel_tank_color)
         wing_rgb_color         = mcolors.to_rgb(wing_color)
@@ -482,27 +858,6 @@ class VisualizeGeometryWidget(TabWidget):
         landing_gear_rgb_color = mcolors.to_rgb(landing_gear_color)
         cabin_rgb_color        = mcolors.to_rgb(cabin_color)
         system_rgb_color       = mcolors.to_rgb(systems_color)
-
-        # Clear previous scene and actor lists
-        if self.renderer is not None:
-            self.renderer.RemoveAllViewProps()
-        self.wing_actors.clear()
-        self.fuselage_actors.clear()
-        self.nacelle_actors.clear()
-        self.propulsor_actors.clear()
-        self.propulsor_actors.clear()
-        self.boom_actors.clear()
-        self.fuel_tank_actors.clear()
-        self.cargo_bay_actors.clear()
-        self.landing_gear_actors.clear()
-        self.cabin_actors.clear()
-        self.system_actors.clear()
-
-        self.renderer = self.plotter.renderer
-        self.render_window_interactor = self.vtkWidget.GetRenderWindow().GetInteractor()
-
-        # Number of points for airfoil
-        geometry =  deepcopy(rcaide_io.vehicle)
 
         # -------------------------------------------------------------------------
         # Run Geoemtry Analysis Functions
@@ -527,6 +882,7 @@ class VisualizeGeometryWidget(TabWidget):
         # Plot wings
         # -------------------------------------------------------------------------
         for wing in geometry.wings:
+            first_actor = len(self.wing_actors)
             GEOM = generate_3d_wing_points(wing, number_of_airfoil_points, plot_centerline=False)
             make_object(self.plotter, self.wing_actors, GEOM, wing_rgb_color, wing_opacity)
             if wing.yz_plane_symmetric:
@@ -538,6 +894,8 @@ class VisualizeGeometryWidget(TabWidget):
             if wing.xy_plane_symmetric:
                 GEOM.PTS[:, :, 2] = -GEOM.PTS[:, :, 2]
                 make_object(self.plotter, self.wing_actors, GEOM, wing_rgb_color, wing_opacity)
+            if main_wing_actors is not None and wing.tag == "main_wing":
+                main_wing_actors.extend(self.wing_actors[first_actor:])
             if isinstance(wing, RCAIDE.Library.Components.Wings.Blended_Wing_Body):
                 if self._show_lopa:
                     if len(wing.cabins) > 0 and len(list(wing.cabins.values())[0].segments_bounding_cabin) > 1:
@@ -691,8 +1049,16 @@ class VisualizeGeometryWidget(TabWidget):
                 _Cryo        = RCAIDE.Library.Components.Powertrain.Sources.Fuel_Tanks.Cryogenic_Tank
                 _NonIntegral = RCAIDE.Library.Components.Powertrain.Sources.Fuel_Tanks.Non_Integral_Tank
                 _Integral    = RCAIDE.Library.Components.Powertrain.Sources.Fuel_Tanks.Integral_Tank
-                for fuel_line in network.fuel_lines:
-                    for fuel_tank in fuel_line.fuel_tanks:
+                fuel_lines = getattr(network, "fuel_lines", None)
+                if fuel_lines is None:
+                    tank_groups = (tuple(
+                        source for source in getattr(network, "sources", ())
+                        if isinstance(source, (_Integral, _NonIntegral))
+                    ),)
+                else:
+                    tank_groups = (fuel_line.fuel_tanks for fuel_line in fuel_lines)
+                for fuel_tanks in tank_groups:
+                    for fuel_tank in fuel_tanks:
                         if fuel_tank.wing_tag is not None:
                             wing = geometry.wings[fuel_tank.wing_tag]
 
@@ -734,35 +1100,10 @@ class VisualizeGeometryWidget(TabWidget):
                             GEOM = generate_non_integral_fuel_tank_points(fuel_tank, tessellation)
                             make_object(self.plotter, self.fuel_tank_actors, GEOM, fuel_tank_rgb_color, fuel_tank_opacity)
 
-            for bus in network.busses:
+            for bus in getattr(network, "busses", ()):
                 for battery in bus.battery_modules:
                     GEOM = generate_3d_cuboid_points(battery)
                     make_object(self.plotter, self.system_actors, GEOM, battery_rgb_color, battery_opacity)
-
-        # Set camera and background
-        cam = self.renderer.GetActiveCamera()
-        cam.SetPosition(camera_eye_x, camera_eye_y, camera_eye_z)
-        cam.SetFocalPoint(0, 0, 0)
-        cam.SetViewUp(0, 0, 1)
-        self.renderer.ResetCamera()
-        self.renderer.SetBackground(1.0, 1.0, 1.0)
-
-        # Use the custom interactor style
-        custom_style = CustomInteractorStyle()
-        self.render_window_interactor.SetInteractorStyle(custom_style)
-
-        # self.vtkWidget.show()
-        # Start the VTK interactor
-        self.render_window_interactor.Initialize()
-        # Skip Start() for embedded previews.
-        # Full visualization starts VTK; embedded previews only render.
-        if self._start_interactor:
-            self.render_window_interactor.Start()
-        self.get_camera=self.renderer.GetActiveCamera()
-        self.update_toolbar()
-        if rcaide_io.vehicle.wings:
-            self.colorbar_widget.update_parts(self.part_actors)
-        self.isometric_function()
 
     def update_toolbar(self):
         self.zoom_out_button.clicked.connect(self.zoom_out)
@@ -774,7 +1115,13 @@ class VisualizeGeometryWidget(TabWidget):
         self.isometric_button.clicked.connect(self.isometric_function)        
         
     def update_layout(self):
-        self.run_solve()
+        if not self._start_interactor or (
+            not self.morph_button.isChecked() and not self._aircraft_actors
+        ):
+            self.run_solve()
+
+    def shutdown_vtk(self):
+        self.plotter.close()
 
     plot_options = {
         "Pre Built": [

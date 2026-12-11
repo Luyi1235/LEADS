@@ -16,7 +16,6 @@ from PyQt6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QComboBox, QStack
 
 # Python imports
 from typing import Type
-import vtk
 
 # Maps geometry tab name → rcaide_io.vehicle container attribute name.
 _TAB_TO_CONTAINER = {
@@ -311,7 +310,7 @@ class GeometryWidget(TabWidget):
             new: A flag to indicate if the data is of a new element.
             persist: When True, write the updated data back to the currently loaded JSON file.
         """
-        if data is None:
+        if data is None or getattr(self, "generated_layout", False):
             return
 
         assert tab_index >= 0
@@ -475,25 +474,8 @@ class GeometryWidget(TabWidget):
         self._preview_cleaned_up = True
         self._preview_updates_enabled = False
 
-        try:
-            # Suppress VTK warnings during teardown path.
-            vtk.vtkObject.GlobalWarningDisplayOff()
-            if hasattr(self, "preview_widget") and self.preview_widget:
-                # Hide first, then release GL/VTK resources.
-                self.preview_widget.hide()
-                self.preview_widget.vtkWidget.hide()
-                rw = self.preview_widget.vtkWidget.GetRenderWindow()
-                iren = rw.GetInteractor() if rw else None
-                if iren:
-                    # Stop interactor loop before finalizing the window.
-                    iren.TerminateApp()
-                if rw:
-                    # Finalize render window explicitly to avoid Win32 handle errors.
-                    rw.SetOffScreenRendering(1)
-                    rw.Finalize()
-        except Exception:
-            # Ignore teardown errors to keep app shutdown clean.
-            pass
+        if hasattr(self, "preview_widget"):
+            self.preview_widget.shutdown_vtk()
 
     # noinspection PyMethodMayBeStatic
     def find_tree_index(self, tab_index):

@@ -2,12 +2,13 @@ import json
 import os
 import re
 from collections.abc import Mapping
+from pathlib import Path
 import numpy as np
 import pyqtgraph as pg
 # Shared application state. The Solve tab stores the latest mission results here.
 import rcaide_io
-from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QGuiApplication
+from PyQt6.QtCore import Qt, QSignalBlocker, QTimer, QUrl, pyqtSignal
+from PyQt6.QtGui import QDesktopServices, QGuiApplication
 from PyQt6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -28,6 +29,13 @@ from PyQt6.QtWidgets import (
 
 from tabs import TabWidget
 
+CONTINUOUS_LAYOUT_RESULTS = (
+    Path(__file__).resolve().parents[3] / "LEADS" / "validation-results" / "hybrid-wing-body"
+)
+_FINAL_MISSION_STATUSES = {"PASS", "FAIL", "ERROR", "TIMEOUT"}
+_NATIVE_X_AXES = ["Time (s)", "Range (m)", "Altitude (m)", "Mach", "Index"]
+_ARCHIVE_X_AXES = ["Range (m)", "Index"]
+
 # RCAIDE parula palette anchors (deep blue → royal blue → teal → green)
 _PLOT_COLORS = [
     (5,   104, 223),   # royal blue
@@ -42,17 +50,17 @@ _PLOT_COLORS = [
 #  Results Viewer Tab
 class ResultsViewerWidget(TabWidget):
     """
-    Browses rcaide_io.rcaide_results (mission simulation) or
-    rcaide_io.last_performance_result (latest Performance tab analysis).
-    The active source is chosen from a combo box; all tree, search, copy,
-    export, and plot capabilities work on whichever object is loaded.
+    Browses native Mission results, saved continuous-layout Missions, and
+    the latest Performance tab analysis.
     """
 
+    mission_plots_requested = pyqtSignal(object)
     _PATH_ROLE = Qt.ItemDataRole.UserRole
     _POPULATED_ROLE = Qt.ItemDataRole.UserRole + 1
 
     # Source identifiers used internally
     _SRC_MISSION     = "Mission Results"
+    _SRC_LAYOUT      = "Continuous Layout Missions"
     _SRC_PERFORMANCE = "Performance Analysis"
 
     def __init__(self):
@@ -67,6 +75,8 @@ class ResultsViewerWidget(TabWidget):
         self._search_node_limit = 5000
         self._active_path = None
         self._active_value = None
+        self._archived_runs = {}
+        self._first_visit = True
         # Root name used in path expressions (changes with source)
         self._root_name = "rcaide_results"
 
@@ -100,7 +110,7 @@ class ResultsViewerWidget(TabWidget):
         source_row.setSpacing(8)
         source_row.addWidget(QLabel("Source:"))
         self.source_combo = QComboBox()
-        self.source_combo.addItems([self._SRC_MISSION, self._SRC_PERFORMANCE])
+        self.source_combo.addItems([self._SRC_MISSION, self._SRC_LAYOUT, self._SRC_PERFORMANCE])
         self.source_combo.setFixedWidth(220)
         self.source_combo.currentIndexChanged.connect(self._on_source_changed)
         source_row.addWidget(self.source_combo)
@@ -108,6 +118,19 @@ class ResultsViewerWidget(TabWidget):
         self.source_detail_label = QLabel("")
         self.source_detail_label.setStyleSheet("color: #7a94cc; font-size: 12px;")
         source_row.addWidget(self.source_detail_label)
+        self.archive_combo = QComboBox()
+        self.archive_combo.setAccessibleName("Saved Mission run")
+        self.archive_combo.currentIndexChanged.connect(lambda: self.refresh_from_values())
+        source_row.addWidget(self.archive_combo)
+        self.archive_folder_button = QPushButton("Open Results Folder")
+        self.archive_folder_button.clicked.connect(self._open_archive_folder)
+        source_row.addWidget(self.archive_folder_button)
+        self.archive_plots_button = QPushButton("Show Mission Plots")
+        self.archive_plots_button.clicked.connect(lambda: self.mission_plots_requested.emit(self._root_data))
+        source_row.addWidget(self.archive_plots_button)
+        self.archive_combo.hide()
+        self.archive_folder_button.hide()
+        self.archive_plots_button.hide()
         source_row.addStretch()
         layout.addLayout(source_row)
 
@@ -230,7 +253,7 @@ class ResultsViewerWidget(TabWidget):
         plot_ctrl_row.setSpacing(6)
         plot_ctrl_row.addWidget(QLabel("X axis:"))
         self.x_axis_combo = QComboBox()
-        self.x_axis_combo.addItems(["Time (s)", "Range (m)", "Altitude (m)", "Mach", "Index"])
+        self.x_axis_combo.addItems(_NATIVE_X_AXES)
         self.x_axis_combo.setFixedWidth(130)
         plot_ctrl_row.addWidget(self.x_axis_combo)
         self.plot_button = QPushButton("Plot")
@@ -262,11 +285,16 @@ class ResultsViewerWidget(TabWidget):
         splitter.setSizes([560, 640])
 
         # Populate from any mission results that already exist when the tab is created.
-        self.refresh_from_values()
+        self.refresh_from_values(force=True)
 
 
     def update_layout(self):
-        # Called when the user switches to this tab; refresh in case results changed.
+        if self._first_visit:
+            self._first_visit = False
+            if self.source_combo.currentText() == self._SRC_MISSION and rcaide_io.rcaide_results is None:
+                self._refresh_archive()
+                if self._archived_runs:
+                    self.source_combo.setCurrentText(self._SRC_LAYOUT)
         self.refresh_from_values()
 
     def load_from_values(self):
@@ -279,6 +307,53 @@ class ResultsViewerWidget(TabWidget):
     def _on_source_changed(self):
         self.refresh_from_values(force=True)
 
+    def _refresh_archive(self, preferred_path=None):
+        previous_path = str(preferred_path) if preferred_path is not None else self.archive_combo.currentData()
+        entries = []
+        candidates = list(CONTINUOUS_LAYOUT_RESULTS.glob("mission-runs/*/mission.json"))
+        candidates.extend(CONTINUOUS_LAYOUT_RESULTS.glob("*/mission.json"))
+        for path in candidates:
+            try:
+                modified = path.stat().st_mtime
+                report = json.loads(path.read_text(encoding="utf-8"))
+                fraction = report["fraction"]
+                if not 0 <= fraction <= 1 or report["status"] not in _FINAL_MISSION_STATUSES:
+                    continue
+                if "exit_code" not in report or not isinstance(report["segments"], dict):
+                    continue
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            previous = self._archived_runs.get(str(path))
+            entries.append((modified, path, previous if previous == report else report))
+
+        self._archived_runs = {}
+        with QSignalBlocker(self.archive_combo):
+            self.archive_combo.clear()
+            for _, path, report in sorted(entries, reverse=True):
+                self._archived_runs[str(path)] = report
+                percent = f"{report['fraction'] * 100:.5f}".rstrip("0").rstrip(".")
+                label = f"{percent}%  |  {report['status']}  |  {path.parent.name}"
+                self.archive_combo.addItem(label, str(path))
+            index = self.archive_combo.findData(previous_path)
+            if index >= 0:
+                self.archive_combo.setCurrentIndex(index)
+
+    def open_archived_mission(self, path):
+        """Select a saved run when opened from the Mission result dialog."""
+        self._first_visit = False
+        with QSignalBlocker(self.source_combo):
+            self.source_combo.setCurrentText(self._SRC_LAYOUT)
+        self.refresh_from_values(force=True, archive_path=path)
+
+    def latest_plottable_mission(self):
+        self._refresh_archive()
+        return next((report for report in self._archived_runs.values() if report["segments"]), None)
+
+    def _open_archive_folder(self):
+        path = self.archive_combo.currentData()
+        if path is not None:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
+
     def _active_source(self):
         """Return (results_object, root_name, detail_text) for the chosen source."""
         src = self.source_combo.currentText()
@@ -286,15 +361,29 @@ class ResultsViewerWidget(TabWidget):
             result = getattr(rcaide_io, "last_performance_result", None)
             label  = getattr(rcaide_io, "last_performance_label", "")
             return result, "performance_result", label
-        else:
-            result = getattr(rcaide_io, "rcaide_results", None)
-            return result, "rcaide_results", ""
+        if src == self._SRC_LAYOUT:
+            return self._archived_runs.get(self.archive_combo.currentData()), "continuous_mission", ""
+        result = getattr(rcaide_io, "rcaide_results", None)
+        return result, "rcaide_results", ""
 
     # ----------------------------
     #  Results loading / refresh
     # ----------------------------
-    def refresh_from_values(self, force=False):
+    def refresh_from_values(self, force=False, *, archive_path=None):
+        archive_active = self.source_combo.currentText() == self._SRC_LAYOUT
+        if archive_active:
+            self._refresh_archive(preferred_path=archive_path)
+        self.archive_combo.setVisible(archive_active)
+        self.archive_folder_button.setVisible(archive_active)
+        self.archive_plots_button.setVisible(archive_active)
+        self.archive_folder_button.setEnabled(self.archive_combo.currentIndex() >= 0)
+        axes = _ARCHIVE_X_AXES if archive_active else _NATIVE_X_AXES
+        if self.x_axis_combo.itemText(0) != axes[0]:
+            self.x_axis_combo.clear()
+            self.x_axis_combo.addItems(axes)
+
         results, root_name, detail = self._active_source()
+        self.archive_plots_button.setEnabled(archive_active and bool(results and results["segments"]))
         object_id = id(results) if results is not None else None
 
         # Update the detail label (analysis name) regardless of reload decision
@@ -326,9 +415,12 @@ class ResultsViewerWidget(TabWidget):
             if src == self._SRC_PERFORMANCE:
                 msg = "No performance analysis results yet. Run an analysis in the Performance tab first."
                 hint = "Run an analysis in the Performance tab, then refresh here."
+            elif src == self._SRC_LAYOUT:
+                msg = "No saved continuous layout Missions."
+                hint = f"Completed runs will appear here when saved in:\n{CONTINUOUS_LAYOUT_RESULTS / 'mission-runs'}"
             else:
                 msg = "No mission results loaded yet."
-                hint = "Run a mission simulation, then come back here to browse the full results object."
+                hint = "Run a native Mission or select Continuous Layout Missions to browse saved layout runs."
             self.path_label.setText(msg)
             self.value_preview.setPlainText(hint)
             self._set_status("No results loaded.", clear_after_ms=0)
@@ -339,6 +431,10 @@ class ResultsViewerWidget(TabWidget):
         self._add_placeholder_if_needed(root, results)
         root.setExpanded(True)
         self.populate_item_children(root)
+        if src == self._SRC_LAYOUT:
+            segments = self._find_item_by_path(f"{source_name}.segments")
+            if segments is not None:
+                segments.setExpanded(True)
         self.tree.setCurrentItem(root)
         self._set_status(f"Loaded: {source_name}")
 
@@ -484,7 +580,10 @@ class ResultsViewerWidget(TabWidget):
         self._active_value = value
         self.path_label.setText(path)
         self.path_input.setText(path)
-        self.value_preview.setPlainText(self._detail_text(value))
+        if path == "continuous_mission":
+            self.value_preview.setPlainText(self._archive_summary(value))
+        else:
+            self.value_preview.setPlainText(self._detail_text(value))
         self._populate_table(value)
         self._update_plot_controls(value)
 
@@ -832,6 +931,35 @@ class ResultsViewerWidget(TabWidget):
         lines.append(self._copy_text(value, limit=4000))
         return "\n".join(lines)
 
+    def _archive_summary(self, report):
+        percent = f"{report['fraction'] * 100:.5f}".rstrip("0").rstrip(".")
+        lines = [f"{percent}% layout   {report['status']}", ""]
+        segments = report["segments"]
+        margins = []
+        for name in ("climb", "cruise", "descent"):
+            segment = segments.get(name, {})
+            status = segment.get("status", "NOT RUN")
+            if name == report.get("active_segment"):
+                status = report["status"]
+            lines.append(f"{name.title()}   {status}")
+            margins.extend(value for value in segment.get("static_margin_pct_mac", []) if value is not None)
+        lines.append("")
+        if report.get("range_m") is not None:
+            lines.append(f"Mission range   {report['range_m'] / 1000:,.1f} km")
+        if report.get("fuel_burn_kg") is not None:
+            lines.append(f"Fuel burn   {report['fuel_burn_kg']:,.1f} kg")
+        if margins:
+            minimum = min(margins)
+            lines.append(f"Minimum static margin   {minimum:+.2f}% MAC")
+            if minimum <= 0:
+                lines.append("WARN: Nonpositive longitudinal static margin.")
+        if report.get("elapsed_seconds") is not None:
+            lines.append(f"Solve time   {report['elapsed_seconds']:.1f} s")
+        if report.get("error"):
+            lines.extend(("", report["error"]))
+        lines.extend(("", str(self.archive_combo.currentData())))
+        return "\n".join(lines)
+
     def _summary_lines(self, value):
         # Human-readable summaries for mappings and non-numeric sequences.
         if self._is_mapping(value):
@@ -963,20 +1091,16 @@ class ResultsViewerWidget(TabWidget):
         self.add_to_plot_button.setEnabled(can_plot and self.plot_widget.isVisible())
 
     def _is_plottable_series(self, value):
-        if not isinstance(value, np.ndarray):
+        if not isinstance(value, np.ndarray) and not self._is_numeric_table(value):
             return False
-        if value.size < 2:
-            return False
-        if value.ndim == 1:
-            return True
-        if value.ndim == 2 and value.shape[1] == 1:
-            return True
-        return False
+        array = np.asarray(value)
+        return array.size >= 2 and (array.ndim == 1 or (array.ndim == 2 and array.shape[1] == 1))
 
     def _segment_base_path(self, active_path):
         # Returns e.g. 'rcaide_results.segments.cruise' from a deeper conditions path.
         # Handles both dot-notation (named) and bracket-notation (indexed) segments.
-        m = re.match(r'(rcaide_results\.segments(?:\.[^.\[]+|\[\d+\]))', active_path or "")
+        prefix = re.escape(self._root_name)
+        m = re.match(rf'({prefix}\.segments(?:\.[^.\[]+|\[\d+\]))', active_path or "")
         return m.group(1) if m else None
 
     def _get_x_data(self, x_label):
@@ -992,6 +1116,8 @@ class ResultsViewerWidget(TabWidget):
             "Altitude (m)": ".conditions.freestream.altitude",
             "Mach":         ".conditions.freestream.mach_number",
         }
+        if self._root_name == "continuous_mission":
+            _x_suffixes = {"Range (m)": ".range_m"}
         suffix = _x_suffixes.get(x_label)
         if suffix is None:
             n = np.asarray(self._active_value).flatten().size

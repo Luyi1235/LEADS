@@ -6,7 +6,7 @@
 # ------------------------------------------------------------------------------
 import RCAIDE
 
-_Battery = RCAIDE.Library.Components.Powertrain.Sources.Battery_Modules.Generic_Battery_Module
+_Battery = RCAIDE.Library.Components.Powertrain.Sources.Batteries.Modules.Generic_Battery_Module
 
 _NETWORK_CLASS_MAP = {
     "Fuel":      RCAIDE.Framework.Networks.Fuel,

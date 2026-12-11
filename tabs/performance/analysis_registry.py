@@ -11,23 +11,41 @@ from RCAIDE.Framework.Core import Units
 #  Runner functions
 # ──────────────────────────────────────────────────────────────────────────────
 
+TOFL_SECOND_SEGMENT = "Compute 2nd Seg. Climb"
+TOFL_VERTICAL_TAIL_REQUIRED = (
+    "Second-segment climb is unavailable. RCAIDE's engine-out model requires a vertical tail."
+)
+
+
+def has_tofl_vertical_tail(analyses):
+    vehicle = getattr(analyses, "vehicle", None)
+    return any(wing.vertical for wing in getattr(vehicle, "wings", ()))
+
+
 def run_tofl(params, config_tag):
     from RCAIDE.Library.Methods.Performance import estimate_take_off_field_length
     analyses = rcaide_io.rcaide_analyses[config_tag]
-    vehicle  = getattr(rcaide_io, "vehicle", None)
+    compute_second_segment = params.get(TOFL_SECOND_SEGMENT, False)
+    if compute_second_segment and not has_tofl_vertical_tail(analyses):
+        raise ValueError(TOFL_VERTICAL_TAIL_REQUIRED)
 
+    # The native routine preprocesses geometry in place. Keep the current
+    # project and its Mission inputs separate from this performance run.
+    analyses = deepcopy(analyses)
+    mass_properties = analyses.vehicle.mass_properties
     specified = params.get("Takeoff Weight (kg)", 0.0)
     if specified and specified > 0:
-        vehicle.mass_properties.takeoff = specified
-    elif vehicle is None or getattr(vehicle.mass_properties, "takeoff", None) is None:
+        mass_properties.takeoff = specified
+    elif getattr(mass_properties, "takeoff", None) is None:
         raise ValueError("Takeoff weight not defined in vehicle. Enter one in the parameters or define it in the aircraft file.")
 
-    return estimate_take_off_field_length(
+    length, climb_gradient = estimate_take_off_field_length(
         analyses=analyses,
         altitude=params["Altitude (m)"],
         delta_isa=params["Delta ISA (K)"],
-        compute_2nd_seg_climb=params.get("Compute 2nd Seg. Climb", False),
+        compute_2nd_seg_climb=compute_second_segment,
     )
+    return (length, climb_gradient) if compute_second_segment else length
 
 
 def run_lfl(params, config_tag):
@@ -486,7 +504,7 @@ ANALYSIS_REGISTRY = {
             ("Altitude (m)", "float", 0.0),
             ("Delta ISA (K)", "float", 0.0),
             ("Takeoff Weight (kg)", "float", 0.0),
-            ("Compute 2nd Seg. Climb", "bool", True),
+            (TOFL_SECOND_SEGMENT, "bool", True),
         ],
         "requires_mission": False,
         "requires_analyses": True,

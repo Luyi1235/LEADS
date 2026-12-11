@@ -1088,17 +1088,20 @@ class MissionWidget(TabWidget):
     # Load Mission
     # ====================================================
 
-    def load_from_values(self):
+    def load_from_values(self, *, generated=False):
         """Populate the UI from `rcaide_io.mission_data` previously saved."""
         # Reset UI and internal lists
         self.tree.clear()
         self.segment_widgets = []
         self.disabled_segments.clear()
+        if generated:
+            self.mission_name_input.setText("Climb / Cruise / Descent")
 
         # Clear existing widgets in the details layout
         for i in reversed(range(self.details_layout.count())):
-            w = self.details_layout.itemAt(i).widget()
+            w = self.details_layout.takeAt(i).widget()
             if w:
+                w.hide()
                 w.deleteLater()
 
         # Recreate segments from saved data (handles both old GUI and new RCAIDE formats)
@@ -1120,13 +1123,16 @@ class MissionWidget(TabWidget):
             self.details_layout.addWidget(line)
 
             item = QTreeWidgetItem([name.title()])
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            if generated:
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsUserCheckable)
+            else:
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(0, Qt.CheckState.Checked)
             self.tree.addTopLevelItem(item)
 
         # If analyses are already available (e.g. after loading a JSON file),
         # build the mission object now so performance analyses can use it immediately.
-        if rcaide_io.rcaide_analyses:
+        if not generated and rcaide_io.rcaide_analyses:
             try:
                 rcaide_io.rcaide_mission = self.create_rcaide_mission()
             except Exception as e:

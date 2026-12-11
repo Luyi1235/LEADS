@@ -15,7 +15,7 @@ from tabs.configurations.configurations import build_rcaide_configs_from_geometr
 
 # PtQT imports 
 from PyQt6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QTreeWidget, QPushButton, QTreeWidgetItem, QHeaderView, QLabel, QScrollArea, QProgressDialog, QMessageBox, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QColorDialog, QDialog, QTextEdit, QDialogButtonBox, QSizePolicy
-from PyQt6.QtCore import Qt, QSize, QObject, QThread, QTimer, pyqtSignal
+from PyQt6.QtCore import Qt, QSize, QObject, QSignalBlocker, QThread, QTimer, pyqtSignal
 import pyqtgraph as pg
 
 # numpy imports
@@ -63,6 +63,32 @@ class _SolveWorker(QObject):
 #  SolveWidget
 # ----------------------------------------------------------------------------------------------------------------------  
 class SolveWidget(TabWidget):
+    _LAYOUT_PLOTS = {
+        "Flight Profile": (
+            ("Altitude", "Altitude (m)", "altitude_m"),
+            ("True Airspeed", "True airspeed (m/s)", "speed_m_s"),
+        ),
+        "Aerodynamics": (
+            ("Angle of Attack", "Angle (deg)", "alpha_deg"),
+            ("Lift Coefficient", "CL", "cl"),
+            ("Drag Coefficient", "CD", "cd"),
+            ("Induced Drag Coefficient", "CDi", "cdi"),
+            ("Pitching Moment Coefficient", "Cm", "cm"),
+        ),
+        "Mass and Controls": (
+            ("Aircraft Mass", "Mass (kg)", "mass_kg"),
+            ("Throttle", "Throttle fraction", "throttle"),
+            ("Pitch Control", "Deflection (deg)", "pitch_control_deg"),
+        ),
+        "Stability and Trim": (
+            ("Static Margin", "Static margin (% MAC)", "static_margin_pct_mac"),
+            ("Forward Force Residual", "Fx residual", "residuals.force_x"),
+            ("Vertical Force Residual", "Fz residual", "residuals.force_z"),
+            ("Pitch Moment Residual", "My residual", "residuals.moment_y"),
+        ),
+    }
+    _LAYOUT_SEGMENT_COLORS = {"climb": "#61baff", "cruise": "#55d9aa", "descent": "#ffc270"}
+
     # Maps each tree option label to the corresponding SolveWidget renderer method.
     _PLOT_OPTION_RENDERERS = {
         "Plot Aircraft Velocities": "_render_aircraft_velocities",
@@ -119,6 +145,7 @@ class SolveWidget(TabWidget):
         self._plot_render_timer.setSingleShot(True)
         self._plot_render_timer.timeout.connect(self._render_from_latest_results)
         self._last_skipped_signature = None
+        self._layout_report = None
 
         solve_button.setStyleSheet("""
         QPushButton {
@@ -197,10 +224,16 @@ class SolveWidget(TabWidget):
             self.aircraft_Mach_plot,
             self.aircraft_CAS_plot,
         ]
+        for widget in self._base_plot_widgets:
+            widget.hide()
 
         scroll_area.setWidget(plot_container)
 
         # Add the scroll area to the main_layout
+        self.mission_plot_status = QLabel("Simulate a mission or open a saved run from Results Viewer.")
+        self.mission_plot_status.setWordWrap(True)
+        self.mission_plot_status.setStyleSheet("color: #9fb8ff; padding: 6px;")
+        main_layout.addWidget(self.mission_plot_status)
         main_layout.addWidget(scroll_area)
 
         # Tree layout (on the left)
@@ -232,7 +265,7 @@ class SolveWidget(TabWidget):
         if hasattr(self, "tree"):
             self.tree.itemChanged.connect(self.toggle_plot_visibility)
 
-    def init_tree(self):
+    def init_tree(self, options=None):
         # Two columns: option name + check state.
         self.tree.setColumnCount(2)
         self.tree.setHeaderLabels(["Plot Options", "Enabled"])
@@ -244,12 +277,12 @@ class SolveWidget(TabWidget):
             0, QHeaderView.ResizeMode.ResizeToContents)
 
         # Add category rows and child plot options.
-        for category, options in self.plot_options.items():
+        for category, labels in (self.plot_options if options is None else options).items():
             category_item = QTreeWidgetItem([category])
             self.tree.addTopLevelItem(category_item)
             category_item.setExpanded(True)
 
-            for option in options:
+            for option in labels:
                 option_item = QTreeWidgetItem([option])
                 option_item.setCheckState(
                     1, Qt.CheckState.Checked)  # Initially checked
@@ -257,6 +290,10 @@ class SolveWidget(TabWidget):
                 category_item.addChild(option_item)
 
     def run_solve(self):
+        layout_handler = getattr(self, "layout_mission_handler", None)
+        if layout_handler is not None and layout_handler():
+            return
+
         # Use local imports to avoid extra startup/circular import issues.
 
         # Read mission built in Mission tab.
@@ -300,6 +337,8 @@ class SolveWidget(TabWidget):
 
         # Start solve with loading popup.
         print("Commencing Mission Simulation")
+        self._leave_layout_plots()
+        self.mission_plot_status.setText("Solving native Mission…")
         self._set_loading_state(True)
         self._start_solve_worker(mission)
 
@@ -375,6 +414,7 @@ class SolveWidget(TabWidget):
         if self._solve_worker is not None:
             self._solve_worker.cancel_requested = True
         self._set_loading_state(False)
+        self.mission_plot_status.setText("Native Mission cancelled.")
 
     def _on_solve_finished(self, results, output):
         import rcaide_io
@@ -389,11 +429,13 @@ class SolveWidget(TabWidget):
         print("Completed Mission Simulation")
         rcaide_io.rcaide_results = results
         self.render_solve_plots(results)
+        self.mission_plot_status.setText("Native Mission results")
         self._set_loading_state(False)
 
     def _on_solve_failed(self, error_message):
         # Restore UI state and surface error details.
         self._set_loading_state(False)
+        self.mission_plot_status.setText("Native Mission failed.")
         print("Mission simulation failed.")
         print(error_message)
         self._show_error_dialog(error_message)
@@ -419,6 +461,109 @@ class SolveWidget(TabWidget):
         layout.addWidget(buttons)
         dlg.setLayout(layout)
         dlg.exec()
+
+    def _leave_layout_plots(self):
+        if self._layout_report is None:
+            return
+        self._layout_report = None
+        with QSignalBlocker(self.tree):
+            self.tree.clear()
+            self.init_tree()
+        self.clear_dynamic_plot_widgets()
+
+    def show_latest_layout_plots(self, load_report):
+        if self._layout_report is None:
+            report = load_report()
+            if report is not None:
+                self.show_layout_report(report)
+
+    def load_from_values(self):
+        self._leave_layout_plots()
+        self.clear_plot_widgets()
+        self.clear_dynamic_plot_widgets()
+        for widget in self._base_plot_widgets:
+            widget.hide()
+        self.mission_plot_status.setText("Simulate a mission or open a saved run from Results Viewer.")
+
+    def show_layout_report(self, report, *, running=False):
+        previous = self._layout_report
+        self._layout_report = report
+        if previous is None:
+            with QSignalBlocker(self.tree):
+                self.tree.clear()
+                self.init_tree({
+                    category: [title for title, _, _ in specs]
+                    for category, specs in self._LAYOUT_PLOTS.items()
+                })
+        segments = report.get("segments", {})
+        percent = f"{report['fraction'] * 100:.5f}".rstrip("0").rstrip(".")
+        if running:
+            active = report.get("active_segment")
+            status = f"Solving {active}" if active else "Preparing Mission"
+        else:
+            status = report["status"]
+        message = f"{percent}% continuous layout  ·  {status}"
+        if segments:
+            status_by_segment = "  ·  ".join(f"{name.title()} {segment['status']}" for name, segment in segments.items())
+            message += f"\n{status_by_segment}"
+            if any("altitude_m" not in segment for segment in segments.values()):
+                message += "\nThis saved report contains mass, controls, stability and residuals."
+        elif running:
+            message += "\nCurves appear as each flight segment completes."
+        else:
+            message += "\nNo segment results available for plotting."
+        self.mission_plot_status.setText(message)
+        if previous is None or previous.get("segments", {}) != segments:
+            self._render_layout_plots()
+
+    def _render_layout_plots(self):
+        segments = self._layout_report.get("segments", {})
+        checked = set(self._collect_checked_plot_options())
+        self.clear_dynamic_plot_widgets()
+        for widget in self._base_plot_widgets:
+            widget.hide()
+        with QSignalBlocker(self.tree):
+            for index, group in enumerate(self._LAYOUT_PLOTS.values()):
+                category_item = self.tree.topLevelItem(index)
+                for column, (title, y_label, field) in enumerate(group):
+                    curves = self._layout_plot_curves(segments, field)
+                    option = category_item.child(column)
+                    option.setDisabled(not curves)
+                    option.setToolTip(0, "" if curves else "No samples available in this report.")
+                    if curves and title in checked:
+                        self._draw_layout_plot(title, y_label, field, curves)
+        self.apply_plot_settings()
+
+    @staticmethod
+    def _layout_plot_curves(segments, field):
+        curves = []
+        keys = field.split(".")
+        for name, segment in segments.items():
+            values = segment
+            for key in keys:
+                values = values.get(key) if isinstance(values, dict) else None
+            if not isinstance(values, list) or not segment.get("range_m"):
+                continue
+            x = np.asarray(segment["range_m"], dtype=float) / 1000
+            y = np.asarray(values, dtype=float)
+            if x.shape == y.shape and np.any(np.isfinite(x) & np.isfinite(y)):
+                curves.append((name, segment["status"], x, y))
+        return curves
+
+    def _draw_layout_plot(self, title, y_label, field, curves):
+        widget = self._new_plot_widget(title, y_label, x_label="Mission range (km)")
+        widget.setMinimumWidth(0)
+        widget.setMaximumWidth(960)
+        widget.setFixedHeight(300)
+        widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.plot_layout.setAlignment(widget, Qt.AlignmentFlag.AlignTop)
+        widget.getAxis("left").enableAutoSIPrefix(False)
+        if field == "static_margin_pct_mac":
+            widget.addLine(y=0, pen=pg.mkPen("#95a0b1", style=Qt.PenStyle.DashLine))
+        for name, status, x, y in curves:
+            color = self._LAYOUT_SEGMENT_COLORS.get(name, "#a4bbd7")
+            label = name.title() if status == "PASS" else f"{name.title()} ({status})"
+            widget.plot(x, y, pen=pg.mkPen(color, width=2), name=label, connect="finite")
 
     def render_solve_plots(self, results):
         # Main render entry point: rebuild plots from current checked options.
@@ -519,6 +664,9 @@ class SolveWidget(TabWidget):
 
     def _render_from_latest_results(self):
         # Rebuild plots from the latest saved mission results.
+        if self._layout_report is not None:
+            self._render_layout_plots()
+            return
         import rcaide_io
         results = getattr(rcaide_io, "rcaide_results", None)
         # Only render when results exist.
@@ -1287,7 +1435,7 @@ class SolveWidget(TabWidget):
 
         import rcaide_io
         results = getattr(rcaide_io, "rcaide_results", None)
-        if results is not None:
+        if self._layout_report is not None or results is not None:
             self._schedule_plot_render()
 
     def init_plot_options_panel(self):

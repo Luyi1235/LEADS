@@ -44,10 +44,16 @@ data_units_labels = [
         ("Span Fraction End", Units.Unitless),
         ("Deflection", Units.Angle),
         ("Chord Fraction", Units.Unitless),
+    ], [
+        ("Span Fraction Start", Units.Unitless),
+        ("Span Fraction End", Units.Unitless),
+        ("Deflection", Units.Angle),
+        ("Chord Fraction", Units.Unitless),
+        ("Roll Deflection", Units.Angle),
     ]
 ]
 
-cs_types = ["Aileron", "Slat", "Flap", "Elevator", "Rudder", "Spoiler"]
+cs_types = ["Aileron", "Slat", "Flap", "Elevator", "Rudder", "Spoiler", "Elevon"]
 
 _REQUIRED_PREVIEW_FIELDS = (
     "Span Fraction Start",
@@ -148,6 +154,8 @@ class WingCSWidget(QWidget):
             cs = RCAIDE.Library.Components.Wings.Control_Surfaces.Rudder()
         elif self.cs_type == 5:
             cs = RCAIDE.Library.Components.Wings.Control_Surfaces.Spoiler()
+        elif self.cs_type == 6:
+            cs = RCAIDE.Library.Components.Wings.Control_Surfaces.Elevon()
 
         assert cs is not None
         cs.tag = data["CS name"]
@@ -155,6 +163,8 @@ class WingCSWidget(QWidget):
         cs.span_fraction_end = data["Span Fraction End"][0]
         cs.deflection = data["Deflection"][0] or 0.0
         cs.chord_fraction = data["Chord Fraction"][0]
+        if self.cs_type == 6:
+            cs.secondary_deflection = data.get("Roll Deflection", [0.0])[0] or 0.0
 
         if self.cs_type == 2:
             num_slots = data["Number of Slots"][0]

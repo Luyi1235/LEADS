@@ -130,6 +130,25 @@ class MissionAnalysisWidget(TabWidget):
         assert top_level_item is not None
         return top_level_item.checkState(1) == Qt.CheckState.Checked
 
+    def show_generated_analyses(self, analyses):
+        """Read the actual analysis objects without rebuilding the Mission analyses."""
+        keys = ("aerodynamics", "atmosphere", "planet", "weights", "geometry", "energy",
+                "propulsion", "costs", "aeroacoustics", "stability")
+        for index, (key, widget) in enumerate(zip(keys, self.widgets, strict=True)):
+            current = analyses.get(key)
+            item = self.tree_widget.topLevelItem(index)
+            item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(1, Qt.CheckState.Checked if current is not None else Qt.CheckState.Unchecked)
+            if current is not None and hasattr(widget, "_SETTINGS_FIELDS"):
+                fields = widget._SETTINGS_FIELDS
+                if fields and isinstance(fields[0], list):
+                    fields = fields[0]
+                values = {"enabled": True}
+                values.update({label: [current.settings[attr], 0]
+                               for label, _, attr in fields if attr in current.settings})
+                widget.load_values(values)
+            widget.setVisible(current is not None)
+
     def save_analyses(self):
         if (not getattr(values, "config_data", None) and
                 not getattr(values, "rcaide_configs", None)):

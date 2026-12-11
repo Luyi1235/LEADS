@@ -7,7 +7,9 @@
 # ──────────────────────────────────────────────────────────────────────────────
 import rcaide_io
 from tabs import TabWidget
-from .analysis_registry import ANALYSIS_REGISTRY
+from .analysis_registry import (
+    ANALYSIS_REGISTRY, TOFL_SECOND_SEGMENT, TOFL_VERTICAL_TAIL_REQUIRED, has_tofl_vertical_tail,
+)
 from .results_tracker import ResultsTrackerWidget
 
 from PyQt6.QtWidgets import (
@@ -148,6 +150,7 @@ class MultiDisciplinaryWidget(TabWidget):
         left_layout.addWidget(self.config_label)
         self.config_combo = _NoScrollComboBox()
         self.config_combo.setMinimumHeight(28)
+        self.config_combo.currentIndexChanged.connect(self._update_tofl_options)
         left_layout.addWidget(self.config_combo)
 
         # Dynamic parameters label
@@ -161,6 +164,12 @@ class MultiDisciplinaryWidget(TabWidget):
         self.param_layout.setContentsMargins(0, 0, 0, 0)
         self.param_layout.setSpacing(6)
         left_layout.addWidget(self.param_container)
+
+        self._tofl_hint = QLabel(TOFL_VERTICAL_TAIL_REQUIRED)
+        self._tofl_hint.setWordWrap(True)
+        self._tofl_hint.setStyleSheet("color: #e8c389;")
+        self._tofl_hint.hide()
+        left_layout.addWidget(self._tofl_hint)
 
         left_layout.addStretch()
         left_scroll.setWidget(left_widget)
@@ -249,6 +258,7 @@ class MultiDisciplinaryWidget(TabWidget):
         if idx >= 0:
             self.config_combo.setCurrentIndex(idx)
         self.config_combo.blockSignals(False)
+        self._update_tofl_options()
 
     # ──────────────────────────────────────────────────────────────────────
     #  Dynamic parameters
@@ -332,6 +342,19 @@ class MultiDisciplinaryWidget(TabWidget):
             self._param_widgets[label] = field
 
         self._autofill_vehicle_params()
+        self._update_tofl_options()
+
+    def _update_tofl_options(self):
+        checkbox = self._param_widgets.get(TOFL_SECOND_SEGMENT)
+        tag = self.config_combo.currentText()
+        analyses = getattr(rcaide_io, "rcaide_analyses", None) or {}
+        selected = analyses.get(tag)
+        unavailable = checkbox is not None and selected is not None and not has_tofl_vertical_tail(selected)
+        self._tofl_hint.setVisible(unavailable)
+        if checkbox is not None:
+            if unavailable:
+                checkbox.setChecked(False)
+            checkbox.setEnabled(not unavailable)
 
     def _autofill_vehicle_params(self):
         vehicle = getattr(rcaide_io, "vehicle", None)
