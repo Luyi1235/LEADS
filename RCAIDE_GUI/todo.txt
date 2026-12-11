@@ -1,0 +1,27 @@
+
+Geometry Visualization tab
+- Add a button in the main window that switched for network to aircraft visualization (FUTURE)
+- Add export/import from VSP options (FUTURE)
+
+ 
+Mihir - update gui page on leads website
+
+Mihir - need to pip install it - need Matthew's PyPy account
+add rcaide to gui requirements.txt
+
+
+Matthew- Add more units
+Matthew- Replace VTK plotting with PyVista
+Matthew - How to save the same RCAIDE info into a json file for the GUI
+
+General
+All- Data Entry Checks
+Anshrin - Add more units
+Anshrin - double check types (int, float in data input)
+All - Add Code Cov, CI Pipeline, downloads (create a pip.install) badges
+Anshrin/Mihir: Add a leads logo icon
+
+rcaide gui website:
+by the rcaide download button add a gui button
+
+for the gui sub page, same thing but replace the button with 'download gui'
