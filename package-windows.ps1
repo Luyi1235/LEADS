@@ -8,7 +8,9 @@ $rcaide = '32a9bb151816f8a9dbcd70f6c340fe9fbb8d4469'
 
 function Export-Source($repo, $commit, $destination) {
     $target = (New-Item -ItemType Directory -Path $destination -Force).FullName
+    Write-Output "Downloading $repo $commit"
     curl.exe --fail --location --retry 3 --output source.tar.gz "https://codeload.github.com/$repo/tar.gz/$commit"
+    Write-Output "Extracting $repo to $destination"
     tar.exe -xf source.tar.gz -C $target --strip-components 1
 }
 Export-Source 'Luyi1235/LEADS' $leads (Join-Path $root 'LEADS')
@@ -23,11 +25,14 @@ foreach ($leaf in @('python.exe', 'pythonw.exe', 'python3.dll', 'python311.dll',
     if (Test-Path -LiteralPath $file) { Copy-Item -LiteralPath $file -Destination $runtime }
 }
 foreach ($leaf in @('DLLs', 'Lib')) {
+    Write-Output "Copying Python $leaf from $pythonRoot"
     $PSNativeCommandUseErrorActionPreference = $false
     robocopy (Join-Path $pythonRoot $leaf) (Join-Path $runtime $leaf) /E /XD '__pycache__' 'site-packages' /XF '*.pyc' '*.pyo' '*.cat' /NJH /NJS /NFL /NDL /NP
     if ($LASTEXITCODE -ge 8) { throw "Could not copy Python $leaf" }
+    $global:LASTEXITCODE = 0
     $PSNativeCommandUseErrorActionPreference = $true
 }
+Write-Output "Installing pinned Windows wheels"
 python -m pip install --only-binary=:all: --no-deps --no-compile --target $deps -r requirements-portable.txt
 @('.', 'DLLs', 'Lib', 'site-packages', '../RCAIDE_GUI', '../LEADS', '../LEADS/upstream/RCAIDE_LEADS') | Set-Content -Encoding ascii (Join-Path $runtime 'python311._pth')
 Copy-Item Start-LEADS.cmd, README-START.zh-CN.md, runtime-versions.json -Destination $root
@@ -40,3 +45,4 @@ $zip = 'LEADS-Windows-x64-2026-12-11.zip'
 python -m zipfile -c $zip $bundleName
 $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
 "$hash  $zip" | Set-Content -Encoding ascii "$zip.sha256"
+

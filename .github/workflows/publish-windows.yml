@@ -17,7 +17,17 @@ jobs:
           architecture: x64
       - name: Build portable package
         shell: pwsh
-        run: ./package-windows.ps1
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $buildLog = Join-Path $env:RUNNER_TEMP 'portable-build.log'
+          try {
+            ./package-windows.ps1 2>&1 | Tee-Object -FilePath $buildLog
+          } catch {
+            $lines = @((Get-Content $buildLog -Tail 12 -ErrorAction SilentlyContinue) + $_.ToString())
+            $detail = ($lines -join ' | ').Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A')
+            Write-Output "::error title=Windows package build::$detail"
+            throw
+          }
       - name: Publish ZIP and checksum
         shell: pwsh
         env:
@@ -27,3 +37,4 @@ jobs:
           $zip = 'LEADS-Windows-x64-2026-12-11.zip'
           gh release create $tag $zip "$zip.sha256" --target $env:GITHUB_SHA --title 'LEADS and RCAIDE GUI | Windows x64' --notes-file README-START.zh-CN.md --prerelease
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
