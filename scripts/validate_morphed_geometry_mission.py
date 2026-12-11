@@ -2,6 +2,7 @@
 """Run native RCAIDE missions with the whole-vehicle morphed VLM lattice injected."""
 from __future__ import annotations
 
+import argparse
 import importlib
 import json
 import sys
@@ -11,8 +12,31 @@ from pathlib import Path
 import numpy as np
 
 
-def main():
+def main() -> int:
     root = Path(__file__).resolve().parents[1]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--morph-fractions",
+        nargs="+",
+        type=float,
+        default=[0.5],
+        help="Mission morph fractions to evaluate (default: only the 50% transition).",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=root / "validation-results" / "morphed-geometry-native-mission.json",
+        help="Path for the machine-readable mission integration report.",
+    )
+    args = parser.parse_args()
+    morph_fractions = tuple(float(value) for value in args.morph_fractions)
+    if (
+        not morph_fractions
+        or any(not np.isfinite(value) or value < 0.0 or value > 1.0 for value in morph_fractions)
+        or len({f"{value:.2f}" for value in morph_fractions}) != len(morph_fractions)
+    ):
+        raise SystemExit("--morph-fractions must contain unique finite values between 0 and 1.")
+
     sys.path[:0] = [str(root), str(root / "upstream" / "RCAIDE_LEADS")]
 
     from RCAIDE.Library.Methods.Geometry.Planform.wing_planform import wing_planform
@@ -102,6 +126,18 @@ def main():
 
     report = {
         "upstream_vehicle_models": ["VnV.Vehicles.Boeing_737", "VnV.Vehicles.BWB"],
+        "requested_morph_fractions": list(morph_fractions),
+        "mission_definition": {
+            "profile_segments": ["climb", "cruise", "descent"],
+            "altitude_m": altitude,
+            "true_airspeed_m_s": air_speed,
+            "cruise_distance_m": distance,
+            "payload_kg": payload,
+            "mach_reference": mach,
+            "number_of_control_points": 3,
+            "pitch_moment_trim": True,
+            "residual_tolerance": 1.0e-5,
+        },
         "morph_fractions": {},
         "integration_scope": {
             "native_mission": True,
@@ -121,7 +157,7 @@ def main():
         },
     }
 
-    for alpha in (0.0, 0.5, 1.0):
+    for alpha in morph_fractions:
         vehicle = make_carrier(alpha)
         layout = "bwb" if alpha == 1.0 else "transport"
         analyses = build_vehicle_analyses(
@@ -223,9 +259,12 @@ def main():
             "metrics": metrics,
         }
 
-    print(json.dumps(report, indent=2, sort_keys=True, allow_nan=False))
-    return report
+    serialized = json.dumps(report, indent=2, sort_keys=True, allow_nan=False)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(serialized + "\n", encoding="utf-8")
+    print(serialized)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

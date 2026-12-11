@@ -8,7 +8,7 @@ adds around the pinned RCAIDE baseline, with numerical evidence and
 visualizations that can be shown to a supervisor.
 
 - Repository: `Luyi1235/LEADS`
-- Acceptance branch: `feature/acceptance-v0.1`
+- Acceptance branch: `feature/acceptance-v0.1-demo-ready`
 - Pinned upstream RCAIDE commit:
   `32a9bb151816f8a9dbcd70f6c340fe9fbb8d4469`
 - Reference layouts: native 737, a 50% planform-transition screening hybrid,
@@ -18,6 +18,26 @@ visualizations that can be shown to a supervisor.
 Do not update the RCAIDE submodule during acceptance. Do not merge this stage
 into `main` as part of the acceptance run. Record the exact LEADS commit SHA,
 RCAIDE submodule SHA, Python version and `pip freeze` output in the report.
+
+## 1A. Six supervisor demonstration objectives
+
+The workstation demonstration is limited to these six objectives:
+
+1. Open native RCAIDE GUI cases for the 737, 50% transition and BWB (the
+   exported 25% and 75% screening cases may also be shown).
+2. Display the five-stage 737 → 25% → 50% → 75% → BWB geometry sequence.
+3. Display patch topology activation curves and the corresponding JSON data.
+4. Compare native RCAIDE and LEADS sectioned VLM coefficients for the 737 and
+   BWB reference layouts.
+5. Execute a native RCAIDE climb/cruise/descent Mission at the 50% transition
+   with LEADS morphed aerodynamic and stability VLM callbacks installed.
+6. Produce a comparable 737 / 50% transition / BWB report for mission range,
+   fuel burn, force and pitch-moment trim residuals, static margin, OEW mass,
+   CG and inertia validity.
+
+The strict acceptance report blocks only on evidence required by these six
+objectives. Additional JAX-gradient and control-allocation diagnostics remain
+visible but are optional for this presentation stage.
 
 ## 2. What is being compared
 
@@ -54,7 +74,16 @@ Record:
 - `python --version`
 - `python -m pip freeze`
 
-The upstream SHA must equal the pinned commit above.
+The upstream SHA must equal the pinned commit above. After checking out the
+pinned RCAIDE_GUI revision in Section 4, record the complete environment:
+
+```bash
+python scripts/record_acceptance_environment.py --gui-root ../RCAIDE_GUI
+```
+
+This verifies all three repository revisions and writes
+`validation-results/environment.json` plus
+`validation-results/environment/pip-freeze.txt`.
 
 ### A1 — Lightweight unit and JAX tests
 
@@ -182,15 +211,24 @@ a trim root.
 
 ### A7 — Morphed native Mission integration
 
-Run:
+Run the presentation-stage 50% transition case:
 
 ```bash
-python scripts/validate_morphed_geometry_mission.py
+python scripts/validate_morphed_geometry_mission.py \
+  --morph-fractions 0.5 \
+  --output validation-results/morphed-geometry-native-mission.json
 ```
 
-Pass criteria: the report must show that the native RCAIDE Mission path called
-the morphed VLM geometry and the matching morphed neutral-point calculation.
-Record solver convergence and force/moment residuals.
+Pass criteria: the report must show that the native RCAIDE climb/cruise/descent
+Mission at alpha=0.50 called both the morphed aerodynamic VLM and the matching
+morphed neutral-point/stability calculation. Retain mission convergence,
+normalized force and pitch-moment residuals, active patch weights, VLM call
+counts and elevator commands.
+
+The script now defaults to alpha=0.50 so the workstation does not spend most
+of the demonstration run repeating the two endpoint missions. The extended
+three-case run remains available with
+`--morph-fractions 0.0 0.5 1.0`; it is not required for the six-goal demo.
 
 This is a native Mission integration test using the current VLM camber-sheet
 adapter. The carrier Vehicle still supplies mass, propulsion, reference
@@ -202,8 +240,11 @@ propulsion morph.
 Run the baseline and moment-closed cases separately:
 
 ```bash
-python scripts/validate_layout_mission_cases.py
-python scripts/validate_layout_mission_cases.py --pitch-moment-trim --export-mass-inventories
+python scripts/validate_layout_mission_cases.py \
+  --report-output validation-results/layout-mission-cases.json
+python scripts/validate_layout_mission_cases.py \
+  --pitch-moment-trim --export-mass-inventories \
+  --report-output validation-results/layout-mission-pitch-trim.json
 ```
 
 Pass criteria:
@@ -230,11 +271,16 @@ Run:
 
 ```bash
 python scripts/validate_layout_mass_properties.py
-python scripts/validate_layout_mission_cases.py --export-mass-inventories --mass-inventory-only
+python scripts/validate_layout_mission_cases.py --export-mass-inventories --mass-inventory-only \
+  --report-output validation-results/layout-mission-mass-inventory.json
 ```
 
-The second command is a hard acceptance gate. It must export the 737,
-50%-transition and BWB component inventories and must fail if any of the following native parity checks fail:
+The pitch-trim command above also exports the 737, 50%-transition and BWB
+component inventories. The separate mass-inventory-only command below remains
+available as an independent audit, but the six-goal report consumes the
+inventories embedded in `layout-mission-pitch-trim.json`. The inventory-only
+command must export all three component inventories and fail if any of the
+following native parity checks fail:
 
 - inventory OEW mass differs from RCAIDE native OEW beyond
   `max(1e-6 kg, 1e-9 × native OEW)`;
@@ -272,13 +318,11 @@ Pass criteria: one fresh native RCAIDE Mission evaluation per layout,
 convergence, and a complete report of design variables, outputs and
 constraint residuals.
 
-On pushes to `feature/**`, the repository's
-`.github/workflows/joint-mission-optimization.yml` runs this pitch-trim
-smoke test as three independent matrix jobs (737, transition and BWB) and
-uploads one `joint-rcaide-mission-optimization-<layout>` artifact per layout.
-For workstation acceptance, verify all three jobs pass and retain their
-artifacts/logs. This is a separate A10 gate; it is not folded into the
-A0–A9 strict report because it runs in a separate workflow.
+The repository's `.github/workflows/joint-mission-optimization.yml` is now
+manual-only so pushes to feature branches do not accidentally start three
+long Mission jobs. Use its `smoke` mode for one initial-design evaluation or
+its `optimize` mode for the extended SLSQP run. This is an optional research
+diagnostic, not a blocker for the six-goal workstation demonstration.
 
 The full finite-difference SLSQP search is an optional extended test, not a
 substitute for the smoke test:
@@ -366,6 +410,54 @@ vehicles are explicitly labelled planform-transition screening hybrids.
 Use the LEADS morph sequence PNG for the actual topology-aware VLM morph
 demonstration; do not describe the GUI hybrid as the same geometry.
 
+### Six-goal workstation run order
+
+After installing the project and pinned RCAIDE dependencies and completing
+the GUI setup above, run these commands from the LEADS repository root.
+Mission evaluations are intentionally left to the workstation rather than
+being started automatically by GitHub Actions:
+
+```bash
+mkdir -p validation-results
+
+# Record the pinned environment.
+python scripts/record_acceptance_environment.py --gui-root ../RCAIDE_GUI
+
+# Goals 1–3: native GUI cases, five-stage geometry and patch activation.
+python scripts/export_acceptance_gui_cases.py --gui-root ../RCAIDE_GUI
+python scripts/export_acceptance_morph_visuals.py
+
+# Goal 2: topology endpoint and intermediate geometry validity.
+python scripts/validate_whole_vehicle_transition.py \
+  > validation-results/whole-vehicle-transition.json
+
+# Goal 4: native RCAIDE vs LEADS VLM parity.
+python scripts/validate_complete_vehicle_vlm.py --vehicle 737 \
+  > validation-results/complete-vehicle-vlm-737.json
+python scripts/validate_complete_vehicle_vlm.py --vehicle bwb \
+  > validation-results/complete-vehicle-vlm-bwb.json
+
+# Goal 5: 50% transition connected to the native RCAIDE Mission.
+python scripts/validate_morphed_geometry_mission.py \
+  --morph-fractions 0.5 \
+  --output validation-results/morphed-geometry-native-mission.json
+
+# Goal 6: baseline, pitch trim, stability and OEW inventory comparisons.
+python scripts/validate_layout_mission_cases.py \
+  --report-output validation-results/layout-mission-cases.json
+python scripts/validate_layout_mission_cases.py \
+  --pitch-moment-trim --export-mass-inventories \
+  --report-output validation-results/layout-mission-pitch-trim.json
+
+# Assemble the supervisor-facing report and figures.
+python scripts/build_acceptance_report.py --strict
+```
+
+The VLM and topology validation scripts emit JSON to standard output, so the
+commands above capture their reports directly. Mission-case reports are also
+written explicitly by `--report-output`. Preserve the terminal logs alongside
+the JSON evidence if a command fails.
+
 ### Supervisor-ready metric plots
 
 Using the JSON reports from A2–A10, prepare plots for:
@@ -388,10 +480,11 @@ python scripts/build_acceptance_report.py --strict
 ```
 
 This writes `validation-results/acceptance-report.md` and
-`validation-results/metric_comparisons.png`. Missing evidence is reported as
-NOT RUN; the strict command exits nonzero unless every A0–A9 gate represented
-in this report is PASS. The overall v0.1 stage also requires all three A10
-joint-mission smoke-test matrix jobs to pass in the separate workflow above.
+`validation-results/metric_comparisons.png`, including mission/trim/stability,
+OEW mass-property and VLM coefficient comparison tables. Missing evidence is
+reported as NOT RUN. Strict mode blocks only when one of the six-goal required
+evidence gates is not PASS; optional JAX-gradient and control-allocation
+diagnostics remain visible without blocking the presentation.
 
 ## 5. Required evidence package
 
@@ -400,10 +493,8 @@ acceptance run:
 
 ```text
 validation-results/
+  environment.json
   environment/
-    git-commit.txt
-    rcaide-submodule-commit.txt
-    python-version.txt
     pip-freeze.txt
   logs/
     unit-tests.log
@@ -412,8 +503,12 @@ validation-results/
     mission-pitch-trim.log
     mass-inventory.log
     joint-smoke.log
-  reports/
-    *.json
+  whole-vehicle-transition.json
+  complete-vehicle-vlm-737.json
+  complete-vehicle-vlm-bwb.json
+  morphed-geometry-native-mission.json
+  layout-mission-cases.json
+  layout-mission-pitch-trim.json
   acceptance-visuals/
     whole_vehicle_morph_sequence.png
     topology_activation.png

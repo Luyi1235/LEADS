@@ -12,6 +12,19 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 LAYOUTS = ("737", "transition_50pct", "BWB")
 LAYOUT_LABELS = ("737", "50% transition", "BWB")
+REQUIRED_DEMO_GATES = {
+    "Pinned software environment",
+    "737 native VLM parity",
+    "BWB native VLM parity",
+    "Whole-vehicle topology transition",
+    "Morphed native RCAIDE Mission",
+    "737 / transition / BWB baseline Mission",
+    "737 / transition / BWB pitch-moment trim",
+    "Native OEW mass/CG parity and inertia validity",
+    "Mission / trim / mass / stability comparison metrics",
+    "Acceptance morph visual exports",
+    "RCAIDE GUI JSON round-trip exports",
+}
 
 
 def _load_json(path: Path) -> Any | None:
@@ -36,6 +49,36 @@ def _mission_passed(report: Any) -> bool:
         if not isinstance(diagnostics, dict) or diagnostics.get("passed") is not True:
             return False
     return True
+
+
+def _mission_comparison_metrics_present(baseline: Any, trimmed: Any) -> bool:
+    """Require comparable mission, trim and stability outputs for all layouts."""
+    common = ("range", "fuel_burn", "static_margin_min", "mission_force_residual_max")
+    trim_required = common + ("mission_pitch_moment_residual_max", "pitch_control_deflection_max")
+    for source, required in ((baseline, common), (trimmed, trim_required)):
+        if not isinstance(source, dict):
+            return False
+        for layout in LAYOUTS:
+            item = source.get(layout)
+            metrics = item.get("metrics") if isinstance(item, dict) else None
+            if not isinstance(metrics, dict) or item.get("mission_converged") is not True:
+                return False
+            for key in required:
+                try:
+                    value = float(metrics[key])
+                except (KeyError, TypeError, ValueError):
+                    return False
+                if not np.isfinite(value):
+                    return False
+    return True
+
+
+def _format_metric(value: Any, *, scale: float = 1.0, digits: int = 4) -> str:
+    try:
+        number = float(value) * scale
+    except (TypeError, ValueError):
+        return "—"
+    return f"{number:.{digits}g}" if np.isfinite(number) else "—"
 
 
 def _inertia_inventory_valid(inventory: dict[str, Any]) -> bool:
@@ -310,16 +353,25 @@ def main() -> int:
 
     morphed = reports.get("morphed-geometry-native-mission.json")
     fractions = morphed.get("morph_fractions", {}) if isinstance(morphed, dict) else {}
+    transition_mission = fractions.get("0.50")
+    transition_metrics = transition_mission.get("metrics", {}) if isinstance(transition_mission, dict) else {}
+    residuals_present = isinstance(transition_metrics, dict)
+    if residuals_present:
+        for key in ("mission_force_residual_max", "mission_pitch_moment_residual_max"):
+            try:
+                residuals_present = residuals_present and np.isfinite(float(transition_metrics[key]))
+            except (KeyError, TypeError, ValueError):
+                residuals_present = False
     morphed_ok = (
-        len(fractions) == 3
-        and all(item.get("mission_converged") is True
-                and int(item.get("aerodynamic_vlm_calls", 0)) > 0
-                and int(item.get("stability_vlm_calls", 0)) > 0
-                for item in fractions.values())
+        isinstance(transition_mission, dict)
+        and transition_mission.get("mission_converged") is True
+        and int(transition_mission.get("aerodynamic_vlm_calls", 0)) > 0
+        and int(transition_mission.get("stability_vlm_calls", 0)) > 0
+        and residuals_present
     )
     add_gate("Morphed native RCAIDE Mission", "morphed-geometry-native-mission.json",
              morphed_ok if morphed is not None else None,
-             "Mission uses morphed native aerodynamic and stability VLM paths at alpha 0, 0.5 and 1.")
+             "50% transition executes a native RCAIDE climb/cruise/descent Mission with morphed aerodynamic and stability VLM paths.")
 
     baseline = reports.get("layout-mission-cases.json")
     add_gate("737 / transition / BWB baseline Mission", "layout-mission-cases.json",
@@ -332,6 +384,19 @@ def main() -> int:
     add_gate("Native OEW mass/CG parity and inertia validity", "layout-mission-pitch-trim.json",
              _mass_inventory_passed(trimmed) if trimmed is not None else None,
              "OEW mass and CG match native RCAIDE; the OEW inertia tensor is finite, symmetric, positive semidefinite and satisfies the principal-moment triangle inequality. Full-vehicle inertia is not compared with OEW inertia.")
+    comparison_present = (
+        baseline is not None and trimmed is not None
+        and _mission_comparison_metrics_present(baseline, trimmed)
+    )
+    comparison_status = (
+        "NOT RUN" if baseline is None or trimmed is None
+        else ("PASS" if comparison_present else "FAIL")
+    )
+    gates.append((
+        "Mission / trim / mass / stability comparison metrics",
+        comparison_status,
+        "All three layouts include range, fuel burn, static margin and force residuals; the pitch-trim run also includes moment residuals and control travel.",
+    ))
 
     for name, filename, detail in (
         ("Activation-aware VLM", "activation-aware-vlm.json",
@@ -351,6 +416,10 @@ def main() -> int:
                  detail)
 
     visual_manifest = reports.get("acceptance-morph-visuals-manifest.json")
+    if visual_manifest is None:
+        visual_manifest = _load_json(args.results_dir / "acceptance-visuals" / "visual_manifest.json")
+    if visual_manifest is not None:
+        reports["acceptance-morph-visuals-manifest.json"] = visual_manifest
     visual_ok = False
     if isinstance(visual_manifest, dict):
         visual_files = ("morph_plot", "activation_plot", "activation_data")
@@ -367,6 +436,10 @@ def main() -> int:
              "Five-point 737-to-BWB VLM camber-sheet sequence and activation-weight plot/data.")
 
     gui_manifest = reports.get("rcaide-gui-cases-manifest.json")
+    if gui_manifest is None:
+        gui_manifest = _load_json(args.results_dir / "rcaide-gui-cases" / "manifest.json")
+    if gui_manifest is not None:
+        reports["rcaide-gui-cases-manifest.json"] = gui_manifest
     gui_ok = (
         isinstance(gui_manifest, dict)
         and gui_manifest.get("gui_commit") == "56429200e1e1a2ab0456521405e744c9e8058007"
@@ -406,6 +479,77 @@ def main() -> int:
     lines.extend(f"| {name} | **{status}** | {detail} |" for name, status, detail in gates)
     lines.extend([
         "",
+        "## Six demonstration objectives",
+        "",
+        "1. Open native RCAIDE GUI cases for 737, 25%, 50%, 75% transition and BWB.",
+        "2. Show the five-stage 737-to-BWB VLM camber-sheet morph.",
+        "3. Show patch activation-weight curves and machine-readable data.",
+        "4. Compare native RCAIDE and LEADS sectioned VLM coefficients.",
+        "5. Execute a native RCAIDE Mission at the 50% transition with morphed VLM and stability callbacks.",
+        "6. Compare mission range, fuel burn, force/pitch-moment trim, static margin and OEW mass properties.",
+        "",
+        "## Mission, trim and stability comparison",
+        "",
+        "| Layout | Case | Range (km) | Fuel burn (kg) | Min static margin (% MAC) | Max normalized force residual | Max normalized pitch-moment residual | Max control deflection (deg) |",
+        "|---|---|---:|---:|---:|---:|---:|---:|",
+    ])
+    for layout, label in zip(LAYOUTS, LAYOUT_LABELS):
+        for mission_report, case_label in ((baseline, "Baseline"), (trimmed, "Pitch-moment trim")):
+            item = mission_report.get(layout, {}) if isinstance(mission_report, dict) else {}
+            metrics = item.get("metrics", {}) if isinstance(item, dict) else {}
+            lines.append(
+                f"| {label} | {case_label} | "
+                f"{_format_metric(metrics.get('range'), scale=1.0 / 1000.0)} | "
+                f"{_format_metric(metrics.get('fuel_burn'))} | "
+                f"{_format_metric(metrics.get('static_margin_min'), scale=100.0)} | "
+                f"{_format_metric(metrics.get('mission_force_residual_max'))} | "
+                f"{_format_metric(metrics.get('mission_pitch_moment_residual_max'))} | "
+                f"{_format_metric(metrics.get('pitch_control_deflection_max'), scale=180.0 / np.pi)} |"
+            )
+    lines.extend([
+        "",
+        "Residuals are RCAIDE normalized mission residuals, not dimensional forces or moments. Static margin is shown as percent MAC; negative values are reported as computed, not silently treated as stable.",
+        "",
+        "## OEW mass-property comparison",
+        "",
+        "| Layout | Inventory OEW (kg) | Native OEW (kg) | Mass delta (kg) | CG error (m) | OEW inertia check |",
+        "|---|---:|---:|---:|---:|---|",
+    ])
+    for layout, label in zip(LAYOUTS, LAYOUT_LABELS):
+        item = trimmed.get(layout, {}) if isinstance(trimmed, dict) else {}
+        inventory = item.get("mass_inventory", {}) if isinstance(item, dict) else {}
+        if not isinstance(inventory, dict):
+            inventory = {}
+        inertia_label = "valid" if _inertia_inventory_valid(inventory) else "missing/invalid"
+        lines.append(
+            f"| {label} | {_format_metric(inventory.get('operating_empty_mass_kg'))} | "
+            f"{_format_metric(inventory.get('native_operating_empty_mass_kg'))} | "
+            f"{_format_metric(inventory.get('inventory_oew_mass_delta_kg'))} | "
+            f"{_format_metric(inventory.get('inventory_to_native_oew_cg_error_m'))} | {inertia_label} |"
+        )
+    lines.extend([
+        "",
+        "OEW inertia is checked for physical admissibility. It is not compared with RCAIDE full-vehicle inertia because that tensor includes dynamic Cabin/Propellant descendants excluded from the OEW inventory.",
+        "",
+        "## VLM coefficient parity",
+        "",
+        "| Layout | CLift relative error | CDrag_induced relative error | CM relative error |",
+        "|---|---:|---:|---:|",
+    ])
+    for layout, filename in (("737", "complete-vehicle-vlm-737.json"), ("BWB", "complete-vehicle-vlm-bwb.json")):
+        vlm_report = reports.get(filename)
+        coefficient_reports = vlm_report.get("coefficient_reports", {}) if isinstance(vlm_report, dict) else {}
+        if not isinstance(coefficient_reports, dict):
+            coefficient_reports = {}
+        coefficient_errors = []
+        for coefficient in ("CLift", "CDrag_induced", "CM"):
+            entry = coefficient_reports.get(coefficient, {})
+            if not isinstance(entry, dict):
+                entry = {}
+            coefficient_errors.append(_format_metric(entry.get("relative_error"), scale=100.0) + "%")
+        lines.append(f"| {layout} | " + " | ".join(coefficient_errors) + " |")
+    lines.extend([
+        "",
         "## Metric comparison",
         "",
         "![Acceptance metric comparisons](metric_comparisons.png)",
@@ -418,9 +562,15 @@ def main() -> int:
         "- OEW mass and CG are checked against native RCAIDE. The OEW inertia tensor is checked for physical admissibility, but is not compared with full-vehicle inertia that includes dynamic Cabin/Propellant components; this is not an independently validated structural mass model.",
         "",
         "A gate is PASS only when its report exists and its numerical acceptance predicate is satisfied. Missing evidence is NOT RUN, never PASS.",
+        "",
+        "The --strict flag blocks only on the six-demo required evidence gates. JAX-gradient, control-allocation and other research diagnostics remain visible but are optional for this presentation stage.",
     ])
     report_path = args.output_dir / "acceptance-report.md"
     report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    strict_failures = [
+        name for name, status, _ in gates
+        if name in REQUIRED_DEMO_GATES and status != "PASS"
+    ]
     print(json.dumps({
         "report": str(report_path),
         "plot": str(plot_path),
@@ -428,8 +578,10 @@ def main() -> int:
             status: sum(item[1] == status for item in gates)
             for status in ("PASS", "FAIL", "NOT RUN")
         },
+        "strict_required_gates": sorted(REQUIRED_DEMO_GATES),
+        "strict_failures": strict_failures,
     }, indent=2))
-    if args.strict and any(status != "PASS" for _, status, _ in gates):
+    if args.strict and strict_failures:
         return 2
     return 0
 

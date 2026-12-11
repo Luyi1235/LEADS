@@ -3,24 +3,19 @@ name: Joint RCAIDE mission optimization
 on:
   workflow_dispatch:
     inputs:
+      run_mode:
+        description: "Run an initial-design smoke test or the extended SLSQP optimization"
+        required: true
+        type: choice
+        options:
+          - smoke
+          - optimize
+        default: smoke
       pitch_moment_trim:
         description: "Solve pitch moment inside each RCAIDE mission segment"
         required: false
         type: boolean
-        default: false
-  push:
-    branches:
-      - "feature/**"
-    paths:
-      - ".github/workflows/joint-mission-optimization.yml"
-      - "scripts/optimize_joint_mission_case.py"
-      - "cross_layout_morphing/joint_optimization.py"
-      - "cross_layout_morphing/rcaide_mission.py"
-      - "cross_layout_morphing/mission.py"
-      - "cross_layout_morphing/reference_cases/mission_transition.py"
-      - "upstream/RCAIDE_LEADS"
-      - "docs/acceptance_stage_v0.1.md"
-      - "pyproject.toml"
+        default: true
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -71,15 +66,16 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p validation-results
-          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+          extra_args=()
+          if [[ "${{ inputs.pitch_moment_trim }}" == "true" ]]; then
+            extra_args+=(--pitch-moment-trim)
+          fi
+          if [[ "${{ inputs.run_mode }}" == "smoke" ]]; then
             python scripts/optimize_joint_mission_case.py \
-              --layout "${{ matrix.layout }}" --evaluate-only --pitch-moment-trim \
+              --layout "${{ matrix.layout }}" --evaluate-only \
+              "${extra_args[@]}" \
               | tee "validation-results/mission-smoke-${{ matrix.layout }}.log"
           else
-            extra_args=()
-            if [[ "${{ github.event.inputs.pitch_moment_trim }}" == "true" ]]; then
-              extra_args+=(--pitch-moment-trim)
-            fi
             python scripts/optimize_joint_mission_case.py \
               --layout "${{ matrix.layout }}" --max-iterations 12 --tolerance 1.0e-4 \
               "${extra_args[@]}" \

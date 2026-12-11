@@ -165,7 +165,7 @@ def _make_evaluator(
     )
 
 
-def main():
+def main() -> int:
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -182,6 +182,12 @@ def main():
         "--mass-inventory-only",
         action="store_true",
         help="Run the three layout missions and export mass inventories, skipping control-allocation probes.",
+    )
+    parser.add_argument(
+        "--report-output",
+        type=Path,
+        default=None,
+        help="Optional path to save the final machine-readable JSON report.",
     )
     args = parser.parse_args()
     factories = _reference_vehicle_factories()
@@ -512,8 +518,12 @@ def main():
             "metrics": dict(scheduled_probe.metrics),
         }
 
-    print(json.dumps(reports, indent=2, sort_keys=True, allow_nan=False))
-    return reports
+    serialized = json.dumps(reports, indent=2, sort_keys=True, allow_nan=False)
+    print(serialized)
+    if args.report_output is not None:
+        args.report_output.parent.mkdir(parents=True, exist_ok=True)
+        args.report_output.write_text(serialized + "\n", encoding="utf-8")
+    return 0
 
 
 if __name__ == "__main__":
