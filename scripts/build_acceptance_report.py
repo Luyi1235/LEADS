@@ -353,6 +353,8 @@ def main() -> int:
 
     morphed = reports.get("morphed-geometry-native-mission.json")
     fractions = morphed.get("morph_fractions", {}) if isinstance(morphed, dict) else {}
+    if not isinstance(fractions, dict):
+        fractions = {}
     transition_mission = fractions.get("0.50")
     transition_metrics = transition_mission.get("metrics", {}) if isinstance(transition_mission, dict) else {}
     residuals_present = isinstance(transition_metrics, dict)
@@ -533,21 +535,25 @@ def main() -> int:
         "",
         "## VLM coefficient parity",
         "",
-        "| Layout | CLift relative error | CDrag_induced relative error | CM relative error |",
-        "|---|---:|---:|---:|",
+        "| Layout | Coefficient | RCAIDE native | LEADS sectioned | Absolute error | Relative error |",
+        "|---|---|---:|---:|---:|---:|",
     ])
     for layout, filename in (("737", "complete-vehicle-vlm-737.json"), ("BWB", "complete-vehicle-vlm-bwb.json")):
         vlm_report = reports.get(filename)
         coefficient_reports = vlm_report.get("coefficient_reports", {}) if isinstance(vlm_report, dict) else {}
         if not isinstance(coefficient_reports, dict):
             coefficient_reports = {}
-        coefficient_errors = []
         for coefficient in ("CLift", "CDrag_induced", "CM"):
             entry = coefficient_reports.get(coefficient, {})
             if not isinstance(entry, dict):
                 entry = {}
-            coefficient_errors.append(_format_metric(entry.get("relative_error"), scale=100.0) + "%")
-        lines.append(f"| {layout} | " + " | ".join(coefficient_errors) + " |")
+            lines.append(
+                f"| {layout} | {coefficient} | "
+                f"{_format_metric(entry.get('native'), digits=7)} | "
+                f"{_format_metric(entry.get('sectioned'), digits=7)} | "
+                f"{_format_metric(entry.get('absolute_error'), digits=4)} | "
+                f"{_format_metric(entry.get('relative_error'), scale=100.0)}% |"
+            )
     lines.extend([
         "",
         "## Metric comparison",
