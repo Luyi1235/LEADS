@@ -435,10 +435,10 @@ def main() -> int:
 
     all_points = []
     for patch in patches:
-        all_points.extend(
+        all_points.append(
             np.asarray(patch["source"], dtype=float).reshape(-1, 3)
         )
-        all_points.extend(
+        all_points.append(
             np.asarray(patch["target"], dtype=float).reshape(-1, 3)
         )
     coordinates = np.concatenate(all_points, axis=0)

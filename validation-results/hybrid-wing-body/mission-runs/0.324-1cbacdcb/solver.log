@@ -1,0 +1,39 @@
+Built LEADS_Layout_0.32400 | fuel 8000 kg | ['climb', 'cruise', 'descent']
+Running native Mission preprocessor and solver
+Warning: values set on the vehicle that no class declares; they cannot be design variables:
+  vehicle.wings.main_wing.high_lift
+
+  Energy Network Topology Analysis
+  --------------------------------------------------
+  Chemical propulsors:   ['propulsor_1', 'propulsor_2']
+  Electrical propulsors: []
+  Fuel tanks:            ['integral_tank']
+  Batteries:             []
+  Fuel cells:            []
+  Generators:            []
+  Electrical motors:     []
+  Has chemical path:     True
+  Has electrical path:   False
+  Distributor: fuel_line (chemical)
+    Providers: ['integral_tank']
+    Consumers: ['propulsor_1', 'propulsor_2']
+
+ 
+
+  Segment 1: climb
+  Resolved phi = 0.0  (fuel/electric split)
+  --------------------------------------------------
+
+ Computing neutral point ...
+
+          +----------------------------------------------------+
+          |              MISSION SOLVER INITIATED              |
+          +----------------------------------------------------+
+          
+ |[32m          [0m| 0/3 segs [00:00<?, ?seg/s]Solving climb:  |[32m          [0m| 0/3 segs [00:00<?, ?seg/s]Starting climb
+climb: PASS; residuals {'force_x': [-3.3567247729365234e-12, 4.14346327969688e-10, 3.6347832571002573e-08], 'force_z': [-1.6285262091049684e-11, 1.5477004987478542e-09, -1.814898982438805e-09], 'moment_y': [-1.3675446934199191e-12, -1.679681192088586e-11, -1.2499567587736416e-09]}
+Solving climb:  |[32m███▎      [0m| 1/3 segs [00:44<01:29, 44.53s/seg]Solving cruise:  |[32m███▎      [0m| 1/3 segs [00:44<01:29, 44.53s/seg]Starting cruise
+cruise: PASS; residuals {'force_x': [3.3754384615388704e-11, 3.488252556907942e-11, 3.711821675917681e-11], 'force_z': [-1.4498323792516912e-12, -3.800120204455342e-12, -4.370567933900017e-12], 'moment_y': [-1.1656407477207698e-12, -1.1945430763754382e-12, -1.251739293961525e-12]}
+Solving cruise:  |[32m██████▋   [0m| 2/3 segs [01:40<00:51, 51.34s/seg]Solving descent:  |[32m██████▋   [0m| 2/3 segs [01:40<00:51, 51.34s/seg]Starting descent
+descent: PASS; residuals {'force_x': [1.2577142496960464e-11, 9.571363457662838e-16, -5.124170593530934e-18], 'force_z': [-5.711990940404824e-13, 1.9935231054589304e-15, 1.0578716465810363e-18], 'moment_y': [-4.3214972018942823e-13, 3.964950803169619e-17, 6.30787627776985e-17]}
+Solving descent:  |[32m██████████[0m| 3/3 segs [04:10<00:00, 96.28s/seg]Solving descent:  |[32m██████████[0m| 3/3 segs [04:10<00:00, 83.47s/seg]
